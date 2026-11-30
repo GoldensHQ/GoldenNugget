@@ -5,6 +5,7 @@ com.apple.MobileGestalt.plist
 .DS_Store
 __pycache__
 *.spec
+src/_build_betatype.py
 /ffmpeg
 /dist
 /secrets_nugget

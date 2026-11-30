@@ -46,6 +46,7 @@ from PySide6.QtWidgets import (
 
 from src.gui import native_corners
 from src.gui.window_chrome import (
+    BUG_BUTTON_GAP,
     BUTTON_SIZE,
     CONTENT_TOP_INSET,
     CONTROLS_INSET,
@@ -243,11 +244,28 @@ def test_install():
             "title sits clear of the buttons",
             chrome.title.x() + chrome.title.width() < chrome.controls.x(),
         )
+        check(
+            "bug button sits right of version",
+            chrome.bug_btn.x() == chrome.version.x() + chrome.version.width() + BUG_BUTTON_GAP,
+            f"bug={chrome.bug_btn.x()} version_right={chrome.version.x() + chrome.version.width()}",
+        )
     else:
         check(
             "title starts right of the buttons",
             chrome.title.x() > chrome.controls.x() + chrome.controls.width(),
         )
+        check(
+            "bug button sits left of version",
+            chrome.bug_btn.x() + chrome.bug_btn.width() + BUG_BUTTON_GAP == chrome.version.x(),
+            f"bug_right={chrome.bug_btn.x() + chrome.bug_btn.width()} version={chrome.version.x()}",
+        )
+    check(
+        "bug button is vertically aligned with version",
+        abs((chrome.bug_btn.y() + chrome.bug_btn.height() // 2)
+            - (chrome.version.y() + chrome.version.height() // 2)) <= 1,
+        f"bug_mid={chrome.bug_btn.y() + chrome.bug_btn.height() // 2} "
+        f"ver_mid={chrome.version.y() + chrome.version.height() // 2}",
+    )
     check(
         "title is mouse-transparent",
         chrome.title.testAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents),
@@ -264,6 +282,7 @@ def test_install():
                 chrome.controls.close_btn,
                 chrome.controls.minimize_btn,
                 chrome.controls.zoom_btn,
+                chrome.bug_btn,
             )
         ),
     )

@@ -55,6 +55,19 @@ def _qt_alert_icon(icon):
     return icon
 
 
+def _right_action_list(entry):
+    """Normalise a page's header action entry into ``(text, callback[, style])``
+    tuples.
+
+    A page registers either one action (``(text, callback)``) or several
+    (``((text, callback), (text, callback, 'danger'))``), so the first element
+    decides: a string is a single action, a pair is a group.
+    """
+    if isinstance(entry[0], str):
+        return (entry,)
+    return tuple(entry)
+
+
 if TYPE_CHECKING:
     class _WindowBase:
         """Attributes/methods ``MainWindow.__init__`` installs for its mixins.
@@ -745,7 +758,7 @@ class NavigationMixin(_WindowBase):
         self.ios_nav.set_categories(categories)
         right = self._nav_right_actions.get(index)
         if right:
-            self.ios_nav.set_right_action(right[0], right[1])
+            self.ios_nav.set_right_actions(_right_action_list(right))
         else:
             self.ios_nav.clear_right_action()
 

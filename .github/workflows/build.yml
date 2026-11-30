@@ -23,6 +23,14 @@ on:
         required: false
         default: true
         type: boolean
+      betatype:
+        description: "Beta channel baked into the build (env var BETATYPE)"
+        required: false
+        default: PUBLIC
+        type: choice
+        options:
+          - PRIVATE
+          - PUBLIC
   push:
     branches: [main, release]
     tags: ["v*"]
@@ -93,6 +101,9 @@ jobs:
     timeout-minutes: 60
     env:
       MACOSX_DEPLOYMENT_TARGET: "14.4"
+      # Baked into the frozen app by compile.py; a repository variable can set
+      # the default, a manual dispatch can override it for a private build.
+      BETATYPE: ${{ inputs.betatype || vars.BETATYPE || 'PUBLIC' }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -201,6 +212,8 @@ jobs:
   build-windows:
     if: ${{ github.event_name == 'push' || github.event.inputs.build_for_windows == 'true' }}
     runs-on: windows-latest
+    env:
+      BETATYPE: ${{ inputs.betatype || vars.BETATYPE || 'PUBLIC' }}
 
     steps:
       - name: Checkout
@@ -263,6 +276,8 @@ jobs:
   build-linux:
     if: ${{ github.event_name == 'push' || github.event.inputs.build_for_linux == 'true' }}
     runs-on: ubuntu-latest
+    env:
+      BETATYPE: ${{ inputs.betatype || vars.BETATYPE || 'PUBLIC' }}
     # Build INSIDE the glibc 2.34 environment the release must run on.
     # setup-python's runner-native CPython (libpython + lib-dynload + libraries
     # PyInstaller copies from the host) demanded GLIBC_2.38, which froze the
@@ -352,6 +367,8 @@ jobs:
   build-linux-arm:
     if: ${{ github.event_name == 'push' || github.event.inputs.build_for_arm_linux == 'true' }}
     runs-on: ubuntu-24.04-arm
+    env:
+      BETATYPE: ${{ inputs.betatype || vars.BETATYPE || 'PUBLIC' }}
     # NOTE: unlike the x86_64 job this stays on the native runner ON PURPOSE:
     # the PySide6 aarch64 wheel is manylinux_2_39, so a glibc-2.34-style
     # container cannot consume it and the ARM floor cannot be pushed below

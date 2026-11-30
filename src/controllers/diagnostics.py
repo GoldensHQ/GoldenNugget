@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 from importlib import metadata
 from pathlib import Path
 
-from src.version import App_Build, App_Version
+from src.version import BETATYPE, App_Build, App_Version
 
 LOG_BYTES = 1024 * 1024
 PREFERENCES = ('auto_reboot', 'use_backup_cache', 'use_afc_media',
@@ -74,7 +74,7 @@ def collect_diagnostics(settings=None, manager=None, log_path=None):
     except (OSError, TypeError):
         pass
     report = dict(schema=1, created_at=datetime.now(timezone.utc).isoformat(),
-                  app=dict(version=App_Version, build=App_Build),
+                  app=dict(version=App_Version, build=App_Build, betatype=BETATYPE),
                   runtime=dict(python=platform.python_version(), system=platform.system(),
                                release=platform.release(), architecture=platform.machine()),
                   dependencies=dependencies, preferences=prefs, device=device,

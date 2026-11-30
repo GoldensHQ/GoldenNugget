@@ -275,13 +275,21 @@ class MainWindow(QtWidgets.QMainWindow, DeviceBarMixin, SettingsMixin,
         }
         self._nav_right_actions = {
             # Resolved lazily: the action belongs to a page that may not be
-            # built yet (see _reserve_page).
-            2: (QCoreApplication.translate("Nugget", "+ Add Tendies"),
-                lambda: self.ios_posterboard.show_add_tendies_dialog),
+            # built yet (see _reserve_page). The lambda CALLS the page's
+            # method — returning the bound method instead invoked nothing and
+            # left every header button silently dead. A page may register a
+            # single (text, callback) pair or a tuple of them, drawn left to
+            # right; a third element, "danger", paints it in the error colour.
+            2: (
+                (QCoreApplication.translate("Nugget", "Reset PosterBoard"),
+                 lambda: self.ios_posterboard._reset_posterboard(), "danger"),
+                (QCoreApplication.translate("Nugget", "+ Add Tendies"),
+                 lambda: self.ios_posterboard.show_add_tendies_dialog()),
+            ),
             14: (QCoreApplication.translate("Nugget", "+ Import Templates"),
-                 lambda: self.ios_templates.show_add_templates_dialog),
+                 lambda: self.ios_templates.show_add_templates_dialog()),
             11: (QCoreApplication.translate("Nugget", "+ Theme"),
-                 lambda: self.ios_passthemes.choose_theme_dialog),
+                 lambda: self.ios_passthemes.choose_theme_dialog()),
         }
         self.ios_pages.currentChanged.connect(self._update_shared_nav)
         # QStackedWidget starts on index 0 without emitting currentChanged, so

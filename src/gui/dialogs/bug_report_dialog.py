@@ -36,10 +36,8 @@ def _tr(text: str) -> str:
 
 def _app_version() -> str:
     try:
-        from src.version import App_Build, App_Version
-        v = str(App_Version)
-        b = int(App_Build)
-        return f"{v} (build {b})" if b > 0 else v
+        from src.version import display_version
+        return display_version()
     except Exception:
         return "unknown"
 

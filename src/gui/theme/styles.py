@@ -239,32 +239,28 @@ STYLES = {
 
     "primary_button": """
         QPushButton {{
-            background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
-                                        stop:0 {accent}, stop:1 {accent_pressed});
+            background-color: {accent};
             border-radius: 12px;
             color: {text_inverse};
             font-size: 17px;
             font-weight: 600;
             border: none;
         }}
-        QPushButton:hover {{ background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
-                                        stop:0 {accent_hover}, stop:1 {accent}); }}
+        QPushButton:hover {{ background-color: {accent_hover}; }}
         QPushButton:pressed {{ background-color: {accent_pressed}; }}
         QPushButton:disabled {{ background-color: {border}; color: {text_disabled}; }}
     """,
 
     "danger_button": """
         QPushButton {{
-            background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
-                                        stop:0 {error}, stop:1 {error_pressed});
+            background-color: {error};
             border-radius: 12px;
             color: {text_inverse};
             font-size: 17px;
             font-weight: 600;
             border: none;
         }}
-        QPushButton:hover {{ background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
-                                        stop:0 {error_hover}, stop:1 {error}); }}
+        QPushButton:hover {{ background-color: {error_hover}; }}
         QPushButton:pressed {{ background-color: {error_pressed}; }}
         QPushButton:disabled {{ background-color: {border}; color: {text_disabled}; }}
     """,
@@ -342,8 +338,7 @@ STYLES = {
 
     "migration_button": """
         QPushButton {{
-            background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
-                                        stop:0 {accent}, stop:1 {accent_pressed});
+            background-color: {accent};
             border-radius: 10px;
             color: {text_inverse};
             font-size: 15px;
@@ -351,8 +346,7 @@ STYLES = {
             border: none;
             padding: 9px 34px;
         }}
-        QPushButton:hover {{ background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
-                                        stop:0 {accent_hover}, stop:1 {accent}); }}
+        QPushButton:hover {{ background-color: {accent_hover}; }}
         QPushButton:pressed {{ background-color: {accent_pressed}; }}
         QPushButton:disabled {{ background-color: {border}; color: {text_disabled}; }}
     """,
@@ -503,8 +497,6 @@ STYLES = {
         QLabel#confirmRow {{ font-size: 14px; color: {text_primary}; }}
         QPushButton {{
             background-color: {accent};
-            background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
-                                        stop:0 {accent}, stop:1 {accent_pressed});
             border-radius: 10px;
             color: {text_inverse};
             font-size: 15px;
@@ -513,8 +505,7 @@ STYLES = {
             border: none;
             min-width: 110px;
         }}
-        QPushButton:hover {{ background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
-                                        stop:0 {accent_hover}, stop:1 {accent}); }}
+        QPushButton:hover {{ background-color: {accent_hover}; }}
         QPushButton#cancelBtn {{
             background-color: {bg_tertiary};
             color: {text_primary};

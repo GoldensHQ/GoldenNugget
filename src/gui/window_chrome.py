@@ -73,7 +73,7 @@ from PySide6.QtWidgets import (
 from awesomeui.liquid.controls import blurred_backdrop
 from src.gui import native_corners
 from src.gui.theme import ColorThemeManager, t, theme_icon
-from src.version import App_Version
+from src.version import display_version
 
 #: Radius of the window's corners (masked out of the rectangle).
 CORNER_RADIUS = 10
@@ -104,26 +104,28 @@ CONTROLS_RIGHT = CHROME_STYLE != "mac"
 _CLOSE_HOVER_COLOR = "#e81123"
 
 #: Traffic-light buttons (mac style): diameter, gap and where the group starts.
+#: The buttons sit high in the header's reserved band, not centred in it; the
+#: header's own content begins at ``TOP_MARGIN`` (44px), well below them.
 BUTTON_SIZE = 14
 BUTTON_GAP = 8
 CONTROLS_LEFT = 12
-CONTROLS_TOP = 12
+CONTROLS_TOP = 6
 
-#: "Report a bug" button placed next to the window controls.
+#: "Report a bug" button placed next to the version label.
 BUG_BUTTON_SIZE = 18 if not CONTROLS_RIGHT else 20
 BUG_BUTTON_GAP = 8
 
 _CONTROLS_WIDTH = (3 * BUTTON_SIZE + 2 * BUTTON_GAP) if not CONTROLS_RIGHT else 3 * FLAT_BUTTON_W
 
-#: Left space a top surface has to reserve for the chrome controls (buttons + bug).
-CONTROLS_INSET = (CONTROLS_LEFT + _CONTROLS_WIDTH + BUG_BUTTON_GAP + BUG_BUTTON_SIZE + 8
+#: Left space a top surface has to reserve for the window controls.
+CONTROLS_INSET = (CONTROLS_LEFT + _CONTROLS_WIDTH + 8
                   if not CONTROLS_RIGHT else 76)
 
-#: Right space a top surface reserves for the flat caption buttons + bug button.
-CONTROLS_TRAILING_INSET = (FLAT_EDGE_INSET + 3 * FLAT_BUTTON_W + BUG_BUTTON_GAP + BUG_BUTTON_SIZE + 8
+#: Right space a top surface reserves for the flat caption buttons.
+CONTROLS_TRAILING_INSET = (FLAT_EDGE_INSET + 3 * FLAT_BUTTON_W + 8
                            if CONTROLS_RIGHT else 0)
 
-#: Right space the version label keeps from the window's right edge.
+#: Space the version label keeps from the window edge on its side.
 VERSION_RIGHT_INSET = 16
 
 #: Room a page that starts at the window's top edge reserves for the buttons
@@ -559,7 +561,7 @@ class WindowChrome(QObject):
         # The app version, pinned to the top-right corner where a native title
         # bar sometimes shows a build tag. Same transparency deal as the title:
         # the top strip must keep dragging and resizing underneath it.
-        self.version = QLabel(App_Version, window)
+        self.version = QLabel(display_version(), window)
         self.version.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         self.version.setStyleSheet(t("window_version"))
         ColorThemeManager.instance().theme_changed.connect(self._retheme)
@@ -744,31 +746,31 @@ class WindowChrome(QObject):
             # top-right corner, the free corner air keeps the rounded clip.
             self.controls.move(self._window.width() - self.controls.width()
                                - FLAT_EDGE_INSET, FLAT_EDGE_INSET)
-            bug_x = self.controls.x() - BUG_BUTTON_GAP - self.bug_btn.width()
-            bug_y = FLAT_EDGE_INSET + (FLAT_BUTTON_H - self.bug_btn.height()) // 2
             mid_top = FLAT_EDGE_INSET + (FLAT_BUTTON_H - self.title.height()) // 2
         else:
             self.controls.move(CONTROLS_LEFT, CONTROLS_TOP)
-            bug_x = self.controls.x() + self.controls.width() + BUG_BUTTON_GAP
-            bug_y = CONTROLS_TOP + (BUTTON_SIZE - self.bug_btn.height()) // 2
             mid_top = CONTROLS_TOP + (BUTTON_SIZE - self.title.height()) // 2
         self.controls.raise_()
-        self.bug_btn.move(bug_x, bug_y)
-        self.bug_btn.raise_()
         # The name sits centred over the window's top strip (where a native
         # title bar would draw it); it is re-centred on every resize.
         self.title.move((self._window.width() - self.title.width()) // 2, mid_top)
         self.title.raise_()
-        # Where a native title bar would not put a build tag: away from the
-        # buttons' corner (right on mac, left under the flat style).
+        # The version label lives in the corner opposite the window controls,
+        # and the bug reporter sits right next to it.
         if CONTROLS_RIGHT:
-            self.version.move(VERSION_RIGHT_INSET,
-                              FLAT_EDGE_INSET + (FLAT_BUTTON_H
-                                                 - self.version.height()) // 2)
+            version_x = VERSION_RIGHT_INSET
+            version_y = FLAT_EDGE_INSET + (FLAT_BUTTON_H - self.version.height()) // 2
+            bug_x = version_x + self.version.width() + BUG_BUTTON_GAP
         else:
-            self.version.move(self._window.width() - self.version.width()
-                              - VERSION_RIGHT_INSET, mid_top)
+            version_x = (self._window.width() - self.version.width()
+                         - VERSION_RIGHT_INSET)
+            version_y = mid_top
+            bug_x = version_x - BUG_BUTTON_GAP - self.bug_btn.width()
+        bug_y = version_y + (self.version.height() - self.bug_btn.height()) // 2
+        self.version.move(version_x, version_y)
         self.version.raise_()
+        self.bug_btn.move(bug_x, bug_y)
+        self.bug_btn.raise_()
         self._sync_title()
         self._apply_shape()
 
@@ -785,6 +787,7 @@ class WindowChrome(QObject):
         self.title.setVisible(not header_names_page and
                               bool(self.title.text()))
         self.version.setVisible(not header_names_page)
+        self.bug_btn.setVisible(not header_names_page)
         self._strip.setVisible(not header_names_page)
         if not header_names_page:
             # Re-showing the strip must not float it over its own chrome:

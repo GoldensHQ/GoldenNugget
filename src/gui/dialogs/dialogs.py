@@ -55,7 +55,7 @@ class PBHelpDialog(QDialog):
 
 # App version
 from src.gui.theme import FONT_FAMILY, ColorThemeManager, t
-from src.gui.version import App_Build, App_Version
+from src.gui.version import display_version
 
 
 class AboutProgramDialog(QDialog):
@@ -94,10 +94,7 @@ class AboutProgramDialog(QDialog):
         app_name.setAlignment(Qt.AlignmentFlag.AlignCenter)
         name_layout.addWidget(app_name)
         
-        version_str = f"v{App_Version}"
-        if App_Build > 0:
-            version_str += f" (beta {App_Build})"
-        version_label = QLabel(version_str)
+        version_label = QLabel(display_version())
         version_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self._style(version_label, "about_version")
         name_layout.addWidget(version_label)

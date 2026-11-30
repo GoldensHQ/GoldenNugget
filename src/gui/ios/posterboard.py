@@ -185,28 +185,8 @@ class IOSPosterboardPage(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
 
-        # Reset PosterBoard card
-        reset_card = LiquidCard()
-        reset_layout = QVBoxLayout(reset_card)
-        reset_layout.setContentsMargins(16, 12, 16, 12)
-        reset_layout.setSpacing(8)
-
-        self._reset_btn = QPushButton(QCoreApplication.translate("Nugget", "Reset PosterBoard"))
-        self._reset_btn.setFixedHeight(52)
-        self._reset_btn.setCursor(Qt.PointingHandCursor)
-        self._reset_btn.clicked.connect(self._reset_posterboard)
         self._check_btn = QPushButton(QCoreApplication.translate('Nugget', 'Check Package…'))
         self._check_btn.clicked.connect(self._choose_package_to_validate)
-        reset_layout.addWidget(self._reset_btn)
-
-        self._reset_caption = QLabel(QCoreApplication.translate(
-            "Nugget",
-            "Emergency reset for when PosterBoard behaves strangely or the "
-            "database won't load after a restore. Resets on the next apply."
-        ))
-        self._reset_caption.setWordWrap(True)
-        reset_layout.addWidget(self._reset_caption)
-
 
         # Tab bar
         self.tab_stack = QStackedWidget()
@@ -249,11 +229,6 @@ class IOSPosterboardPage(QWidget):
 
         layout.addWidget(self._tab_bar)
         layout.addWidget(self.tab_stack)
-        reset_footer = QWidget(self)
-        reset_footer_layout = QVBoxLayout(reset_footer)
-        reset_footer_layout.setContentsMargins(16, 8, 16, 16)
-        reset_footer_layout.addWidget(reset_card)
-        layout.addWidget(reset_footer)
 
         self._tendie_nam = QNetworkAccessManager(self)
         self._tendie_preview_replies = []
@@ -264,10 +239,7 @@ class IOSPosterboardPage(QWidget):
 
 
     def _retheme(self):
-        c = ColorThemeManager.instance().colors
         self._check_btn.setStyleSheet(t('mini_button'))
-        self._reset_btn.setStyleSheet(t("maintenance_button"))
-        self._reset_caption.setStyleSheet(f"color: {c.text_secondary}; font-size: 12px; background-color: transparent;")
         self._retheme_tendies_tab()
         self._retheme_video_tab()
 

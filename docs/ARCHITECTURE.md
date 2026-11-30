@@ -58,6 +58,19 @@ metadata only; macOS adds `--osx-bundle-identifier`/codesign. i18n is not
 compiled by `compile.py` — `.qm`/`resources_rc.py` are produced by the
 pyside6-lrelease/lupdate/rcc pipeline (README / CI).
 
+Beta channel: CI sets `BETATYPE` to `PRIVATE` or `PUBLIC` on each build job
+(workflow input, repository variable or `PUBLIC` fallback). All parsing,
+validation, baking and formatting live in `src/beta_channel.py`, so
+`src/version.py` stays a plain constants/re-export module. `compile.py` calls
+`bake_betatype()` to write the generated `src/_build_betatype.py` before
+PyInstaller runs, because a frozen app cannot see the build runner's env.
+`src.version.BETATYPE` prefers a live env override (local dev) and falls back
+to that baked value; `display_version()` renders
+`<version> Beta <build> (<channel>)` text for the window tag, About, update
+prompt and bug reports. Other values
+raise at import so a CI typo fails the build instead of shipping an unlabelled
+beta.
+
 Selected operation-only imports use Python 3.15's PEP 810
 `__lazy_modules__` allowlist (backup/restore services, setup certificates,
 wallpaper conversion and status-bar preset serialization). Dependencies load

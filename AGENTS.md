@@ -294,6 +294,12 @@ used to cost 0.3-0.5 s on its own:
     `LiquidExperience._clean_home` uses it for `ios_apply.set_status_only`.
   - `_nav_right_actions` stores **callables**, never bound methods, or
     registering the action would build PosterBoard/Templates/Passcode Theme.
+    The callable must **invoke** the page method
+    (`lambda: self.ios_posterboard._reset_posterboard()`): the header connects
+    it straight to `LiquidButton.clicked`, so a lambda that merely *returns*
+    the bound method swallows the click and the button does nothing — which is
+    exactly how the dead "Reset PosterBoard" button read in the field. Pinned
+    by `tools/test_posterboard_reset_button.py`.
   - The Apply page's live busy state is re-applied when it is built
     (`_build_lazy_page`), because `_update_device_gate` skips missing pages.
   - `_prewarm_control_pages` (Tweaks + Daemons content) runs from a

@@ -114,9 +114,13 @@ class LazyPages(unittest.TestCase):
 
     def test_nav_right_actions_resolve_lazily(self):
         window = self.build_window()
-        label, action = window._nav_right_actions[2]
-        self.assertTrue(label)
-        self.assertTrue(callable(action))
+        actions = window._nav_right_actions[2]
+        self.assertTrue(actions)
+        # A page registers (text, callback) pairs; the optional third element
+        # only selects a style ("danger").
+        for label, action, *_style in actions:
+            self.assertTrue(label)
+            self.assertTrue(callable(action))
         # Merely registering the action must not build the page.
         self.assertIsNone(window.built_page("ios_posterboard"))
 

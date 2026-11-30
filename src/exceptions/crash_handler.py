@@ -212,11 +212,8 @@ def _diagnostics_text() -> str:
 
     lines = []
     try:
-        from src.version import App_Build, App_Version
-        version = str(App_Version)
-        build = int(App_Build)
-        version += f" (build {build})" if build > 0 else ""
-        lines.append(f"App: GoldenNugget {version}")
+        from src.version import display_version
+        lines.append(f"App: GoldenNugget {display_version()}")
     except Exception:
         pass
     lines.append(f"OS: {platform.platform()}")
@@ -266,11 +263,8 @@ def _build_issue_body(info: dict, summary: str, traceback_text: str,
                       include_log: bool = True) -> str:
     """Assemble the text pasted into the prefilled GitHub issue."""
     try:
-        from src.version import App_Build, App_Version
-        version = str(App_Version)
-        build = int(App_Build)
-        if build > 0:
-            version = f"{version} (build {build})"
+        from src.version import display_version
+        version = display_version()
     except Exception:
         version = "unknown"
     body = (

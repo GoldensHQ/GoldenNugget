@@ -77,8 +77,7 @@ with GoldenNugget's rules, previews it on a virtual iPhone and submits it to the
   - Make your own with [Batter Builder](https://github.com/GoldensHQ/GoldenNugget-TemplateBuilder/releases/latest), a visual editor for templates with community tweaks
   - See documentation on the structure of batter files in [documentation.md](documentation.md)
 - Status Bar
-  - Live preview of the Lock Screen and Home Screen status bar before applying
-  - iOS 26 and below: full override set
+  - iOS 26:
     - Change carrier name
     - Change secondary carrier name
     - Enable/Disable the primary or secondary carriers
@@ -90,8 +89,7 @@ with GoldenNugget's rules, previews it on a virtual iPhone and submits it to the
     - Change breadcrumb text
     - Show numeric WiFi/Cellular strength
     - Hide or show many icons in the status bar
-  - iOS 27 and above: cellular entry only (the rest of the overrides have no
-    equivalent in the new status bar format and are hidden on that page)
+  - iOS 27 and above:
     - Change primary and secondary carrier name
     - Change primary and secondary service badge
     - Change primary and secondary signal bars
@@ -130,22 +128,10 @@ with GoldenNugget's rules, previews it on a virtual iPhone and submits it to the
   - Hide Respring Icon
   - Play Sound on Paste
   - Show Notifications for System Pastes
-- Liquid Glass (iOS 26.0+): 98 options, searchable in the app
-  - Disable or tone down Liquid Glass: Solarium fallback (iOS 26 only), linked-on, hardware and opt-out checks
-  - Turn off specular highlights, refraction, HDR and shadows for the Dock, folders, widgets and Lock Screen clock
-  - Flat icons everywhere
-  - iOS 27: experimental glass flags (Calistoga, floating and stacked-image effects, debug overlays)
-- Disable Daemons (with a one-tap Recommended set):
-  - System services: thermalmonitord, OTA updates, UsageTrackingAgent, Game Center, Screen Time Agent, ATWAKEUP, Tips, VPN icon, Chinese WLAN service, HealthKit, AirPrint, Assistive Touch, iCloud, Internet Tethering (Personal Hotspot), Passbook, Spotlight, Voice Control, NanoTimeKit, Apple Ads, News, Family Sharing, Video Subscriptions, Web Bookmarks, Apple Watch (Nano) services, Siri backend services, Wi-Fi logging, Maps (geod), Safari Suggestions, Reminders, AirPlay, GameKit, Sidecar, Speech Recognition, Translate, Mock Location, DeviceCheck
-  - Analytics & diagnostics: crash reporting, Wi-Fi, system, audio, ecosystem, call and media analytics, CoreDuet, Insight, Metrics, symptom, statistical and wireless diagnostics, Duet heuristics, decisiond, triald, sociald
+- Liquid Glass 
+- Disable Daemons
 - Icon Themes: custom Home Screen icons and labels as WebClips, plus downloadable icon packs
 - Passcode Themes: custom passcode keypads from `.passthm` packages, written over USB/Wi-Fi with [AirLift] (no reboot) 
-- Presets: save, switch, export and import whole tweak setups (merged `.gnmpreset`, version-3 `.yaml` or legacy `.json`); see [Preset formats](docs/PORTABLE_AND_DIAGNOSTICS.md)
-- Share a preset as a QR code or a one-line code, and import someone else's setup from a screenshot or pasted text
-- Preset catalog: browse community presets reviewed by the team, check their risk, preview and import them, or submit your own
-- Risk check before every apply: a Low / Medium / High verdict with reasons, and an explicit confirmation for high-risk setups
-- Preview on iPhone: see the Lock Screen and Home Screen with your tweaks, drawn for your model, before applying (also for presets and shared codes)
-- Command line: everything above is scriptable through `python nugget_cli.py --help`, with `--json` output and `--dry-run` applies
 </details>
 
 ## Screenshots

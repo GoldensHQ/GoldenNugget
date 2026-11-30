@@ -13,9 +13,9 @@ class UpdateDialog(ConfirmationDialog):
             last_fetched_version,
             update_download_url,
         )
-        from src.version import App_Version
+        from src.version import display_version
         self._download_url = update_download_url()
-        message = tr('You have GoldenNugget {0}.').format(App_Version)
+        message = tr('You have GoldenNugget {0}.').format(display_version())
         version = (rule or {}).get('version') or last_fetched_version
         if version:
             message += '\n' + tr('Version {0} is available.').format(version)
