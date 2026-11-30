@@ -29,8 +29,8 @@ on:
         default: PUBLIC
         type: choice
         options:
-          - PRIVATE
-          - PUBLIC
+          - Private
+          - Public
   push:
     branches: [main, release]
     tags: ["v*"]

@@ -10,7 +10,7 @@ import os
 from pathlib import Path
 
 # you know why its here
-BETA_TYPES = ("Private", "Public")
+BETA_TYPES = ("PRIVATE", "PUBLIC")
 
 
 def normalize_betatype(value: str | None) -> str:
