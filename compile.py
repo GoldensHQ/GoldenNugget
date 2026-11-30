@@ -88,6 +88,20 @@ if rcc_result is None or rcc_result.returncode != 0:
     print("[!] pyside6-rcc is unavailable (or this PySide build ships no Qt "
           "tool binary), using the checked-in resources_rc.py")
 
+# --- Beta channel (BETATYPE) ------------------------------------------------
+# The parsing/validation/baking lives in src.beta_channel; compile.py only
+# invokes it and turns a bad CI value into a readable build failure.
+try:
+    from src.beta_channel import bake_betatype
+    _betatype = bake_betatype(
+        os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                     "src", "_build_betatype.py"),
+        os.environ.get("BETATYPE"),
+    )
+except ValueError as exc:
+    raise SystemExit(f"[!] {exc}") from exc
+print(f"[+] Beta channel: {_betatype or 'none'}")
+
 # Base PyInstaller args
 args = [
 'nugget_cli.py',
