@@ -6,7 +6,7 @@
 [Download](https://github.com/GoldensHQ/GoldenNugget/releases/latest) · [Wiki](https://github.com/GoldensHQ/GoldenNugget/wiki) · [Report a bug](https://github.com/GoldensHQ/GoldenNugget/issues/new/choose) · [Discussions](https://github.com/GoldensHQ/GoldenNugget/discussions)
 
 > [!WARNING]
-> **Back up your device before applying tweaks.** GoldenNugget can cause data loss, boot loops, or other unexpected device problems. Use this project at your own risk; the authors are not responsible for damage to your device or data. See the [full disclaimer](docs/DISCLAIMER.md).
+> **Always better to backup than losing data!** GoldenNugget Developers or any team member have zero responsibility for your data losses!
 
 Unlock your device's full potential, with iOS 27 support!
 
@@ -22,8 +22,8 @@ See the [installation guide](https://github.com/GoldensHQ/GoldenNugget/wiki/Inst
 
 ## Running from source
 Requirements
-Python 3.15
-QT 6.9.6+
+Python 3.14 (older cloud also work)
+QT 6.9.6+ (6.12 is recommended)
 Rust (Mobile companion)
 
 1. Install the device connection tools listed in [Requirements](#requirements).
@@ -36,26 +36,20 @@ python -m venv .venv
 # macOS/Linux
 source .venv/bin/activate
 ```
-
-3. Install the pinned dependencies and start GoldenNugget:
-
+or do it via uv
 ```bash
-python -m pip install -r requirements.txt
-python main_app.py
+uv venv
+# Linux/macOS
+source .venv/bin/activate 
+# PowerShell (Windows)
+.\.venv\Scripts\Activate.ps1
+3. Install the pinned dependencies and start GoldenNugget:
 ```
 
-Make a full device backup before applying tweaks. Use `python main_app.py --test-mode`
-to open the interface with mock devices and no iPhone connected.
-
-## Compatibility
-
-| Component | Supported | Notes |
-| --- | --- | --- |
-| iOS | 26.2–27.x | Older versions are blocked by the app. |
-| Windows | Apple Devices or iTunes | Install one before connecting an iPhone. |
-| Linux | `usbmuxd` and `libimobiledevice` | Both are required for USB access. |
-| Linux (release) | glibc 2.34+ (x86_64) | The frozen build runs where PySide6 itself runs. Debian 12, Ubuntu 22.04, RHEL 9, Mint 21+. Source runs on any Python 3.15 distro. |
-| Python | 3.15 | Use the pinned packages in `requirements.txt`. |
+```bash
+python -m pip install -r requirements.txt # replace with legacy if needed
+python main_app.py
+```
 
 ## Discord server
 Need support? Join our [Discord Server][server].
@@ -145,7 +139,7 @@ with GoldenNugget's rules, previews it on a virtual iPhone and submits it to the
   - System services: thermalmonitord, OTA updates, UsageTrackingAgent, Game Center, Screen Time Agent, ATWAKEUP, Tips, VPN icon, Chinese WLAN service, HealthKit, AirPrint, Assistive Touch, iCloud, Internet Tethering (Personal Hotspot), Passbook, Spotlight, Voice Control, NanoTimeKit, Apple Ads, News, Family Sharing, Video Subscriptions, Web Bookmarks, Apple Watch (Nano) services, Siri backend services, Wi-Fi logging, Maps (geod), Safari Suggestions, Reminders, AirPlay, GameKit, Sidecar, Speech Recognition, Translate, Mock Location, DeviceCheck
   - Analytics & diagnostics: crash reporting, Wi-Fi, system, audio, ecosystem, call and media analytics, CoreDuet, Insight, Metrics, symptom, statistical and wireless diagnostics, Duet heuristics, decisiond, triald, sociald
 - Icon Themes: custom Home Screen icons and labels as WebClips, plus downloadable icon packs
-- Passcode Themes: custom passcode keypads from `.passthm` packages, written over USB/Wi-Fi with [AirLift] (no reboot)
+- Passcode Themes: custom passcode keypads from `.passthm` packages, written over USB/Wi-Fi with [AirLift] (no reboot) 
 - Presets: save, switch, export and import whole tweak setups (merged `.gnmpreset`, version-3 `.yaml` or legacy `.json`); see [Preset formats](docs/PORTABLE_AND_DIAGNOSTICS.md)
 - Share a preset as a QR code or a one-line code, and import someone else's setup from a screenshot or pasted text
 - Preset catalog: browse community presets reviewed by the team, check their risk, preview and import them, or submit your own
@@ -212,10 +206,6 @@ Want to see your name here? Open a [Pull Request](https://github.com/GoldensHQ/G
 <br>We think you can star this repo if you think this is a good project.</br>
 </div>
 
-> [!NOTE]
-> ## Mobilegestalt
-> Don't even ask me for it. It will be NEVER implemented again. 
-
 ## Requirements:
 <details>
 <summary>Windows</summary>
@@ -228,8 +218,6 @@ Want to see your name here? Open a [Pull Request](https://github.com/GoldensHQ/G
 
   - [usbmuxd][usbmuxdGitHub]
   - [libimobiledevice][libimobiledeviceGitHub]
-
-  If they are missing, GoldenNugget offers to install them (Arch, Debian/Ubuntu, Fedora, openSUSE, Alpine and Void families); the system asks for your administrator password through polkit, so the app never sees it.
 </details>
 
 <details>
@@ -242,7 +230,7 @@ Want to see your name here? Open a [Pull Request](https://github.com/GoldensHQ/G
   - Python 3.15 or newer
 </details>
 
-> All pinned deps are in `requirements.txt` (incl. PyInstaller for building).
+> All pinned deps are in `requirements.txt` and `requirements-legacy.txt` for older systems (incl. PyInstaller for building).
 
 ## Documentation
 
@@ -251,42 +239,6 @@ Want to see your name here? Open a [Pull Request](https://github.com/GoldensHQ/G
 - [Architecture](docs/ARCHITECTURE.md): device connections, background operations and backup/restore internals.
 - [Contributing](CONTRIBUTING.md): contribution guidelines and offline checks.
 
-## Building
-
-Follow [Quick Start](#quick-start) to install the dependencies first.
-No Designer UI generation step is required for the current interface.
-
-When changing Qt resources, regenerate the resource module:
-```py
-pyside6-rcc --compress-algo zlib src/qt/resources.qrc -o src/qt/resources_rc.py
-```
-
-UI icons: prefer [Lucide](https://lucide.dev) icons over custom or Bootstrap artwork when
-adding features. Copy the SVG from the Lucide repo, set `stroke="white"` (the tint pipeline
-recolors via SourceIn), register it in `src/qt/resources.qrc`, regenerate the resource module,
-and render it through `theme_pixmap(...)` with the target size — never `QPixmap(path).scaled()`
-(it rasterizes at the intrinsic viewBox size and blurs when the widget scales it up).
-
-Translations live in the [gNugget-i18n repository][i18n] and are synced into
-`src/qt/translations/` automatically, so do not edit the `Nugget_*.ts` files here.
-See [I18N_SETUP.md](I18N_SETUP.md) for the sync, the local Russian catalog and the
-pitfalls of regenerating catalogs with `pyside6-lupdate`.
-
-Build the application for your current platform:
-
-```bash
-python compile.py
-```
-
-Build output is written to `dist/`.
-
-The macOS CI build downloads Qt/PySide6 6.12.0 Universal2 wheels for Python
-3.15 from [QTBuildMacOS](https://github.com/GoldensHQ/QTBuildMacOS).
-Qt compilation, wheel normalization, and shared releases are maintained there;
-this repository builds the application using the published wheels. The current
-runtime requires macOS 14.4 or newer. See the shared repository for local Qt
-build instructions and reuse in other GoldensHQ projects.
-
 ## Contributing and forking
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for contributions and [FORKING.md](FORKING.md) for forks.
@@ -294,9 +246,9 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for contributions and [FORKING.md](FORKIN
 ## Credits
 - [awesomenull] Lead developer
 - [Wind0ws11Aero] Co-developer
-- [kik4311] Co-developer
+- [oma][EazvyGitHub] Co-developer
+- [kik4311] Former Co-developer 
 - [mekabrine][mekabrineDiscord] for icons artwork in new ui.
-- [oma][EazvyGitHub] for interface improvements.
 - [Lucide contributors][LucideGitHub] for the some interface icons.
 - [Rasmus Andersson][rsmsGitHub] for the Inter font.
 - Translations crowdsourced using [gNugget-i18n repository][i18n]
