@@ -21,7 +21,9 @@ Library/ControlCenter (Control Center module layout), Library/Shortcuts
 (iOS Shortcuts automations and commands), Library/WebClips (Safari
 "Add to Home Screen" web clips, incl. each <.webclip>/Storage PWA payload),
 Library/WebApp + Library/WebKit/WebsiteData (installed-PWA data on iOS
-releases that keep it outside the web clip), MessagesDomain
+releases that keep it outside the web clip), Library/TCC +
+Library/UserNotifications + Library/BulletinBoard (the per-app
+authorization and notification state), MessagesDomain
 (iMessage/SMS/MMS), and, optionally, CameraRollDomain + MediaDomain (photos).
 KeychainDomain (captured keychain material) is
 included only when backup encryption is enabled — keychain payloads are
@@ -289,6 +291,41 @@ ADDRESS_BOOK_PATH_PREFIXES = (
     "Library/AddressBook",
 )
 
+# Path prefixes within HomeDomain holding the *system authorization state*:
+# the per-app permission grants and the per-app notification settings.
+#
+# These live in HomeDomain, but they are NOT part of APPLE_ID_PATH_PREFIXES
+# and they are not user-visible preferences, so the keep-set used to drop
+# them. That is what made a restore reset app permissions: the iOS 27
+# safe-state recovery keeps only what the backup carries, so an empty auth
+# state came back from the restore.
+#
+#   * ``Library/TCC/TCC.db`` is the Transparency, Consent and Control
+#     database — the single source of truth for every per-app grant
+#     (camera, microphone, photos, contacts, location, and the per-app
+#     Wi-Fi / local-network access behind the "Wireless" switch).
+#   * ``Library/UserNotifications/<uuid>/`` holds the per-app notification
+#     settings (categories, topics, schedules, push registration).
+#   * ``Library/BulletinBoard/VersionedSectionInfo.plist`` holds the
+#     notification-center section state (which app may show what).
+#
+# Without them the device comes back from the iOS 27 safe-state recovery
+# with a fresh TCC database and default notification state, so every app
+# asks for camera/photos/notification permission again.
+#
+# The iOS 27 upload names arrive under the physical HomeDomain tree
+# (``/.b/<n>/Library/TCC/TCC.db``), so the upload side matches these by
+# path prefix too (see ``_path_match``).
+#
+# Nothing Nugget writes lives under these trees, so — unlike the
+# statusBarOverrides skip above — restoring the captured copy can never
+# hand a stale tweak value back to the device.
+PERMISSION_STATE_PATH_PREFIXES = (
+    "Library/TCC",
+    "Library/UserNotifications",
+    "Library/BulletinBoard",
+)
+
 # Files/dirs inside the protective HomeDomain scope that tweaks write
 # themselves — restoring the stale copies would undo the applied tweaks.
 # NOTE the archive keeps a capital "S" (StatusBarOverrides.archive): the
@@ -322,7 +359,8 @@ POSTERBOARD_DB_STORE_DIR = "PRBPosterExtensionDataStore"
 
 
 def _is_protective_file(domain: str, relative_path: str, include_photos: bool = True, include_keychain: bool = False,
-                        exclude_afc_media_trees: bool = False) -> bool:
+                        exclude_afc_media_trees: bool = False,
+                        include_permission_state: bool = True) -> bool:
     """Check if a file belongs in the protective backup."""
     filename = relative_path.rsplit("/", 1)[-1]
     # keychain-backup.plist carries the KeychainDomain payload. It is rejected
@@ -349,7 +387,9 @@ def _is_protective_file(domain: str, relative_path: str, include_photos: bool = 
                 or relative_path.startswith(WEB_CLIPS_PATH_PREFIXES)
                 or relative_path.startswith(WEB_APP_PATH_PREFIXES)
                 or relative_path.startswith(WEBKIT_WEBSITE_DATA_PATH_PREFIXES)
-                or relative_path.startswith(ADDRESS_BOOK_PATH_PREFIXES))
+                or relative_path.startswith(ADDRESS_BOOK_PATH_PREFIXES)
+                or (include_permission_state
+                    and relative_path.startswith(PERMISSION_STATE_PATH_PREFIXES)))
     if include_photos and domain in PROTECTIVE_DOMAINS:
         # Media trees moved to the AFC channel (DCIM, PhotoStreamsData) are not
         # uploaded by mobilebackup2 at all — the manifest rows the device still
@@ -551,6 +591,11 @@ def _install_encrypted_manifest_prune_shim():
     a pymobiledevice3 release we can drop this shim and the version pin guard
     below keeps working: the shim replaces the whole classmethod, so a patched
     upstream simply loses its Windows-only failure mode.
+
+    ``clean_backup_for_restore`` no longer routes through the classmethod —
+    it decrypts, prunes and re-encrypts itself (``_prune_manifest_rows``, shared
+    with the plain path) with the same temp-file safety. The shim stays for any
+    other caller of the upstream classmethod.
     """
     import tempfile
 
@@ -594,7 +639,8 @@ _install_encrypted_manifest_prune_shim()
 def is_protective_device_file(device_name: str, include_photos: bool = True,
                               include_posterboard: bool = False,
                               include_keychain: bool = False,
-                              exclude_afc_media_trees: bool = False) -> bool:
+                              exclude_afc_media_trees: bool = False,
+                              include_permission_state: bool = True) -> bool:
     """Mid-stream backup filter: match an upload's device-side name against the keep-set.
 
     On iOS 26 upload names carry the domain and path (``HomeDomain/Library/...``),
@@ -633,7 +679,8 @@ def is_protective_device_file(device_name: str, include_photos: bool = True,
                + CONTROL_CENTER_PATH_PREFIXES + SHORTCUTS_PATH_PREFIXES
                + WEB_CLIPS_PATH_PREFIXES + WEB_APP_PATH_PREFIXES
                + WEBKIT_WEBSITE_DATA_PATH_PREFIXES
-               + ADDRESS_BOOK_PATH_PREFIXES):
+               + ADDRESS_BOOK_PATH_PREFIXES
+               + (PERMISSION_STATE_PATH_PREFIXES if include_permission_state else ())):
         if _path_match(device_name, prefix):
             return True
     if include_posterboard and _posterboard_db_match(device_name):
@@ -787,6 +834,7 @@ async def perform_protective_backup(
     include_afc_media: bool = False,
     media_root: str = None,
     afc_media_diff: bool = False,
+    include_permission_state: bool = True,
 ) -> bool:
     report_progress = progress_callback
     authentication_presented = False
@@ -860,7 +908,8 @@ async def perform_protective_backup(
             include_photos=include_photos,
             include_posterboard=include_posterboard,
             include_keychain=include_keychain,
-            exclude_afc_media_trees=include_afc_media)
+            exclude_afc_media_trees=include_afc_media,
+            include_permission_state=include_permission_state)
         _totals["seen"] += 1
         _totals["kept"] += int(keep)
         low = name.lower()
@@ -1374,12 +1423,13 @@ from src.restore.verification import PruneResult
 
 def _keep_protective_entry(domain: str, relative_path: str, include_photos: bool = True,
                            include_keychain: bool = False,
-                           exclude_afc_media_trees: bool = False) -> bool:
+                           exclude_afc_media_trees: bool = False,
+                           include_permission_state: bool = True) -> bool:
     """Keep-set predicate shared by the plain and encrypted prune paths."""
     if is_preference_parent(domain, relative_path):
         return True
     if domain and relative_path and (_is_protective_file(domain, relative_path, include_photos, include_keychain,
-                                                         exclude_afc_media_trees)
+                                                         exclude_afc_media_trees, include_permission_state)
                                      or domain == "SystemPreferencesDomain"):
         return True
     # the domain root directory row — without it the restore agent may skip
@@ -1391,12 +1441,81 @@ def _keep_protective_entry(domain: str, relative_path: str, include_photos: bool
     return False
 
 
+def _missing_payload_error(missing_payloads) -> NuggetException:
+    """The abort for a manifest row whose payload is not on disk.
+
+    A file row without a payload makes the restore agent fail with
+    MBErrorDomain/205, and restoring anyway would silently drop the file —
+    so the prune stops instead. The authorization state gets its own line:
+    it is the scope most likely to be missing (a cache master taken before
+    it was carried), and its message names the fix.
+    """
+    lost_permissions = [path for path in missing_payloads
+                        if path and path.startswith(PERMISSION_STATE_PATH_PREFIXES)]
+    detail = ""
+    if lost_permissions:
+        detail = (f" {len(lost_permissions)} of them are the per-app "
+                  f"authorization state (e.g. {lost_permissions[:3]}): the backup "
+                  "was taken before it was carried, so refresh the backup cache "
+                  "(or take a fresh backup) and retry — restoring anyway would "
+                  "come back with an empty permission database and every app "
+                  "would ask for camera, photos and notification access again.")
+    return NuggetException(
+        f'The backup is missing {len(missing_payloads)} protected file payload(s) '
+        f'(e.g. {missing_payloads[:5]}).{detail} '
+        'No manifest rows were pruned. Do not restore this incomplete backup.')
+
+
+def _prune_manifest_rows(conn, present_ids: set, *, include_photos: bool,
+                          include_keychain: bool, exclude_afc_media_trees: bool,
+                          include_permission_state: bool = True):
+    """Prune an open Manifest.db down to the protective keep-set.
+
+    Shared by the plain and the encrypted prune paths so both behave
+    identically. A *file* row (flags == 1) whose payload is not on disk is
+    an abort: the restore agent rejects a manifest row without a payload
+    with MBErrorDomain/205, and such rows appear when a cache master was
+    taken with a narrower keep-set than the one in use now (the master keeps
+    the full manifest, but payloads the upload filter rejected are not
+    stored). Directory rows (flags == 2) have no payload and are kept purely
+    on their path — dropping them makes the restore fail with
+    renameatx ENOENT.
+
+    Returns ``(keep_ids, removed_rows, missing_payloads)``. Nothing is
+    written when any payload is missing.
+    """
+    keep_ids = set()
+    missing_payloads = []
+    cur = conn.cursor()
+    cur.execute("SELECT fileID, domain, relativePath, flags FROM Files")
+    for file_id, domain, rel_path, flags in cur:
+        if not _keep_protective_entry(domain, rel_path, include_photos, include_keychain,
+                                      exclude_afc_media_trees, include_permission_state):
+            continue
+        if flags == 1 and file_id not in present_ids:
+            missing_payloads.append(rel_path)
+            continue
+        keep_ids.add(file_id)
+
+    if missing_payloads:
+        raise _missing_payload_error(missing_payloads)
+
+    cur.execute("CREATE TEMP TABLE nugget_keep (fileID TEXT PRIMARY KEY)")
+    cur.executemany("INSERT INTO nugget_keep (fileID) VALUES (?)",
+                    ((fid,) for fid in keep_ids))
+    cur.execute("DELETE FROM Files WHERE fileID NOT IN (SELECT fileID FROM nugget_keep)")
+    removed_rows = max(cur.rowcount, 0)
+    conn.commit()
+    return keep_ids, removed_rows, missing_payloads
+
+
 def clean_backup_for_restore(backup_dir: "str | Path", udid: str,
                              include_photos: bool = True,
                              include_keychain: bool = False,
                              manifest_password: str = "",
                              exclude_afc_media_trees: bool = False,
-                             collect_inode: bool = False) -> PruneResult:
+                             collect_inode: bool = False,
+                             include_permission_state: bool = True) -> PruneResult:
     """Prune a backup directory down to its protective payload.
 
     1. Deletes every non-protective row from Manifest.db in a single DELETE
@@ -1406,9 +1525,12 @@ def clean_backup_for_restore(backup_dir: "str | Path", udid: str,
     3. Removes directories left empty by the pruning.
 
     Encrypted backups are supported when ``manifest_password`` is given:
-    pymobiledevice3 decrypts the manifest, prunes it and re-encrypts it in
-    place. A cache master is never passed here directly — the caller prunes a
-    disposable restore *view* of it (``make_restore_view``), whose metadata is
+    the manifest is decrypted, pruned with the SAME rules as the plain path
+    (``_prune_manifest_rows``, including the payload check) and re-encrypted.
+    Pruning an encrypted manifest through a different rule set is what used
+    to leave rows without payloads behind on an encrypted backup. A cache
+    master is never passed here directly — the caller prunes a disposable
+    restore *view* of it (``make_restore_view``), whose metadata is
     real-copied, so the master keeps its own full-manifest encrypted state. A
     fresh live backup is pruned in place: the pruned directory IS the restore
     source.
@@ -1433,61 +1555,60 @@ def clean_backup_for_restore(backup_dir: "str | Path", udid: str,
         if not manifest_password:
             log_info("Backup is encrypted and no password was given — skipping local manifest pruning")
             return PruneResult()
-        def _keep(bf) -> bool:
-            if bf.domain is None or bf.relative_path is None:
-                return False
-            return _keep_protective_entry(bf.domain, bf.relative_path, include_photos, include_keychain,
-                                          exclude_afc_media_trees)
-        allowed_ids = Mobilebackup2Service.prune_backup_manifest(
-            device_dir, _keep, password=manifest_password)
-        removed_files = _remove_orphan_payloads(_payload_inventory(device_dir), allowed_ids)
-        log_info(f"Encrypted manifest pruned with password (-{removed_files} orphan payloads)")
-        return PruneResult(removed_files=removed_files)
+        # Same prune rules as the plain path below, on the decrypted manifest.
+        decrypted = manifest_db.with_name(".Manifest.db.gn-prune")
+        manifest_key = Mobilebackup2Service._decrypt_backup_manifest_db(
+            device_dir, manifest_password, decrypted)
+        try:
+            inventory = _payload_inventory(device_dir)
+            conn = sqlite3.connect(str(decrypted))
+            try:
+                keep_ids, removed_rows, _ = _prune_manifest_rows(
+                    conn, inventory[3],
+                    include_photos=include_photos,
+                    include_keychain=include_keychain,
+                    exclude_afc_media_trees=exclude_afc_media_trees,
+                    include_permission_state=include_permission_state)
+            finally:
+                conn.close()
+            Mobilebackup2Service._encrypt_backup_manifest_db(
+                decrypted, manifest_db, manifest_key)
+        finally:
+            try:
+                decrypted.unlink(missing_ok=True)
+            except OSError:
+                # Windows can keep the handle alive for a beat after the last
+                # reader closed it; a leaked .sqlite3 beside the manifest is
+                # harmless (it is never picked up as backup data).
+                pass
+            # The scratch manifest was inventoried while it still existed —
+            # it is not a payload, and counting it would inflate the log.
+            inventory = ([payload for payload in inventory[0]
+                          if payload.name != decrypted.name],) + tuple(inventory[1:])
+        removed_files = _remove_orphan_payloads(inventory, keep_ids)
+        log_info(f"Encrypted manifest pruned with password "
+                 f"(-{removed_rows} manifest rows, -{removed_files} orphan payloads)")
+        return PruneResult(removed_rows, removed_files)
 
     if not _validate_sqlite_db(manifest_db):
         log_error(f"Manifest.db at {manifest_db} is not a valid SQLite database. Skipping cleanup.")
         return PruneResult()
 
-    keep_ids = set()
-    removed_rows = 0
-    missing_payloads = []
     inventory = _payload_inventory(device_dir)
-    present = inventory[3]
     max_inode = None
     conn = sqlite3.connect(str(manifest_db))
     try:
-        cur = conn.cursor()
-        cur.execute("SELECT fileID, domain, relativePath, flags FROM Files")
-        for file_id, domain, rel_path, flags in cur:
-            if _keep_protective_entry(domain, rel_path, include_photos, include_keychain,
-                                      exclude_afc_media_trees):
-                # only regular files carry a <aa>/<fileID> payload; directory
-                # rows (flags=2) MUST survive without one — dropping them
-                # makes the restore agent fail with renameatx ENOENT
-                if flags == 1 and file_id not in present:
-                    # a file row without a payload makes the restore fail with
-                    # MBErrorDomain/205 — drop it and let the device's own
-                    # data stand
-                    missing_payloads.append(rel_path)
-                else:
-                    keep_ids.add(file_id)
-
-        if missing_payloads:
-            raise NuggetException(
-                f'The backup is missing {len(missing_payloads)} protected file payload(s). '
-                'No manifest rows were pruned. Do not restore this incomplete backup.')
-
-        cur.execute("CREATE TEMP TABLE nugget_keep (fileID TEXT PRIMARY KEY)")
-        cur.executemany("INSERT INTO nugget_keep (fileID) VALUES (?)",
-                        ((fid,) for fid in keep_ids))
-        cur.execute("DELETE FROM Files WHERE fileID NOT IN (SELECT fileID FROM nugget_keep)")
-        removed_rows = max(cur.rowcount, 0)
+        keep_ids, removed_rows, _ = _prune_manifest_rows(
+            conn, inventory[3],
+            include_photos=include_photos,
+            include_keychain=include_keychain,
+            exclude_afc_media_trees=exclude_afc_media_trees,
+            include_permission_state=include_permission_state)
         if collect_inode:
             # Only read blobs surviving the prune. Reading all original blobs
             # would make a mostly-drained master needlessly expensive to scan.
             from src.restore.inject import _max_inode_in_manifest
             max_inode = _max_inode_in_manifest(conn)
-        conn.commit()
     finally:
         conn.close()
 

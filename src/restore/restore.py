@@ -693,6 +693,7 @@ async def _restore_ios27(back: backup.Backup, reboot: bool,
                           skip_setup: bool = True,
                            skip_protective_backup: bool = False,
                           include_keychain: bool = False,
+                          include_permission_state: bool = True,
                           prompt_choice=None,
                           afc_media: bool = False,
                           merge_phases: bool = True,
@@ -746,7 +747,8 @@ async def _restore_ios27(back: backup.Backup, reboot: bool,
         _refuse_unverified_ios27_apply()
     options = RestoreOptions(
         backup_password=backup_password, reboot=reboot, skip_setup=skip_setup, skip_protective_backup=skip_protective_backup,
-        include_keychain=include_keychain, merge_phases=merge_phases,
+        include_keychain=include_keychain, include_permission_state=include_permission_state,
+        merge_phases=merge_phases,
         supervised=supervised, organization_name=organization_name,
         prompt_choice=prompt_choice, stage_callback=stage_callback)
     udid = lockdown_client.udid
@@ -870,6 +872,7 @@ async def _restore_ios27(back: backup.Backup, reboot: bool,
                 include_photos=True,
                 include_keychain=include_keychain,
                 include_afc_media=bool(media_dir),
+                include_permission_state=include_permission_state,
             )
             # The previous run stays until this restore finishes. See
             # retire_previous_backups on the success path below.
@@ -884,6 +887,7 @@ async def _restore_ios27(back: backup.Backup, reboot: bool,
             prune = await asyncio.to_thread(
                 clean_backup_for_restore, backup_root, udid,
                 include_keychain=include_keychain,
+                include_permission_state=include_permission_state,
                 manifest_password=manifest_password,
                 # AFC trees are pruned from the manifest only when the media
                 # store is a *verified* copy of them. "The directory is not
@@ -1209,13 +1213,20 @@ def _is_ios27_scaffolding(file) -> bool:
 
 
 # files is a list of FileToRestore objects
-async def restore_files(files: list[FileToRestore], reboot: bool = False, lockdown_client: LockdownClient = None, progress_callback = lambda x: None, backup_password: str = "", prepared_backup_root: PreparedBackup = None, skip_setup: bool = True, skip_protective_backup: bool = False, include_keychain: bool = False, prompt_choice=None, afc_media: bool = False, merge_phases: bool = True, supervised: bool = False, organization_name: str = "", stage_callback=None):
+async def restore_files(files: list[FileToRestore], reboot: bool = False, lockdown_client: LockdownClient = None, progress_callback = lambda x: None, backup_password: str = "", prepared_backup_root: PreparedBackup = None, skip_setup: bool = True, skip_protective_backup: bool = False, include_keychain: bool = False, include_permission_state: bool = True, prompt_choice=None, afc_media: bool = False, merge_phases: bool = True, supervised: bool = False, organization_name: str = "", stage_callback=None):
     # create the files to be backed up
     files_list = [
     ]
     apps_list = []
     active_bundle_ids = []
     apps = None
+    if not include_permission_state:
+        log_warn("include_permission_state=False — the per-app authorization "
+                 "state (the TCC database, the notification settings and the "
+                 "notification-center section info) is left out of the "
+                 "protective backup and restore. The device comes back with an "
+                 "empty TCC database, so every app asks for camera, photos, "
+                 "notification and local-network permission again")
     sorted_files = sorted(merge_duplicates(files), key=lambda x: (x.domain or "", x.restore_path or ""), reverse=False)
     # add the file paths
     last_domain = ""
@@ -1430,6 +1441,7 @@ async def restore_files(files: list[FileToRestore], reboot: bool = False, lockdo
                                  skip_setup=skip_setup,
                                  skip_protective_backup=skip_protective_backup,
                                  include_keychain=include_keychain,
+                                 include_permission_state=include_permission_state,
                                  prompt_choice=prompt_choice,
                                  afc_media=afc_media,
                                  merge_phases=merge_phases,

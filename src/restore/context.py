@@ -10,6 +10,11 @@ class RestoreOptions:
     skip_setup: bool = True
     skip_protective_backup: bool = False
     include_keychain: bool = False
+    # Carry the per-app authorization state (TCC database + notification
+    # settings) through the backup and restore. Off means the device comes
+    # back with a fresh, empty TCC database and every app asks for its
+    # permissions again.
+    include_permission_state: bool = True
     merge_phases: bool = True
     supervised: bool = False
     organization_name: str = ""

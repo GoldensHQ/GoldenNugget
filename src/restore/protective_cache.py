@@ -33,7 +33,18 @@ from src.utils.file_lock import FileLock
 
 _logger = logging.getLogger("GoldenNugget.cache")
 
-CACHE_FILTER_REVISION = 7
+# Revision of the protective keep-set a cache master was built with. Bump it
+# whenever the keep-set changes: the keep-set decides which payloads the
+# upload filter stores, so a master taken with an older set can never grow
+# the new files on an incremental refresh (the device believes they are
+# already backed up) and restoring from it leaves manifest rows without
+# payloads — MBErrorDomain/205. ``locate()`` rejects a mismatched master, so
+# the next refresh rebuilds it from scratch.
+#
+# 8 — carries the per-app authorization state (Library/TCC,
+#     Library/UserNotifications, Library/BulletinBoard); without it a restore
+#     reset every app's camera/photos/notification permission.
+CACHE_FILTER_REVISION = 8
 
 
 def _non_empty_file(path: Path) -> bool:

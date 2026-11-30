@@ -511,8 +511,10 @@ the `ProtectiveBackupCache` to `protective_cache.py` (both re-exported from
   incremental cheap). Keep-set: CameraRoll/Media (photos),
   SystemPreferencesDomain, HomeDomain Accounts / ConfigurationProfiles /
   Preferences / SpringBoard / ControlCenter / Shortcuts / WebClips (incl. the
-  `.webclip/Storage` PWA data) / WebApp / WebKit/WebsiteData, optionally the
-  PosterBoard DB.
+  `.webclip/Storage` PWA data) / WebApp / WebKit/WebsiteData / TCC /
+  UserNotifications / BulletinBoard (the per-app authorization state, without
+  which a restore resets every app's camera, photos, notification and
+  local-network permission), optionally the PosterBoard DB.
   (Note: the module's own doc-comment at `protective.py:212-220` claims
   ConfigurationProfiles was reverted, but the code still keeps it.)
   - **Progress labels** come from `backup_category_for()` (module level, so
@@ -544,11 +546,15 @@ the `ProtectiveBackupCache` to `protective_cache.py` (both re-exported from
   incremental refresh still diffs against a complete manifest and a crashed
   apply cannot leave it half-pruned. `discard_restore_view()` removes it
   afterwards — the hardlinks mean no payload data is touched.
-- `clean_backup_for_restore()` — prunes to the keep-set; self-heals by
-  dropping regular-file rows whose payload is missing (MBErrorDomain/205)
-  while keeping directory rows (renameatx ENOENT). Encrypted manifests are
-  decrypted/pruned/re-encrypted locally via pymobiledevice3 when a password
-  is supplied (prune only touches the working copy, never the master).
+- `clean_backup_for_restore()` — prunes to the keep-set through
+  `_prune_manifest_rows()`, the SAME rules on the plain and the encrypted path
+  (the encrypted manifest is decrypted, pruned and re-encrypted, with the
+  Windows-safe temp-file pattern). A regular-file row whose payload is missing
+  aborts the prune (`NuggetException`, nothing pruned — the restore would fail
+  with MBErrorDomain/205 and the permission state would silently vanish);
+  directory rows are kept unconditionally (renameatx ENOENT). Offline suites:
+  `tools/test_protective_permission_scope.py` (both paths),
+  `tools/test_prune_guard.py` (run retention).
 - `inject_file_into_backup()` — adds fresh tweak content so injected tweaks
   survive the wipe through Phase 3's native restore. **Only PosterBoard files
   (`pb_inject_files`, `AppDomain-com.apple.PosterBoard`) are injected today** —

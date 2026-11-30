@@ -824,7 +824,16 @@ PosterBoard,Backups}`. The recovery tools (`apply_worker.py`,
 - Per-phase timings are logged by `_restore_ios27` ("Phase timing — …"),
   because without them the dominant cost of an apply was invisible — which is
   exactly why the cache looked like it did nothing.
-- Invalidated by UDID/iOS-version change. The master ALWAYS lives in the
+- Invalidated by UDID/iOS-version/encryption change **and by the keep-set
+  revision** (`CACHE_FILTER_REVISION`, recorded as `filter_revision` in the
+  master's info JSON). A keep-set change — e.g. adding the per-app
+  authorization state (TCC/UserNotifications/BulletinBoard) — must bump it:
+  the keep-set decides which payloads the upload filter stores, so a master
+  taken with an older set can never grow the new files on an incremental
+  refresh (the device believes they are already backed up) and restoring from
+  it would leave manifest rows without payloads. Without the bump an existing
+  master silently keeps dropping them — the manifest rows are there, the
+  payloads are not. The master ALWAYS lives in the
   persistent store (never temp): it is the only copy of user data between
   Phase 2 (device wipe) and Phase 3 (restore), so a temp placement would
   permanently lose it on a reboot. The legacy temp-based base is still
@@ -1082,7 +1091,7 @@ the skipped setup takes effect on the next boot.
   `clean_backup_for_restore`); the injection helpers live in
   `src/restore/inject.py` and the cache in `src/restore/protective_cache.py`
   (both re-exported from `protective.py`).
-- Filters: keeps HomeDomain (Accounts, ConfigurationProfiles, Preferences, SpringBoard, ControlCenter, Shortcuts, WebClips — including each `.webclip/Storage` PWA payload — plus WebApp and WebKit/WebsiteData web-app data) and AddressBook (contacts: `Library/AddressBook/AddressBook.sqlitedb` + `-wal`/`-shm`, `AddressBookImages.sqlitedb`), CameraRoll/Media (photos), MessagesDomain (iMessage/SMS/MMS), SystemPreferencesDomain
+- Filters: keeps HomeDomain (Accounts, ConfigurationProfiles, Preferences, SpringBoard, ControlCenter, Shortcuts, WebClips — including each `.webclip/Storage` PWA payload — plus WebApp and WebKit/WebsiteData web-app data, `Library/TCC` + `Library/UserNotifications` + `Library/BulletinBoard` (`PERMISSION_STATE_PATH_PREFIXES`: the per-app authorization and notification state)) and AddressBook (contacts: `Library/AddressBook/AddressBook.sqlitedb` + `-wal`/`-shm`, `AddressBookImages.sqlitedb`), CameraRoll/Media (photos), MessagesDomain (iMessage/SMS/MMS), SystemPreferencesDomain. Dropping the authorization state is what made a restore reset app permissions: the safe-state recovery keeps only what the backup carries, so an empty TCC.db came back and every app asked for camera/photos/notification/local-network access again. `include_permission_state=False` (restore option, default True) drops it on BOTH filters.
 - Skips: AppDomain-* containers (empty `Applications` in factory info), KeychainDomain
 - Encryption: uses existing encryption if enabled, otherwise unencrypted
 - Connection handling: the only retry is `ProtectiveBackupService.connect()`
@@ -1097,8 +1106,20 @@ the skipped setup takes effect on the next boot.
 ### `clean_backup_for_restore()` (src/restore/protective.py)
 
 - Prunes Manifest.db to protective files only (temp-table keep-set, single DELETE)
+- Both paths share `_prune_manifest_rows()`, so an **encrypted** manifest is
+  decrypted, pruned and re-encrypted with the SAME rules (decrypt →
+  prune → re-encrypt, temp file closed before use and unlinked in a `finally`
+  — the Windows-safe pattern the encrypted-manifest shim uses). Pruning the
+  encrypted path through a different rule set is what used to leave rows
+  without payloads behind on encrypted backups (MBErrorDomain/205).
+- A *file* row (flags=1) whose payload is missing is an abort
+  (`NuggetException`, nothing pruned), not a silent drop: it is how a cache
+  master taken with a narrower keep-set announces itself, and the message names
+  the authorization state and the cache refresh when that is what is missing.
+  Directory rows (flags=2) have no payload and are always kept (dropping them
+  makes the restore fail with renameatx ENOENT).
 - Removes orphaned payload files
-- Skipped for encrypted backups (device handles it)
+- Skipped for encrypted backups without a password (device handles it)
 
 ### `_restore_protective_backup()` (src/restore/restore.py)
 
