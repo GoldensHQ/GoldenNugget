@@ -65,11 +65,6 @@ class TendiePreviewDialog(QDialog):
 
         self._variant_btn = QPushButton()
         self._variant_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._variant_btn.setStyleSheet(
-            f"QPushButton {{ background-color: {c.border}; color: {c.text_inverse}; "
-            "border: none; border-radius: 12px; padding: 10px 24px; "
-            "font-size: 14px; }"
-            f"QPushButton:hover {{ background-color: {c.scrollbar_pressed}; }}")
         self._variant_btn.clicked.connect(self._toggle_appearance)
         self._variant_btn.hide()
         layout.addWidget(self._variant_btn, 0, Qt.AlignmentFlag.AlignHCenter)
@@ -77,11 +72,6 @@ class TendiePreviewDialog(QDialog):
         close_btn = QPushButton(QCoreApplication.translate("Nugget", "Close"))
         self._close_btn = close_btn
         close_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        close_btn.setStyleSheet(
-            f"QPushButton {{ background-color: {c.border}; color: {c.text_inverse}; "
-            "border: none; border-radius: 12px; padding: 10px 24px; "
-            "font-size: 14px; }"
-            f"QPushButton:hover {{ background-color: {c.scrollbar_pressed}; }}")
         close_btn.clicked.connect(self.reject)
         layout.addWidget(close_btn, 0, Qt.AlignmentFlag.AlignHCenter)
 

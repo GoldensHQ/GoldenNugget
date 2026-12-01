@@ -2,6 +2,26 @@
 
 > Full codebase documentation: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
 
+## Tests (agent-written, never in the repo)
+
+**This repository ships no test suite.** `tools/test_*.py`,
+`tools/run_tests.py`, `tools/settings_sandbox.py`, `test-results/` and the
+offline-tests CI workflow were deliberately removed. Do not add them back and
+do not recreate a `tools/test_*` directory.
+
+Write every test you need **in the agent temp folder**, outside the working
+tree — the session's temp dir is exposed as `$TMPDIR` (OpenCode uses
+`/private/var/folders/.../T/opencode/` on this machine). Put throwaway suites
+and fixtures under `$TMPDIR/goldennugget-tests/`, import the repo with
+`sys.path.insert(0, "<repo>")`, set `QT_QPA_PLATFORM=offscreen`, and run them
+with the project interpreter (`.venv/bin/python` or `uv run python`). Nothing
+under `$TMPDIR` is committed, reviewed or shipped.
+
+Never change production code just to satisfy a throwaway test, and never leave
+a test file, fixture, log or `test-results/` directory inside the repository.
+The upstream project maintains its own external regression suite; this tree
+carries runtime code only.
+
 ## Linux Releases & the glibc Floor (CI + compile.py)
 
 **The released x86_64 Linux bundle must start on glibc >= 2.34** (Ubuntu 22.04,
@@ -54,9 +74,8 @@ Everything outside `src/gui/`, `src/qt/` and `main_app.py` — `src/controllers`
 `src/devicemanagement`, `src/restore`, `src/tweaks`, `src/utils`, `src/cli`,
 `src/exceptions` — must import **no Qt** (`PySide6`, `shiboken6`, `PyQt*`), not
 even lazily at module import. The CLI, the backup/restore engine and the tweak
-compilers have to work on a machine without Qt. Guard:
-`python tools/test_backend_qt_free.py` imports every backend module in a
-subprocess with Qt blocked; any hit fails the test.
+compilers have to work on a machine without Qt. Guard: import every backend
+module in a subprocess with Qt blocked; any hit is a violation.
 
 Replacements (all under `src/utils/`, all Qt-free):
 
@@ -70,13 +89,13 @@ Replacements (all under `src/utils/`, all Qt-free):
   folder (including the pre-rename `GoldenNugget` names), so a backup volume
   chosen before the rename keeps its existing tree.
   GUI code must not use Qt `QStandardPaths` for app paths: the org/app names
-  still answer the pre-rename folder (pinned by `tools/test_storage.py`), so
+  still answer the pre-rename folder, so
   every such write recreates the legacy tree and re-triggers the migration
   dialog — route caches through `cache_dir()`, user data through
   `app_data_dir()`.
   `legacy_app_data_dirs()` / `legacy_cache_dirs()` / `legacy_generic_dirs()` are
   the historical locations, used by the migration and by the recovery tools —
-  not by normal reads. `tools/test_storage.py` pins all of it.
+  not by normal reads.
 - `settings.py` — `Settings(app)` store (see below). `src/controllers/settings.py`
   is a thin re-export, so `from src.controllers.settings import Settings` keeps
   working.
@@ -95,7 +114,7 @@ Replacements (all under `src/utils/`, all Qt-free):
 
 **Settings store + migration.** `Settings(app)` writes
 `<app data>/preferences/<org>/<app>.json` (`GOLDENNUGGET_PREFERENCES_DIR`
-relocates it; `tools/run_tests.py` points it at the per-suite sandbox). On first
+relocates it). On first
 use it reads the legacy QSettings data **read-only** — macOS CFPreferences
 `~/Library/Preferences/com.<org>.<app>.plist` (keys stored with `.` are mapped
 back to `/`), Linux INI in `$XDG_CONFIG_HOME`, Windows
@@ -109,7 +128,7 @@ store opened before the migration (the theme manager) from creating the new
 JSON and making the move skip the old one. Every JSON file written by the
 store carries a top-level `GNUGGET_VERSION` mark (the same key presets use)
 with the build that wrote it; it is stripped on read, so it is file metadata,
-not a user preference (`tools/test_settings_version_stamp.py`). `Settings`
+not a user preference. `Settings`
 reads through to the legacy `Nugget` org before `GoldenNugget`; `value(key, default,
 type=bool|str|int|float)` keeps QSettings' coercion rules. Do not reintroduce
 `QSettings` in backend code, and do not assume `isinstance(x, QSettings)`
@@ -150,8 +169,6 @@ GoldenNugget`) move to `Caches/gnugget`.
   window entirely (headless/CI) and `--test-mode` never shows it.
 - Everything the user could still need is copied/moved, never deleted, and the
   old `~/Library/Preferences/com.goldennugget*.plist` files stay untouched.
-  Offline suites: `tools/test_user_data_migration.py`,
-  `tools/test_data_migration_dialog.py`.
 
 **No dialogs in the backend — use ports.** Questions are injected by the GUI:
 `src/gui/dialogs/posterboard_prompts.py` (`install()` wires the PosterBoard
@@ -258,9 +275,8 @@ handled by `WindowChrome`:
 **Never call `QWidget.window()` here.** Several pages keep their own
 `self.window` attribute, which shadows the Qt method, so `widget.window()`
 raises `TypeError: 'MainWindow' object is not callable`. `_top_level()` walks
-the parent chain instead, and `tools/test_window_chrome.py` fails if a
-`.window()` call reappears. Same file pins the mask, the edge math, the
-drag-target rules, the title visibility and the button wiring.
+the parent chain instead. Keep the mask, the edge math, the drag-target rules,
+the title visibility and the button wiring intact.
 
 ## Startup & Lazy Pages (src/gui/main_window.py)
 
@@ -298,8 +314,7 @@ used to cost 0.3-0.5 s on its own:
     (`lambda: self.ios_posterboard._reset_posterboard()`): the header connects
     it straight to `LiquidButton.clicked`, so a lambda that merely *returns*
     the bound method swallows the click and the button does nothing — which is
-    exactly how the dead "Reset PosterBoard" button read in the field. Pinned
-    by `tools/test_posterboard_reset_button.py`.
+    exactly how the dead "Reset PosterBoard" button read in the field.
   - The Apply page's live busy state is re-applied when it is built
     (`_build_lazy_page`), because `_update_device_gate` skips missing pages.
   - `_prewarm_control_pages` (Tweaks + Daemons content) runs from a
@@ -347,6 +362,41 @@ used to cost 0.3-0.5 s on its own:
 
 ### Styling contract (IMPORTANT)
 
+- **Command buttons have ONE geometry.** Every button template in
+  `src/gui/theme/styles.py` is built from `BUTTON_RADIUS` (14px),
+  `BUTTON_FONT_SIZE` (15px) and `BUTTON_PADDING` (`9px 18px`), or from the
+  compact `MINI_*` set (8px / 13px / `5px 12px`); a role only swaps colors.
+  Never hand-roll another `QPushButton { border-radius: … }` block in a page or
+  dialog — reuse a role or add one:
+  - roles — `primary_button` (accent commit), `secondary_button` (neutral),
+    `danger_button` (red commit), `quiet_danger_button` (red text on a neutral
+    fill), `link_button` (text-only), plus compact `mini_button`,
+    `mini_button_danger`, `mini_primary_button`. The legacy keys
+    (`maintenance_button`, `reset_pb_button`, `thumb_button`,
+    `migration_button`, `preset_mini_danger`) are aliases of those roles.
+  - `t("buttons")` is the baseline rule set: bare `QPushButton` → secondary;
+    `#primaryButton`, `#dangerButton`, `#quietDangerButton`, `#miniButton`,
+    `#miniPrimaryButton`, `#linkButton` → their role; the legacy dialog names
+    `#confirmBtn` / `#confirmationAction` / `#logViewerPrimary` / `#mhPrimary` /
+    `#mhAction` → primary, `#cancelBtn` / `#confirmationCancel` /
+    `#appListClose` / `#mhClose` → secondary; and `QPushButton:default` → the
+    commit action. The ID rules outrank `:default`, so a dialog that
+    deliberately makes Cancel the default button (Enter must never confirm)
+    keeps it neutral.
+  - **A dialog is a top-level window and does not inherit the window sheet**, so
+    every dialog template ends with `+ BUTTON_RULES` (or embeds `t("buttons")`
+    when it builds its sheet by hand). A dialog whose buttons look native is
+    one that forgot it.
+  - **A `QMessageBox` is built inside Qt**, so no template can reach it.
+    `ColorThemeManager.apply_to_app` installs an application sheet that holds
+    ONLY `QMessageBox QPushButton` rules (`t("message_box")`); the descendant
+    selectors cannot match a control outside a message box, which is why this
+    is safe where a blanket `QPushButton` rule is not.
+  - Never put `min-height` in a button template: QStyleSheetStyle pushes it into
+    `QWidget::setMinimumSize` and silently shrinks every taller target a page
+    sets for itself. Height comes from padding plus the layout.
+  - The hand-painted liquid CTAs (`LiquidActionButton` / `LiquidDangerButton`)
+    follow the same metrics: radius 14, 15px DemiBold label.
 - `t(key)` is the **only** way widgets read theme colors; it renders the
   template with the current palette **internally** (`format_map`). Callers must
   use `widget.setStyleSheet(t("key"))` and **must NOT** call `.format_map()`
@@ -578,8 +628,7 @@ The pairing section is a single button, **"Send Remote Pairing"**.
   rejects the file otherwise. `pairing_record_xml()` dumps it as an **XML
   plist**: the mobile app's importer (`PairingRecord.accept`) only parses UTF-8
   text plists — a binary plist is silently refused there — and refuses
-  (instead of writing a dead file) when a `UDID` is still missing. Offline
-  suite: `tools/test_mobile_helper_pairing.py`.
+  (instead of writing a dead file) when a `UDID` is still missing.
 - IPA installation goes through `InstallationProxyService.install_from_local`
   on a background async-loop QThread (pattern of `FetchAppsThread`) for
   **already-signed** IPAs. Latest-release downloads ride QtNetwork
@@ -759,7 +808,6 @@ PosterBoard,Backups}`. The recovery tools (`apply_worker.py`,
     unplayable (a truncated MP4/MOV still shows in Photos but its `moov` atom is
     at the tail). `_push_one` `stat`s streamed writes to catch a short write on
     the device. `.media_state.json` and `*.part` are never pushed to the device.
-  - Offline regression suite: `tools/test_afc_media_safety.py`.
 - The pre-apply summary in `main_window_mixins._confirm_apply_summary` shows a
   "Backup cache from: <date>" line (via `peek_cache_info`, best-effort, no
   device session) and — when the cache is enabled — an **"Update Cache"**
@@ -1149,7 +1197,6 @@ the skipped setup takes effect on the next boot.
   `DLPurgeDiskSpace failed to purge`, zero reclaimed bytes, and wait for the
   device verdict. Never fabricate available bytes or delete user files.
   A subsequent error 105 is surfaced with the destination and available space.
-  Regression suite: `tools/test_posterboard_backup_space.py`.
 
 ### `targeted_posterboard_database_backup` (wizard channel)
 
@@ -1236,8 +1283,7 @@ the skipped setup takes effect on the next boot.
   path by name — on Windows that is `PermissionError: [Errno 13]` (temp files
   get `O_TEMPORARY`), invisible on POSIX so mac/CI never saw it. The shim
   replaces the whole classmethod: `delete=False`, close before use, `unlink`
-  in `finally`. Regression suite: `tools/test_encrypted_manifest_prune.py`.
-  Drop the shim when a pymobiledevice3 release carries the upstream fix.
+  in `finally`. Drop the shim when a pymobiledevice3 release carries the upstream fix.
 - iOS 27+ apply: prompts for password via QInputDialog if encryption is enabled and `use_encrypted_backup` is set
 - Phase 3 passes the password to `mb.restore(password=backup_password)`
 
@@ -1351,7 +1397,6 @@ from the home header button (`IOSHomePage._logs_btn` → `open_logs`).
   `QFontDatabase.families()` directly because
   `QFontDatabase.systemFont(FixedFont)` reports a family whose
   `fixedPitch()` reads False on Windows; do not "simplify" it back.
-- Offline regression suite: `tools/test_log_viewer.py`.
 
 # Maintainer Notes
 

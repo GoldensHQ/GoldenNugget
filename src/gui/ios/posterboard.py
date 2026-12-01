@@ -293,17 +293,7 @@ class IOSPosterboardPage(QWidget):
             lbl.setStyleSheet(f"font-size: 15px; color: {c.text_primary}; min-width: 100px; background-color: transparent;")
         for btn in (getattr(self, 'thumb_btn', None), getattr(self, 'video_btn', None)):
             if btn is not None:
-                btn.setStyleSheet(f"""
-                    QPushButton {{
-                        background-color: {c.bg_secondary};
-                        border-radius: 10px;
-                        color: {c.accent};
-                        font-size: 15px;
-                        padding: 12px 24px;
-                        border: none;
-                    }}
-                    QPushButton:hover {{ background-color: {c.surface_hover}; }}
-                """)
+                btn.setStyleSheet(t("secondary_button"))
         for chk in (getattr(self, 'loop_chk', None), getattr(self, 'reverse_chk', None),
                      getattr(self, 'foreground_chk', None)):
             if chk is not None:
@@ -746,18 +736,7 @@ class IOSPosterboardPage(QWidget):
             QLabel {{ color: {c.text_primary}; font-size: 15px; }}
             QCheckBox {{ color: {c.text_primary}; font-size: 14px; spacing: 8px; }}
             QCheckBox::indicator {{ width: 20px; height: 20px; }}
-            QDialogButtonBox QPushButton {{
-                background-color: {c.accent};
-                border-radius: 10px;
-                color: {c.text_primary};
-                font-size: 14px;
-                font-weight: 600;
-                padding: 10px 20px;
-                border: none;
-                min-width: 80px;
-            }}
-            QDialogButtonBox QPushButton:hover {{ background-color: {c.accent_hover}; }}
-        """)
+        """ + t("buttons"))
 
         layout = QVBoxLayout(dialog)
         layout.setContentsMargins(24, 24, 24, 24)

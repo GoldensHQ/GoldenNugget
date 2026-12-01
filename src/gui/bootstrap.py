@@ -31,8 +31,8 @@ def preload_backend():
             # Import ONLY the pure-Python pymobiledevice3 backend here. A Qt
             # import on a non-main thread would leak QThreadStorage entries
             # that Qt complains about at exit, so nothing here may pull in
-            # widgets — ``src.devicemanagement`` is Qt-free by rule (see
-            # tools/test_backend_qt_free.py), and the pmd3 services (the
+            # widgets — ``src.devicemanagement`` is Qt-free by rule, and the
+            # pmd3 services (the
             # single most expensive part) are already in sys.modules.
             import pymobiledevice3.exceptions  # noqa: F401
             import pymobiledevice3.service_connection  # noqa: F401

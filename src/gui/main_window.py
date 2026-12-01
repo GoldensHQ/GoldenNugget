@@ -47,6 +47,7 @@ from src.gui.ios.posterboard import IOSPosterboardPage
 from src.gui.ios.presets import IOSPresetsPage
 from src.gui.ios.settings import IOSSettingsPage
 from src.gui.ios.statusbar import IOSStatusBarPage
+from src.gui.ios.supervision import IOSSupervisionPage
 from src.gui.ios.templates import IOSTemplatesPage
 from src.gui.ios.tweaks import IOSSectionPage, IOSTweaksPage
 from src.gui.main_window_mixins import (
@@ -212,16 +213,16 @@ class MainWindow(QtWidgets.QMainWindow, DeviceBarMixin, SettingsMixin,
         # 0 = home, 1 = tweaks, 2 = posterboard, 3 = daemons, 4 = settings,
         # 5 = statusbar, 6 = apply, 7 = springboard, 8 = internal, 9 = liquidglass,
         # 10 = icon themes, 11 = passcode themes, 12 = presets, 13 = community catalog,
-        # 14 = tweak templates
+        # 14 = tweak templates, 15 = supervision
         self.ios_pages = QtWidgets.QStackedWidget(self)
         self.ios_pages.setStyleSheet(t("page_bg"))
         # Apply the window-wide stylesheet while the stack is still empty. Qt
         # re-polishes every descendant on setStyleSheet, so applying it after
-        # the 15 pages exist walked the whole tree a second time (~0.5 s).
+        # the 16 pages exist walked the whole tree a second time (~0.5 s).
         # Pages built below inherit it when they are polished.
         self._apply_global_stylesheet()
         # Only the home page is on screen at startup. Building the other
-        # fourteen pages costs ~0.5 s together (settings and status bar alone
+        # fifteen pages costs ~0.5 s together (settings and status bar alone
         # ~0.18 s each) and most sessions never open more than a few of them,
         # so each one reserves its stack slot now and is constructed on first
         # access (``self.ios_settings`` etc. triggers it, see __getattr__).
@@ -250,6 +251,7 @@ class MainWindow(QtWidgets.QMainWindow, DeviceBarMixin, SettingsMixin,
         self._reserve_page("ios_presets", lambda: IOSPresetsPage(self))
         self._reserve_page("ios_catalog", lambda: IOSCatalogPage(self))
         self._reserve_page("ios_templates", lambda: IOSTemplatesPage(self))
+        self._reserve_page("ios_supervision", lambda: IOSSupervisionPage(self))
 
         # Shared reusable header: one instance for every iOS subpage,
         # reconfigured on page change (title / back / right action).
@@ -272,6 +274,7 @@ class MainWindow(QtWidgets.QMainWindow, DeviceBarMixin, SettingsMixin,
             12: QCoreApplication.translate("Nugget", "Presets"),
             13: QCoreApplication.translate("Nugget", "Community Catalog"),
             14: QCoreApplication.translate("Nugget", "Templates"),
+            15: QCoreApplication.translate("Nugget", "Supervision"),
         }
         self._nav_right_actions = {
             # Resolved lazily: the action belongs to a page that may not be
@@ -290,6 +293,8 @@ class MainWindow(QtWidgets.QMainWindow, DeviceBarMixin, SettingsMixin,
                  lambda: self.ios_templates.show_add_templates_dialog()),
             11: (QCoreApplication.translate("Nugget", "+ Theme"),
                  lambda: self.ios_passthemes.choose_theme_dialog()),
+            10: (QCoreApplication.translate("Nugget", "Reset Icon Themes"),
+                 lambda: self.ios_iconthemes._reset_themes(), "danger"),
         }
         self.ios_pages.currentChanged.connect(self._update_shared_nav)
         # QStackedWidget starts on index 0 without emitting currentChanged, so

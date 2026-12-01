@@ -18,8 +18,7 @@ Flow (all reuse the proven apply pipeline):
    row and the lock/home selection keep pointing at it.
 
 The pure planning half (``find_collections_configs`` / ``plan_rebuild`` /
-``build_restore_files``) has no device imports and is covered offline by
-``tools/test_posterboard_rebuild.py``.
+``build_restore_files``) has no device imports.
 """
 from __future__ import annotations
 

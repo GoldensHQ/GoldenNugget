@@ -42,7 +42,7 @@ from src.devicemanagement.passcode_support import (
     current_passcode_theme_reason,
     passcode_theme_unavailable_reason,
 )
-from src.gui.theme import ColorThemeManager
+from src.gui.theme import ColorThemeManager, t
 
 # NOTE: ``src.airlift`` and ``src.devicemanagement.session`` are imported lazily
 # inside PasscodeThemeWriteThread.run(). Together they pull the whole
@@ -431,10 +431,7 @@ class IOSPasscodeThemePage(QWidget):
 
         remove_btn = QPushButton(QCoreApplication.translate("Nugget", "Remove"))
         remove_btn.setCursor(Qt.PointingHandCursor)
-        remove_btn.setStyleSheet(
-            f"QPushButton {{ background-color: {c.surface_hover}; color: {c.error}; "
-            f"border: 1px solid {c.border}; border-radius: 12px; padding: 8px 14px; }}"
-            f"QPushButton:hover {{ background-color: {c.error}; color: {c.text_inverse}; }}")
+        remove_btn.setStyleSheet(t("mini_button_danger"))
         remove_btn.clicked.connect(self._remove_theme)
         row.addWidget(remove_btn)
         self._theme_card_box.addWidget(card)

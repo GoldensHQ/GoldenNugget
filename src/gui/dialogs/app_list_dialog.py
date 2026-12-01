@@ -199,6 +199,7 @@ class AppListExportDialog(QDialog):
         btns.addWidget(self.export_btn)
         btns.addStretch()
         self.add_btn = QPushButton(QCoreApplication.translate("Nugget", "Add Icon for Selected"), self)
+        self.add_btn.setObjectName("primaryButton")
         self.add_btn.setEnabled(False)
         self.add_btn.clicked.connect(self._add_selected)
         btns.addWidget(self.add_btn)

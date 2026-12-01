@@ -41,8 +41,7 @@ wallpaper's own family/name/identifier or its asset files.
 
 The transformation is deliberately conservative: it only touches descriptor
 folders that have no published plane and leaves already-modern packages alone, so
-it is safe to run on every import. Everything is pure file I/O; there is an
-offline test at ``tools/test_posterboard_converter.py``.
+it is safe to run on every import. Everything is pure file I/O.
 """
 import os
 import plistlib

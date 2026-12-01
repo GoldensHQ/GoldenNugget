@@ -48,7 +48,7 @@ AMERICIUM, GREYMATTER, SIRI_MODE. NICKEL он не включает. Форма�
 а его payload заменяет весь архив overrides.
 
 Доказательства: `evidence/call-recording-*.txt`, `domain-for-name-full.txt`,
-`domain-ids.json`; текущий состав Siri payload проверяет `tools/test_siri_ai.py`.
+`domain-ids.json`.
 
 ## 2. Скрытые языки перевода звонков: ключ существует, unlock не подтверждён
 

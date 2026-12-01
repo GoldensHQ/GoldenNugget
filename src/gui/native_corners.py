@@ -22,9 +22,8 @@ else:
 Nothing here may take the app down over cosmetics, so every call is guarded and
 reports success instead of raising; a failure just means "use the mask".
 
-The native half cannot be exercised by the offline suite (it needs a real
-desktop). ``tools/test_window_chrome.py`` pins the *selection*: native when it
-reports success, mask when it fails or raises.
+The native half cannot be exercised without a real desktop: it is selected when
+it reports success and the mask stays when it fails or raises.
 """
 
 import ctypes

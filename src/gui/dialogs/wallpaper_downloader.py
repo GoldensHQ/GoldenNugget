@@ -41,7 +41,7 @@ from PySide6.QtWidgets import (
 )
 
 from awesomeui.liquid.choice_editor import GlassComboBox as QComboBox
-from src.gui.theme import ColorThemeManager
+from src.gui.theme import ColorThemeManager, t
 from src.gui.widgets import IOSSearchField
 from src.tweaks.tweaks import TweakID, tweaks
 from src.utils.paths import app_data_dir
@@ -263,18 +263,7 @@ class WallpaperDownloaderDialog(QDialog):
         # Bottom close button
         close_btn = QPushButton(QCoreApplication.translate("Nugget", "Close"))
         close_btn.setCursor(Qt.PointingHandCursor)
-        close_btn.setStyleSheet(f"""
-            QPushButton {{
-                background-color: {c.accent};
-                border-radius: 12px;
-                color: {c.text_primary};
-                font-size: 16px;
-                font-weight: 600;
-                padding: 12px;
-                border: none;
-            }}
-            QPushButton:hover {{ background-color: {c.accent_hover}; }}
-        """)
+        close_btn.setStyleSheet(t("primary_button"))
         close_btn.clicked.connect(self.accept)
         layout.addWidget(close_btn)
 

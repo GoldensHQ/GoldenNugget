@@ -2,6 +2,7 @@ from PySide6.QtCore import QEvent, QObject, Qt, Signal
 from PySide6.QtGui import QColor, QGuiApplication, QPalette
 
 from src.gui.theme.colors import ACCENT_PRESETS, DARK, ThemeColors
+from src.gui.theme.styles import FONT_FAMILY, STYLES
 from src.utils.settings import Settings
 
 
@@ -102,6 +103,14 @@ class ColorThemeManager(QObject):
         if hasattr(hints, "setColorScheme"):  # Qt 6.8+
             hints.setColorScheme(self._qt_scheme())
         app.setPalette(self.build_palette())
+        # QMessageBox builds its own buttons inside Qt, so the only way to give
+        # them the shared look is an application sheet. It holds nothing but
+        # ``QMessageBox QPushButton`` selectors, which cannot match a control
+        # outside a message box (a blanket QPushButton rule would repaint the
+        # hand-drawn switches and liquid CTAs).
+        if hasattr(app, "setStyleSheet"):
+            app.setStyleSheet(STYLES["message_box"].format_map(
+                {**self._colors.__dict__, "font_family": FONT_FAMILY}))
         if self._pinned_app is not app:
             self._pinned_app = app
             if hasattr(hints, "colorSchemeChanged"):

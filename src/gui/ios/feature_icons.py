@@ -10,6 +10,7 @@ FEATURE_ICONS = {
     "Icon Themes": ":/icon/features/icon-themes.png",
     "Passcode Theme": ":/icon/features/passcode-theme.png",
     "Community Catalog": ":/icon/features/community-catalog.png",
+    "Supervision": ":/icon/lock.svg",
 }
 
 FEATURE_PAGE_ICONS = {
@@ -21,4 +22,5 @@ FEATURE_PAGE_ICONS = {
     10: FEATURE_ICONS["Icon Themes"],
     11: FEATURE_ICONS["Passcode Theme"],
     13: FEATURE_ICONS["Community Catalog"],
+    15: FEATURE_ICONS["Supervision"],
 }

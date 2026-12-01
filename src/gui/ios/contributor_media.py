@@ -47,7 +47,7 @@ class ContributorMedia(QObject):
         super().__init__(parent)
         self.manager = QNetworkAccessManager(self)
         # Qt's CacheLocation still answers the pre-rename folder; the app owns
-        # its paths in src.utils.paths (see tools/test_storage.py).
+        # its paths in src.utils.paths.
         self.cache = cache_dir() / 'contributors'
         self.pending = {}
 

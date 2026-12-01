@@ -8,7 +8,8 @@ separately.
 from PySide6.QtCore import QCoreApplication, Qt
 from PySide6.QtWidgets import QLabel, QScrollArea, QVBoxLayout, QWidget
 
-from awesomeui.liquid.controls import PAGE_BOTTOM_INSET, IOSSectionHeader, LiquidCard
+from awesomeui.controls import IOSSectionHeader
+from awesomeui.liquid.controls import PAGE_BOTTOM_INSET, LiquidCard
 from src.gui.theme import ColorThemeManager
 
 

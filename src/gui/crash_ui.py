@@ -47,6 +47,7 @@ from src.exceptions.crash_handler import (
     _handle_crash,
     _is_dead_object_event,
 )
+from src.gui.theme import t
 
 logger = logging.getLogger("GoldenNugget.crash")
 
@@ -78,6 +79,7 @@ class CrashDialog(QDialog):
         self.setWindowTitle(QCoreApplication.translate("Nugget", "{0} - Detected an Error").format(_app_name()))
         self.setModal(True)
         self.resize(640, 480)
+        self.setStyleSheet(t("confirm_dialog"))
 
         self._traceback_text = traceback_text
         self._backup_path = backup_path

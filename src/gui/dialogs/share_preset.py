@@ -63,8 +63,7 @@ class _ThemedDialog(QDialog):
 
     def _button(self, text, handler, secondary=True):
         button = QPushButton(text)
-        if secondary:
-            button.setObjectName("cancelBtn")
+        button.setObjectName("cancelBtn" if secondary else "primaryButton")
         button.setCursor(Qt.PointingHandCursor)
         button.setMinimumHeight(44)
         button.clicked.connect(handler)

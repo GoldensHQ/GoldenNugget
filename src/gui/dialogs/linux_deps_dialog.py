@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
 )
 
 from src.devicemanagement import linux_deps
+from src.gui.theme import t
 
 log = logging.getLogger("GoldenNugget.linux_deps")
 DISMISSED_KEY = "linux_deps_prompt_dismissed"
@@ -71,6 +72,7 @@ class _ProgressDialog(QDialog):
         self._buttons.rejected.connect(self.reject)
         self._buttons.setEnabled(False)
         layout.addWidget(self._buttons)
+        self.setStyleSheet(t("confirm_dialog"))
         self._thread = _InstallThread(status, password, self)
         self._thread.line.connect(self._log.appendPlainText)
         self._thread.finished_with.connect(self._done)

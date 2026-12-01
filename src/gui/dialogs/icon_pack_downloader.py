@@ -38,7 +38,7 @@ from src.controllers.icon_themes_api import (
     parse_catalog,
 )
 from src.gui.dialogs.confirmation import ask_confirmation
-from src.gui.theme import ColorThemeManager
+from src.gui.theme import ColorThemeManager, t
 from src.tweaks.tweaks import TweakID, tweaks
 from src.utils.paths import cache_dir
 
@@ -166,6 +166,7 @@ class IconPackDownloaderDialog(QDialog):
 
         close_btn = QPushButton(QCoreApplication.translate("Nugget", "Close"), self)
         close_btn.setObjectName("ipCloseBtn")
+        close_btn.setStyleSheet(t("primary_button"))
         close_btn.clicked.connect(self.accept)
         layout.addWidget(close_btn)
 
@@ -197,15 +198,6 @@ class IconPackDownloaderDialog(QDialog):
             QDialog {{ background-color: {c.bg_elevated}; }}
             QLabel {{ color: {c.text_primary}; }}
             QScrollArea {{ background: transparent; border: none; }}
-            QPushButton#ipCloseBtn {{
-                background-color: {c.accent};
-                border: none;
-                border-radius: 10px;
-                color: {c.text_inverse};
-                font-size: 14px;
-                padding: 10px 20px;
-            }}
-            QPushButton#ipCloseBtn:hover {{ background-color: {c.accent_hover}; }}
         """)
         for card in self._cards:
             card._retheme()

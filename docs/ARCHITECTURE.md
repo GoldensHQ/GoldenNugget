@@ -79,8 +79,8 @@ syntax change. Entries name the fully qualified module after `from`, including
 the package for `from . import ...`. Keep Qt resources, tweak registry/singleton
 initialization, the SSL timeout patch and protective device-link shims eager;
 imports inside functions or `try` blocks also stay eager, preserving optional
-video dependency error handling. `tools/test_lazy_imports.py` checks deferral
-and resolution in fresh processes, plus the older-Python fallback.
+video dependency error handling. Verify deferral and resolution in fresh
+processes, plus the older-Python fallback.
 
 Windows-only packaging detail — **the abi3t compat DLL**: the Windows branch of
 `compile.py` collects `python3t.dll` into the bundle root. cryptography ≥ 50
@@ -105,9 +105,9 @@ Everything outside `src/gui/` and `src/qt/` (plus `main_app.py`) runs with **no
 PySide6 at all**. `src/controllers`, `src/devicemanagement`, `src/restore`,
 `src/tweaks`, `src/utils`, `src/cli` and `src/exceptions` may not import Qt,
 directly or through a helper — the CLI, the backup/restore engine and the tweak
-compilers work on a machine where Qt is not installed. `tools/test_backend_qt_free.py`
-imports every backend module in a subprocess with `PySide6` / `shiboken6` /
-`PyQt*` blocked and fails on any hit.
+compilers work on a machine where Qt is not installed. Import every backend
+module in a subprocess with `PySide6` / `shiboken6` / `PyQt*` blocked; any hit
+is a violation.
 
 The pieces that used to be Qt calls have replacements in `src/utils/`:
 
@@ -337,8 +337,7 @@ broken on iOS 26+).
   preview mapping. Pickers initialize their applied selection from validated
   default indices and preserve edits when their controls are rebuilt; multiple
   selections carry option labels as item data. Numeric conversion must not
-  mutate the option's stored vectors. Offline regressions:
-  `tools/test_template_options.py`.
+  mutate the option's stored vectors.
 - `community_tweaks.py` — format 3 `.batter` `tweaks`: switchable tweaks that
   write plist keys or files to domain-mapped paths. `TemplatesTweak.community_writes`
   collects them; `DeviceManager._apply_tweak_pass` merges their plist keys into
@@ -390,7 +389,6 @@ and zero reclaimed bytes, then waits for the device's final result. It reports
 real free space and never deletes user data to satisfy a purge. A subsequent
 MBErrorDomain/105 becomes an actionable host-storage error with the backup path;
 the apply path preserves it instead of reporting a missing PosterBoard DB.
-Offline regressions: `tools/test_posterboard_backup_space.py`.
 
 ### `restore.py` — six-phase restore (`_restore_ios27`)
 All supported devices (26.2+) take this path:
@@ -458,8 +456,7 @@ bounded buffers, verify sizes (after closing the remote file on writes), and
 reject files that change while being pulled. Local payloads and completion
 markers use unique temporary files followed by an atomic rename. Cancellation
 closes file handles and services and joins the parallel media task; resuming a
-paused media restore opens a fresh lockdown session. Offline coverage lives in
-`tools/test_afc_media_safety.py` and `tools/test_afc_regressions.py`.
+paused media restore opens a fresh lockdown session.
 
 Progress ranges are the real `_PHASE_BACKUP_END=40`, `_PHASE_TWEAK_END=60`,
 and the hardcoded `95`/`98`/`100` bounds in `_restore_ios27` — the old
@@ -565,9 +562,7 @@ the `ProtectiveBackupCache` to `protective_cache.py` (both re-exported from
   Windows-safe temp-file pattern). A regular-file row whose payload is missing
   aborts the prune (`NuggetException`, nothing pruned — the restore would fail
   with MBErrorDomain/205 and the permission state would silently vanish);
-  directory rows are kept unconditionally (renameatx ENOENT). Offline suites:
-  `tools/test_protective_permission_scope.py` (both paths),
-  `tools/test_prune_guard.py` (run retention).
+  directory rows are kept unconditionally (renameatx ENOENT).
 - `inject_file_into_backup()` — adds fresh tweak content so injected tweaks
   survive the wipe through Phase 3's native restore. **Only PosterBoard files
   (`pb_inject_files`, `AppDomain-com.apple.PosterBoard`) are injected today** —
@@ -600,8 +595,7 @@ pinned dark).
 Native widget palettes cover active, inactive and disabled states, while
 pages, shared components and open dialogs reapply their themed styles.
 Color-only labels must explicitly use a transparent background so their
-palette window color cannot obscure card surfaces. Offline theme regressions
-are in `tools/test_theme.py`.
+palette window color cannot obscure card surfaces.
 
 The pre-apply summary includes **View changes**, a read-only, scrollable
 selection comparison (`controllers/apply_preview.py`,
@@ -774,10 +768,7 @@ Local transfer/inspection modules:
   `GOLDENNUGGET_SKIP_PB_BACKUP`, `GOLDENNUGGET_MIN_FREE_GB`,
   `GOLDENNUGGET_CACHE_REFRESH_SECS`, `GOLDENNUGGET_BACKUP_STALL_SECS`,
   `GOLDENNUGGET_PB_SPARSE`, `GOLDENNUGGET_KEEP_SPARSE`, `GOLDENNUGGET_LOG_FILE`.
-- **Testing**: offline regression for the backup cache in
-  `tools/test_protective_cache.py`, cache placement in
-  `tools/test_cache_placement.py` and the backup progress labels in
-  `tools/test_backup_category.py` (no device needed); smoke run =
+- **Testing**: smoke run =
   `QT_QPA_PLATFORM=offscreen python main_app.py --test-mode`. `tools/` also
   holds device operation utilities (backups, syslog capture, sparse inspection).
 
@@ -840,9 +831,7 @@ creates cards near the viewport. Autosave captures immutable data, debounces
 changes, writes atomically in the background and flushes on shutdown.
 
 See `docs/PERFORMANCE_CHANGES.md` for the complete audit mapping, measurements
-and remaining filesystem/device-dependent costs. Run
-`python3 tools/run_tests.py test_performance_regressions` for the new offline
-invariants in addition to the existing AFC/backup/GUI suites.
+and remaining filesystem/device-dependent costs.
 
 
 ## Restore and state boundaries (October 2026 refactoring)
@@ -890,5 +879,3 @@ smaller components. The implementation/status map and measurements are in
 - Mutable CAML edits use `CADocument.edit()` or `touch()` to invalidate caches.
   The decoded image LRU has a 64 MiB budget; this is not a total process memory
   limit and does not cap a currently needed oversized image.
-
-Regression command: `python3 tools/run_tests.py test_refactoring_regressions`.

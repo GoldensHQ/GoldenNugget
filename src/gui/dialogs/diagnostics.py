@@ -33,6 +33,7 @@ class DiagnosticsDialog(QDialog):
         layout.addWidget(self.preview)
         buttons = QHBoxLayout()
         self.save_button = QPushButton(tr('Save Diagnostic Archive'), self)
+        self.save_button.setObjectName("primaryButton")
         self.save_button.clicked.connect(self._save)
         buttons.addWidget(self.save_button)
         buttons.addStretch()

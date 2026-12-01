@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from src.gui.theme import t
 from src.tweaks.registry import SPECS_BY_ID, Section
 from src.tweaks.tweak_names import TweakID
 
@@ -88,6 +89,7 @@ class PartialExportDialog(QDialog):
         scroll = QScrollArea(self)
         scroll.setWidgetResizable(True)
         scroll.setStyleSheet("QScrollArea { border: none; }")
+        self.setStyleSheet(t("confirm_dialog"))
         content = QWidget()
         content_layout = QVBoxLayout(content)
         content_layout.setContentsMargins(4, 4, 4, 4)

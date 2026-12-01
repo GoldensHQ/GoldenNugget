@@ -15,6 +15,173 @@ Usage::
 FONT_FAMILY = "Inter Variable"
 
 
+# ---------------------------------------------------------------------------
+# Command buttons
+# ---------------------------------------------------------------------------
+# ONE look for every command button in the app. A role only swaps colours;
+# the geometry below is shared, so a button in a page, in a dialog and in a
+# QDialogButtonBox cannot drift apart again. Add a role here instead of
+# hand-rolling another ``QPushButton {{ ... }}`` block in a page or dialog.
+#
+# BUTTON_RULES (``t("buttons")``) is the baseline every dialog template ends
+# with: a dialog is a top-level window and does not inherit the main window's
+# sheet. It is deliberately NOT installed as a blanket application rule: that
+# also repaints hand-drawn controls (IOSSwitch grew a pill background, the
+# liquid CTAs lost their painted surface). The only application-wide button
+# rule set is the scoped ``message_box`` one below, for the QMessageBox that
+# Qt builds internally.
+BUTTON_RADIUS = 14
+BUTTON_FONT_SIZE = 15
+BUTTON_PADDING = "9px 18px"
+MINI_BUTTON_RADIUS = 8
+MINI_BUTTON_FONT_SIZE = 13
+MINI_BUTTON_PADDING = "5px 12px"
+
+# No ``min-height`` in these rules on purpose: a stylesheet min-height is
+# enforced by QStyleSheetStyle through QWidget::setMinimumSize, so it would
+# silently shrink every button that sets a taller target of its own (the Apply
+# page's 44px secondary buttons). Height comes from padding and the layout.
+_BUTTON_GEOMETRY = (
+    f"border-radius: {BUTTON_RADIUS}px; font-size: {BUTTON_FONT_SIZE}px; "
+    f"font-weight: 600; padding: {BUTTON_PADDING};"
+)
+_MINI_BUTTON_GEOMETRY = (
+    f"border-radius: {MINI_BUTTON_RADIUS}px; font-size: {MINI_BUTTON_FONT_SIZE}px; "
+    f"font-weight: 600; padding: {MINI_BUTTON_PADDING};"
+)
+_LINK_BUTTON_GEOMETRY = (
+    "border-radius: 8px; font-size: 15px; font-weight: 600; padding: 4px 8px;"
+)
+
+
+def _button_role(selectors, *, background, foreground, geometry=_BUTTON_GEOMETRY,
+                 border="transparent", hover=None, hover_text=None,
+                 pressed=None, focus="{text_primary}",
+                 disabled_background="{border}",
+                 disabled_foreground="{text_disabled}"):
+    """Render the full rule set of one button role for every selector.
+
+    The rule text is a stylesheet *template*: CSS braces are doubled so the
+    result goes through ``format_map`` exactly once, when ``t()`` renders it.
+    """
+    rules = []
+    for selector in selectors:
+        rules.append(
+            f"{selector} {{{{ background-color: {background}; color: {foreground}; "
+            f"border: 1px solid {border}; {geometry} }}}}")
+        if hover:
+            hover_rule = f"{selector}:hover {{{{ background-color: {hover};"
+            if hover_text:
+                hover_rule += f" color: {hover_text};"
+            rules.append(hover_rule + " }}")
+        if pressed:
+            rules.append(f"{selector}:pressed {{{{ background-color: {pressed}; }}}}")
+        rules.append(f"{selector}:focus {{{{ border-color: {focus}; }}}}")
+        rules.append(
+            f"{selector}:disabled {{{{ background-color: {disabled_background}; "
+            f"color: {disabled_foreground}; }}}}")
+    return "\n".join(rules)
+
+
+_SECONDARY_ROLE = dict(
+    background="{bg_secondary}", foreground="{text_primary}", border="{border}",
+    hover="{bg_tertiary}", pressed="{border}", focus="{accent}",
+    disabled_background="{bg_secondary}")
+_PRIMARY_ROLE = dict(
+    background="{accent}", foreground="{text_inverse}",
+    hover="{accent_hover}", pressed="{accent_pressed}")
+_DANGER_ROLE = dict(
+    background="{error}", foreground="{text_inverse}",
+    hover="{error_hover}", pressed="{error_pressed}")
+_QUIET_DANGER_ROLE = dict(
+    background="{bg_tertiary}", foreground="{error}", hover="{error}",
+    hover_text="{text_inverse}", pressed="{error_pressed}", focus="{error}",
+    disabled_background="{bg_tertiary}")
+_MINI_ROLE = dict(
+    background="{bg_tertiary}", foreground="{text_primary}",
+    geometry=_MINI_BUTTON_GEOMETRY, hover="{border}", pressed="{scrollbar_pressed}",
+    focus="{accent}", disabled_background="{bg_tertiary}")
+_MINI_DANGER_ROLE = dict(
+    background="{bg_tertiary}", foreground="{error}",
+    geometry=_MINI_BUTTON_GEOMETRY, hover="{error}", hover_text="{text_inverse}",
+    pressed="{error_pressed}", focus="{error}", disabled_background="{bg_tertiary}")
+_MINI_PRIMARY_ROLE = dict(
+    background="{accent}", foreground="{text_inverse}",
+    geometry=_MINI_BUTTON_GEOMETRY, hover="{accent_hover}",
+    pressed="{accent_pressed}")
+
+# Object names that legacy dialogs already assign keep their meaning, so the
+# same role is picked up without renaming half the UI.
+_PRIMARY_SELECTORS = (
+    "QPushButton#primaryButton",
+    "QPushButton#confirmBtn",
+    "QPushButton#confirmationAction",
+    "QPushButton#logViewerPrimary",
+    "QPushButton#mhPrimary",
+    "QPushButton#mhAction",
+)
+# A dialog may deliberately make Cancel the default button (Enter cancels).
+# These selectors keep it neutral: an ID rule outranks ``:default``.
+_SECONDARY_SELECTORS = (
+    "QPushButton#secondaryButton",
+    "QPushButton#cancelBtn",
+    "QPushButton#confirmationCancel",
+    "QPushButton#appListClose",
+    "QPushButton#mhClose",
+)
+
+BUTTON_SECONDARY = _button_role(("QPushButton",), **_SECONDARY_ROLE)
+BUTTON_PRIMARY = _button_role(("QPushButton",), **_PRIMARY_ROLE)
+BUTTON_DANGER = _button_role(("QPushButton",), **_DANGER_ROLE)
+BUTTON_QUIET_DANGER = _button_role(("QPushButton",), **_QUIET_DANGER_ROLE)
+BUTTON_MINI = _button_role(("QPushButton",), **_MINI_ROLE)
+BUTTON_MINI_DANGER = _button_role(("QPushButton",), **_MINI_DANGER_ROLE)
+BUTTON_MINI_PRIMARY = _button_role(("QPushButton",), **_MINI_PRIMARY_ROLE)
+BUTTON_LINK = (
+    "QPushButton {{ background: transparent; border: none; color: {accent}; "
+    + _LINK_BUTTON_GEOMETRY +
+    " }}\n"
+    "QPushButton:hover {{ color: {accent_hover}; }}\n"
+    "QPushButton:disabled {{ color: {text_disabled}; }}"
+)
+
+# A default button (Enter) is the dialog's commit action. A role object name
+# still wins over this rule, so a default "Cancel" that a dialog deliberately
+# marks with ``#cancelBtn`` stays neutral.
+BUTTON_DEFAULT = (
+    "QPushButton:default {{ background-color: {accent}; color: {text_inverse}; }}\n"
+    "QPushButton:default:hover {{ background-color: {accent_hover}; }}\n"
+    "QPushButton:default:pressed {{ background-color: {accent_pressed}; }}"
+)
+
+BUTTON_RULES = "\n".join((
+    BUTTON_SECONDARY,
+    _button_role(_SECONDARY_SELECTORS, **_SECONDARY_ROLE),
+    _button_role(_PRIMARY_SELECTORS, **_PRIMARY_ROLE),
+    _button_role(("QPushButton#dangerButton",), **_DANGER_ROLE),
+    _button_role(("QPushButton#quietDangerButton",), **_QUIET_DANGER_ROLE),
+    _button_role(("QPushButton#miniButton",), **_MINI_ROLE),
+    _button_role(("QPushButton#miniDangerButton",), **_MINI_DANGER_ROLE),
+    _button_role(("QPushButton#miniPrimaryButton",), **_MINI_PRIMARY_ROLE),
+    BUTTON_LINK.replace("QPushButton", "QPushButton#linkButton"),
+    BUTTON_DEFAULT,
+))
+
+# ``QMessageBox.warning(...)`` and friends build the dialog inside Qt, so no
+# dialog template can reach their buttons. The application sheet carries only
+# these SCOPED rules: every selector below requires a ``QMessageBox`` ancestor,
+# so it can never repaint the hand-drawn controls that a blanket
+# ``QPushButton`` rule corrupted (IOSSwitch, the liquid CTAs).
+MESSAGE_BOX = "\n".join((
+    _button_role(("QMessageBox QPushButton",), **_SECONDARY_ROLE),
+    "QMessageBox QPushButton:default {{ background-color: {accent}; "
+    "color: {text_inverse}; border-color: transparent; }}",
+    "QMessageBox QPushButton:default:hover {{ background-color: {accent_hover}; }}",
+    "QMessageBox QPushButton:default:pressed {{ background-color: {accent_pressed}; }}",
+))
+
+
+
 STYLES = {
     "templates_builder_title": "font-size: 16px; font-weight: 600; color: {text_primary}; background-color: transparent;",
     "templates_caption": "font-size: 12px; color: {text_secondary}; background-color: transparent;",
@@ -37,11 +204,7 @@ STYLES = {
         QPushButton#interfaceChoice:checked {{ border-color: {accent}; }}
         QPushButton#interfaceChoice:focus {{ border-color: {accent}; }}
     """,
-    "onboarding_continue": """
-        QPushButton {{ background-color: {accent}; color: {text_inverse}; border: none; border-radius: 10px; padding: 12px 22px; font-size: 14px; font-weight: 600; }}
-        QPushButton:hover {{ background-color: {accent_hover}; }}
-        QPushButton:focus {{ border: 2px solid {text_primary}; padding: 10px 20px; }}
-    """,
+    "onboarding_continue": BUTTON_PRIMARY,
     "accent_swatch": """
         QPushButton {{ background-color: {swatch}; border-radius: 16px;
                        border: 3px solid transparent; }}
@@ -49,6 +212,18 @@ STYLES = {
         QPushButton:checked {{ border-color: {text_primary}; }}
     """,
     # ---- Components ------------------------------------------------------
+    # ---- Buttons (the only button templates) -----------------------------
+    "buttons": BUTTON_RULES,
+    "message_box": MESSAGE_BOX,
+    "secondary_button": BUTTON_SECONDARY,
+    "primary_button": BUTTON_PRIMARY,
+    "danger_button": BUTTON_DANGER,
+    "quiet_danger_button": BUTTON_QUIET_DANGER,
+    "mini_button": BUTTON_MINI,
+    "mini_button_danger": BUTTON_MINI_DANGER,
+    "mini_primary_button": BUTTON_MINI_PRIMARY,
+    "link_button": BUTTON_LINK,
+
     "text_input_dialog": """
         QDialog {{ background-color: {bg_elevated}; }}
         QLabel {{ color: {text_primary}; font-size: 15px; }}
@@ -63,18 +238,7 @@ STYLES = {
             selection-color: {text_inverse};
         }}
         QLineEdit:focus {{ border-color: {accent}; }}
-        QPushButton {{
-            background-color: {accent};
-            border-radius: 10px;
-            color: {text_inverse};
-            font-size: 15px;
-            font-weight: 600;
-            padding: 12px 24px;
-            border: none;
-            min-width: 80px;
-        }}
-        QPushButton:hover {{ background-color: {accent_hover}; }}
-    """,
+    """ + BUTTON_RULES,
 
     "number_input_dialog": """
         QDialog {{ background-color: {bg_elevated}; }}
@@ -102,18 +266,7 @@ STYLES = {
         }}
         QSpinBox::up-button, QSpinBox::down-button,
         QDoubleSpinBox::up-button, QDoubleSpinBox::down-button {{ width: 0; }}
-        QPushButton {{
-            background-color: {accent};
-            border-radius: 10px;
-            color: {text_inverse};
-            font-size: 15px;
-            font-weight: 600;
-            padding: 12px 24px;
-            border: none;
-            min-width: 80px;
-        }}
-        QPushButton:hover {{ background-color: {accent_hover}; }}
-    """,
+    """ + BUTTON_RULES,
 
     "number_input_field": """
         QSpinBox, QDoubleSpinBox {{ background-color: {bg_input}; color: {text_primary};
@@ -205,7 +358,7 @@ STYLES = {
     "settings_row": """
         QPushButton {{
             background-color: {bg_secondary};
-            border-radius: 10px;
+            border-radius: 14px;
             color: {text_primary};
             font-size: 15px;
             text-align: left;
@@ -230,39 +383,11 @@ STYLES = {
             color: {text_primary};
             text-align: left;
             font-size: 15px;
-            font-weight: 500;
+            font-weight: 600;
             padding: 10px 16px;
         }}
         QPushButton:hover {{ background-color: {bg_tertiary}; }}
         QPushButton:focus {{ border-color: {accent}; }}
-    """,
-
-    "primary_button": """
-        QPushButton {{
-            background-color: {accent};
-            border-radius: 12px;
-            color: {text_inverse};
-            font-size: 17px;
-            font-weight: 600;
-            border: none;
-        }}
-        QPushButton:hover {{ background-color: {accent_hover}; }}
-        QPushButton:pressed {{ background-color: {accent_pressed}; }}
-        QPushButton:disabled {{ background-color: {border}; color: {text_disabled}; }}
-    """,
-
-    "danger_button": """
-        QPushButton {{
-            background-color: {error};
-            border-radius: 12px;
-            color: {text_inverse};
-            font-size: 17px;
-            font-weight: 600;
-            border: none;
-        }}
-        QPushButton:hover {{ background-color: {error_hover}; }}
-        QPushButton:pressed {{ background-color: {error_pressed}; }}
-        QPushButton:disabled {{ background-color: {border}; color: {text_disabled}; }}
     """,
 
     "apply_preview_text": """
@@ -336,20 +461,7 @@ STYLES = {
         QProgressBar#migrationProgress::chunk {{ background-color: {accent}; border-radius: 8px; }}
     """,
 
-    "migration_button": """
-        QPushButton {{
-            background-color: {accent};
-            border-radius: 10px;
-            color: {text_inverse};
-            font-size: 15px;
-            font-weight: 600;
-            border: none;
-            padding: 9px 34px;
-        }}
-        QPushButton:hover {{ background-color: {accent_hover}; }}
-        QPushButton:pressed {{ background-color: {accent_pressed}; }}
-        QPushButton:disabled {{ background-color: {border}; color: {text_disabled}; }}
-    """,
+    "migration_button": BUTTON_PRIMARY,
 
     "restore_progress": """
         QWidget#restoreConnection {{ background: {bg_tertiary}; border: none; border-left: 3px solid {warning}; border-radius: 8px; }}
@@ -388,7 +500,7 @@ STYLES = {
     "summary_dialog": """
         QLabel#confirmTitle {{ font-size: 22px; }}
         QPushButton {{ background-image: none; }}
-        QPushButton:disabled {{ background: {bg_tertiary}; color: {text_disabled}; }}
+        QPushButton:disabled {{ background-color: {bg_tertiary}; color: {text_disabled}; }}
         QCheckBox {{ color: {text_primary}; font-size: 14px; background: transparent; spacing: 10px; }}
         QCheckBox::indicator {{ width: 18px; height: 18px; border-radius: 5px;
             border: 1.5px solid {text_secondary}; background: {bg_input}; }}
@@ -405,7 +517,6 @@ STYLES = {
         QPushButton#resetSelection:checked {{
             background: {bg_tertiary}; border-color: {accent}; color: {accent};
         }}
-        QPushButton:disabled {{ background: {bg_secondary}; color: {text_disabled}; }}
     """,
 
     "app_list_dialog": """
@@ -429,20 +540,8 @@ STYLES = {
             }}
             QListWidget::item {{ padding: 8px 12px; border: 1px solid {border}; border-radius: 12px; }}
             QListWidget::item:selected {{ background-color: {bg_tertiary}; border-color: {accent}; color: {text_primary}; }}
-            QPushButton {{
-                background-color: {accent};
-                border: none;
-                border-radius: 10px;
-                color: {text_inverse};
-                font-size: 14px;
-                font-weight: 600;
-                padding: 10px 16px;
-            }}
-            QPushButton:hover {{ background-color: {accent_hover}; }}
-            QPushButton:disabled {{ background-color: {scrollbar}; color: {text_disabled}; }}
-                QLabel#appListTitle {{ color: {text_primary}; font-size: 22px; font-weight: 600; }}
-        QPushButton#appListClose {{ background-color: {surface_hover}; color: {text_primary}; }}
-    """,
+            QLabel#appListTitle {{ color: {text_primary}; font-size: 22px; font-weight: 600; }}
+    """ + BUTTON_RULES,
 
     "mobile_helper_dialog": """
         QDialog {{ background-color: {bg_elevated}; }}
@@ -455,38 +554,17 @@ STYLES = {
             background-color: {bg_secondary}; border: 1px solid {border};
             border-radius: 10px; padding: 10px 12px;
         }}
-        QPushButton {{
-            background-color: {bg_secondary}; border: 1px solid {border};
-            border-radius: 10px; color: {text_primary}; font-size: 14px;
-            font-weight: 600; padding: 10px 14px;
-        }}
-        QPushButton:hover {{ background-color: {bg_tertiary}; }}
-        QPushButton:disabled {{ color: {text_disabled}; background-color: {bg_secondary}; }}
-        QPushButton#mhPrimary, QPushButton#mhAction {{
-            background-color: {accent}; border: none; color: {text_inverse};
-        }}
-        QPushButton#mhPrimary:hover, QPushButton#mhAction:hover {{ background-color: {accent_hover}; }}
-        QPushButton#mhClose {{ background-color: {surface_hover}; border: none; }}
-    """,
+    """ + BUTTON_RULES,
 
     "confirmation_dialog": """
         QDialog#themedConfirmation {{ background-color: {bg_primary}; }}
         QLabel#confirmationTitle {{ color: {text_primary}; font-size: 20px; font-weight: 600; background: transparent; }}
         QLabel#confirmationSubject {{ color: {text_primary}; font-size: 16px; font-weight: 600; background: transparent; }}
         QLabel#confirmationMessage {{ color: {text_secondary}; font-size: 14px; background: transparent; }}
-        QPushButton#confirmationCancel {{
-            background-color: {bg_secondary}; border: 1px solid {border}; border-radius: 12px;
-            color: {text_primary}; font-size: 15px; font-weight: 600; padding: 0px 18px;
-        }}
-        QPushButton#confirmationCancel:hover {{ background-color: {bg_tertiary}; }}
-        QPushButton#confirmationCancel:focus {{ border-color: {accent}; }}
-        QPushButton#confirmationAction {{
-            background-color: {accent}; border: none; border-radius: 12px;
-            color: {text_inverse}; font-size: 15px; font-weight: 600; padding: 0px 18px;
-        }}
-        QPushButton#confirmationAction:hover {{ background-color: {accent_hover}; }}
+    """ + BUTTON_RULES + """
         QPushButton#confirmationAction[destructive="true"] {{ background-color: {error}; }}
         QPushButton#confirmationAction[destructive="true"]:hover {{ background-color: {error_hover}; }}
+        QPushButton#confirmationAction[destructive="true"]:pressed {{ background-color: {error_pressed}; }}
     """,
 
     "confirm_dialog": """
@@ -495,23 +573,7 @@ STYLES = {
         QLabel#confirmTitle {{ font-size: 17px; font-weight: 700; color: {text_primary}; }}
         QLabel#confirmMuted {{ color: {text_secondary}; font-size: 13px; }}
         QLabel#confirmRow {{ font-size: 14px; color: {text_primary}; }}
-        QPushButton {{
-            background-color: {accent};
-            border-radius: 10px;
-            color: {text_inverse};
-            font-size: 15px;
-            font-weight: 600;
-            padding: 12px 24px;
-            border: none;
-            min-width: 110px;
-        }}
-        QPushButton:hover {{ background-color: {accent_hover}; }}
-        QPushButton#cancelBtn {{
-            background-color: {bg_tertiary};
-            color: {text_primary};
-        }}
-        QPushButton#cancelBtn:hover {{ background-color: {surface_hover}; }}
-    """,
+    """ + BUTTON_RULES,
 
     # LiquidSwitch paints its own track/knob (it animates the knob position and
     # fades the track color), so there is no switch stylesheet here.
@@ -522,22 +584,7 @@ STYLES = {
     "edit_hint": "color: {accent}; font-size: 17px; background-color: transparent;",
     "value_label": "color: {text_secondary}; font-size: 14px; background-color: transparent;",
 
-    "preset_mini_danger": """
-        QPushButton#presetMiniButton {{
-            background-color: {error_hover};
-            color: {text_inverse};
-            border: none;
-            border-radius: 8px;
-            font-size: 13px;
-            font-weight: 600;
-            padding: 0px 14px;
-        }}
-        QPushButton#presetMiniButton:hover {{ background-color: {error}; }}
-        QPushButton#presetMiniButton:disabled {{
-            background-color: {surface_hover};
-            color: {text_disabled};
-        }}
-    """,
+    "preset_mini_danger": BUTTON_MINI_DANGER,
 
     # ---- Pages -----------------------------------------------------------
     "page_bg": "background-color: {bg_primary};",
@@ -598,42 +645,7 @@ STYLES = {
         }}
     """,
 
-    "maintenance_button": """
-        QPushButton {{
-            background-color: {scrollbar};
-            border: none;
-            border-radius: 10px;
-            color: {error};
-            font-size: 15px;
-            font-weight: 600;
-            padding: 12px 16px;
-        }}
-        QPushButton:hover {{ background-color: {surface_hover}; }}
-    """,
-
-    "mini_button": """
-        QPushButton {{
-            background-color: {bg_tertiary};
-            border-radius: 8px;
-            color: {text_primary};
-            border: none;
-            padding: 6px 12px;
-            font-size: 13px;
-        }}
-        QPushButton:hover {{ background-color: {surface_hover}; }}
-    """,
-
-    "mini_button_danger": """
-        QPushButton {{
-            background-color: {bg_tertiary};
-            border-radius: 8px;
-            color: {error};
-            border: none;
-            padding: 6px 12px;
-            font-size: 13px;
-        }}
-        QPushButton:hover {{ background-color: {surface_hover}; }}
-    """,
+    "maintenance_button": BUTTON_QUIET_DANGER,
 
     "combo_dropdown": """
         QComboBox {{
@@ -692,31 +704,11 @@ STYLES = {
 
     "template_preview": "background-color: {bg_secondary}; border: 1px solid {divider}; border-radius: 12px;",
 
-    "reset_pb_button": """
-        QPushButton {{
-            background-color: {bg_tertiary};
-            border-radius: 8px;
-            color: {error};
-            border: none;
-            padding: 10px 16px;
-            font-size: 14px;
-        }}
-        QPushButton:hover {{ background-color: {surface_hover}; }}
-    """,
+    "reset_pb_button": BUTTON_QUIET_DANGER,
 
     "download_card_icon": "background-color: {accent}; border-radius: 10px; color: {text_inverse}; font-size: 20px;",
 
-    "thumb_button": """
-        QPushButton {{
-            background-color: {bg_secondary};
-            color: {accent};
-            border-radius: 8px;
-            border: none;
-            padding: 8px 16px;
-            font-size: 14px;
-        }}
-        QPushButton:hover {{ background-color: {surface_hover}; }}
-    """,
+    "thumb_button": BUTTON_SECONDARY,
 
     # ---- Home ------------------------------------------------------------
     "home_title": "font-size: 32px; font-weight: 700; color: {text_primary}; background-color: transparent;",
@@ -825,22 +817,7 @@ STYLES = {
             border-radius: 8px;
             padding: 4px;
         }}
-        QPushButton {{
-            background-color: {bg_tertiary};
-            border-radius: 10px;
-            color: {text_primary};
-            border: none;
-            font-size: 14px;
-            padding: 8px 16px;
-        }}
-        QPushButton:hover {{ background-color: {surface_hover}; }}
-        QPushButton#logViewerPrimary {{
-            background-color: {accent};
-            color: {text_inverse};
-            font-weight: 600;
-        }}
-        QPushButton#logViewerPrimary:hover {{ background-color: {accent_hover}; }}
-    """,
+    """ + BUTTON_RULES,
 
     "process_status_green": "color: {success}; font-size: 14px; font-weight: 500;",
     "process_status_red": "color: {error}; font-size: 14px; font-weight: 500;",
@@ -887,10 +864,7 @@ STYLES = {
     "about_dialog": """
         QDialog {{ background-color: {bg_elevated}; }}
         QLabel {{ color: {text_primary}; background-color: transparent; }}
-        QDialogButtonBox QPushButton {{ background-color: {accent}; color: {text_inverse};
-            border: none; border-radius: 10px; padding: 10px 24px; font-size: 15px; font-weight: 600; }}
-        QDialogButtonBox QPushButton:hover {{ background-color: {accent_hover}; }}
-    """,
+    """ + BUTTON_RULES,
     "about_version": "color: {text_secondary}; font-size: 15px; background: transparent;",
     "about_description": "color: {text_secondary}; font-size: 15px; padding: 0 20px; background: transparent;",
     "about_credit_heading": "font-size: 17px; font-weight: 600; color: {text_primary}; padding-top: 8px; background: transparent;",

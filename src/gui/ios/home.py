@@ -151,6 +151,11 @@ class _CardGrid(QWidget):
     def __init__(self, cards, parent=None):
         super().__init__(parent)
         self._cards = cards
+        # Cards that were EXPLICITLY hidden. A card is created parentless (it
+        # only joins the grid through addWidget) and such a widget reports
+        # isHidden() until it has a parent, so ``isHidden()`` cannot drive the
+        # layout — the first reflow would drop every tile. The Hide event plus
+        # the live hidden flag separates a real hide from that initial state.
         self._hidden = set()
         self._grid = QGridLayout(self)
         self._grid.setContentsMargins(0, 0, 0, 0)
@@ -466,6 +471,12 @@ class IOSHomePage(QWidget):
             "Passcode Theme", "Custom keypad theme (.passthm)", 11)]
         (self.posterboard_card, _, self.daemons_card,
          self.statusbar_card, _, self.passcode_theme_card) = cards_row
+        self._passcode_tile = self._tiles[-1]
+        # Takes the Passcode Theme tile's slot when themes are unsupported.
+        self.supervision_card = self._make_card(
+            "Supervision", "MDM Tweaks for personal device", 15)
+        self.supervision_card.hide()
+        cards_row.append(self.supervision_card)
         self.cards_grid = _CardGrid(cards_row)
         layout.addWidget(self.cards_grid)
         # Keep the two compact links together above the feature tiles.
@@ -481,6 +492,9 @@ class IOSHomePage(QWidget):
             card.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
         self.links_row = links
         layout.insertLayout(layout.indexOf(self.cards_grid), links)
+        # Compact Supervision row, directly under the feature tiles.
+        self.supervision_row = self._make_supervision_row()
+        layout.insertWidget(layout.indexOf(self.cards_grid) + 1, self.supervision_row)
 
         # Apply / Reset share one row on the home screen.
         actions = QHBoxLayout()
@@ -619,20 +633,7 @@ class IOSHomePage(QWidget):
         """)
 
     def _style_manage_presets_button(self):
-        c = self._c
-        self.manage_presets_btn.setStyleSheet(f"""
-            QPushButton {{
-                background: {c.accent};
-                color: {c.text_inverse};
-                border: none;
-                border-radius: 8px;
-                padding: 0 16px;
-                font-size: 12px;
-                font-weight: 700;
-            }}
-            QPushButton:hover {{ background: {c.accent_hover}; }}
-            QPushButton:pressed {{ background: {c.accent}; }}
-        """)
+        self.manage_presets_btn.setStyleSheet(t("mini_primary_button"))
 
     def _retheme(self):
         self._c = ColorThemeManager.instance().colors
@@ -665,6 +666,7 @@ class IOSHomePage(QWidget):
         _restyle(self.picker_combo, self.device_combo.styleSheet())
         self._paint_catalog_row()
         self._paint_mobile_row()
+        self._paint_supervision_row()
         self.update_passcode_support()
 
     def _device_picker_label(self, device):
@@ -973,8 +975,16 @@ class IOSHomePage(QWidget):
 
     def update_passcode_support(self):
         reason = current_passcode_theme_reason(self.window.device_manager)
-        self.passcode_theme_card.setEnabled(not reason)
-        icon, resource, title, caption = self._tiles[-1]
+        supported = not reason
+        self.passcode_theme_card.setEnabled(supported)
+        # Supported: the Passcode Theme tile stays and Supervision rides the
+        # compact row under the tiles. Unsupported: Supervision takes the
+        # tile slot the unusable Passcode Theme card would have occupied.
+        self.passcode_theme_card.setVisible(supported)
+        self.supervision_card.setVisible(not supported)
+        self.supervision_row.setVisible(supported)
+        self.cards_grid.reflow()
+        icon, resource, title, caption = self._passcode_tile
         if reason:
             message = "Your version is not supported" if self.window.device_manager.get_current_device_udid() else "Connect an iPhone"
             caption.setText(QCoreApplication.translate("Nugget", message))
@@ -1208,6 +1218,40 @@ class IOSHomePage(QWidget):
         self._paint_mobile_row()
         return card
 
+    def _make_supervision_row(self) -> LiquidCard:
+        """The Supervision compact row: same one-line shape as the catalog
+        and mobile entries, shown under the feature tiles while the Passcode
+        Theme tile keeps its slot."""
+        card = _TileCard()
+        card.setProperty('liquidCatalog', True)
+        row = QHBoxLayout(card)
+        row.setContentsMargins(16, 10, 16, 10)
+        row.setSpacing(12)
+        self._supervision_icon = QLabel(card)
+        self._supervision_icon.setFixedSize(38, 38)
+        self._supervision_icon.setStyleSheet("background-color: transparent;")
+        row.addWidget(self._supervision_icon)
+        self._supervision_title = QLabel(
+            QCoreApplication.translate("Nugget", "Supervision"), card)
+        self._supervision_title.setWordWrap(True)
+        self._supervision_title.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        text = QVBoxLayout()
+        text.setSpacing(2)
+        text.addWidget(self._supervision_title)
+        self._supervision_caption = QLabel(QCoreApplication.translate(
+            "Nugget", "MDM Tweaks for personal device"), card)
+        self._supervision_caption.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        self._supervision_caption.setWordWrap(True)
+        text.addWidget(self._supervision_caption)
+        row.addLayout(text, 1)
+        self._supervision_chevron = QLabel("›", card)
+        self._supervision_chevron.setFixedWidth(18)
+        row.addWidget(self._supervision_chevron)
+        card.mousePressEvent = lambda e: self.switch_to_ios_page(15)
+        card.setCursor(Qt.PointingHandCursor)
+        self._paint_supervision_row()
+        return card
+
     def _make_catalog_row(self) -> LiquidCard:
         """The Community Catalog entry: icon, name and caption on one line."""
         card = _TileCard()
@@ -1289,6 +1333,15 @@ class IOSHomePage(QWidget):
         self._catalog_caption.setStyleSheet(t("home_tile_subtitle") + "font-size: 14px;")
         self._catalog_chevron.setStyleSheet(t("home_tile_subtitle") + "font-size: 20px;")
 
+    def _paint_supervision_row(self):
+        if not hasattr(self, "_supervision_icon"):
+            return
+        self._supervision_icon.setPixmap(theme_pixmap(
+            FEATURE_ICONS["Supervision"], self._c.text_primary, 38, self.devicePixelRatioF()))
+        self._supervision_title.setStyleSheet(t("home_tile_title") + "font-size: 18px;")
+        self._supervision_caption.setStyleSheet(t("home_tile_subtitle") + "font-size: 14px;")
+        self._supervision_chevron.setStyleSheet(t("home_tile_subtitle") + "font-size: 20px;")
+
     def _paint_mobile_row(self):
         if not hasattr(self, "_mobile_icon"):
             return
@@ -1310,6 +1363,7 @@ class IOSHomePage(QWidget):
             FEATURE_ICONS["Daemons"]: 126,
             FEATURE_ICONS["Tweaks"]: 126,
             FEATURE_ICONS["PosterBoard"]: 126,
+            FEATURE_ICONS["Supervision"]: 104,
         }
         artwork = theme_pixmap(icon_res, self._c.text_primary,
                                sizes.get(icon_res, 100), dpr)

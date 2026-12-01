@@ -215,8 +215,8 @@ def _legacy_json(org: str, app: str) -> dict:
 def _preferences_root() -> Path:
     """Directory holding the JSON stores.
 
-    ``GOLDENNUGGET_PREFERENCES_DIR`` relocates it (the offline test runner uses
-    this so a suite can never touch the real user preferences).
+    ``GOLDENNUGGET_PREFERENCES_DIR`` relocates it, so an isolated run can
+    never touch the real user preferences.
     """
     override = os.environ.get("GOLDENNUGGET_PREFERENCES_DIR", "").strip()
     if override:

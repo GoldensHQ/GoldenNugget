@@ -206,13 +206,3 @@ unpacked data, with a limit on excessive compression expansion. Structured
 documents larger than 4 MiB receive a warning and are CRC-checked without
 syntax parsing. At most 200 issues are displayed. Basic archive path checks
 also run during normal wallpaper/template import.
-
-## Offline regressions
-
-```sh
-QT_QPA_PLATFORM=offscreen python tools/test_portable_and_inspection.py
-```
-
-These tests exercise archive round trips and failure cleanup, diagnostics
-redaction, CRC/syntax failures, background dialogs, typed JSON and dry-run
-boundaries without a device or network.

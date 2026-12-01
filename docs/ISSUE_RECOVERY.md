@@ -26,5 +26,3 @@ error. A locked-device failure asks the user to unlock and keep the device
 awake. A failed fresh fetch never silently falls back to an older selected
 database. Resolve the reported cause, then retry; do not replace the database
 with an empty file.
-
-Offline coverage: `tools/test_active_issues.py`.

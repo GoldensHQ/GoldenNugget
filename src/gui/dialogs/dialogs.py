@@ -27,6 +27,7 @@ class PBHelpDialog(QDialog):
         self.buttonBox = QDialogButtonBox(QBtn)
         self.buttonBox.accepted.connect(self.accept)
         self.setWindowTitle(self.tr("PosterBoard Info"))
+        self.setStyleSheet(t("confirm_dialog"))
 
         layout = QVBoxLayout()
         message = QLabel(self.tr("Descriptors will be under the Collections section when adding a new wallpaper.\n\nIf the wallpapers don't appear in the menu, you either have to wait a bit for them to load,\nor you've reached the maximum amount of wallpapers (15) and have to wipe them."))

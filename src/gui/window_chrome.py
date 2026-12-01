@@ -28,8 +28,6 @@ Nothing here talks to a platform API: the same code path runs on every OS.
 
 The surface that sits in the top-left corner must leave room for the buttons —
 the header through ``LiquidNavBar.set_leading_inset``.
-
-Offline regression suite: ``tools/test_window_chrome.py``.
 """
 
 import math

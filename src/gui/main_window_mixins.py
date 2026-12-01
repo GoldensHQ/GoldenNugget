@@ -1701,20 +1701,12 @@ class ApplyMixin(_WindowBase):
         # ``QWidget { background-color: transparent }`` rule otherwise and
         # would render see-through.
         c = ColorThemeManager.instance().colors
+        from src.gui.theme import t
+
         box.setStyleSheet(f"""
             QMessageBox {{ background-color: {c.bg_elevated}; }}
             QLabel {{ color: {c.text_primary}; background: transparent; }}
-            QPushButton {{
-                background-color: {c.bg_secondary};
-                color: {c.text_primary};
-                border: 1px solid {c.border};
-                border-radius: 6px;
-                padding: 6px 16px;
-                min-width: 80px;
-            }}
-            QPushButton:hover {{ background-color: {c.surface_hover}; }}
-            QPushButton:pressed {{ background-color: {c.border}; }}
-        """)
+        """ + t("buttons"))
         got_it = box.addButton(
             QCoreApplication.translate("Nugget", "Got it, I'm backed up"),
             QtWidgets.QMessageBox.AcceptRole)
