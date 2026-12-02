@@ -530,6 +530,10 @@ class DeviceManager:
             if not self.get_current_device_partially_supported():
                 self._report_operation_stage("tweaks")
             update_label(QCoreApplication.tr("Preparing to restore...") + self.do_not_unplug)
+            from src.restore.delivery_report import (
+                ApplyDeliveryReport,
+                apply_delivery_report,
+            )
             from src.restore.inject import (
                 created_baseline_payloads,
                 preference_baseline_creates,
@@ -540,10 +544,12 @@ class DeviceManager:
             baseline_skips = []
             baseline_creates = []
             created_payloads = {}
+            delivery = ApplyDeliveryReport()
             warning_token = preference_delivery_warnings.set(delivery_warnings)
             skip_token = preference_baseline_skips.set(baseline_skips)
             create_token = preference_baseline_creates.set(baseline_creates)
             payloads_token = created_baseline_payloads.set(created_payloads)
+            delivery_token = apply_delivery_report.set(delivery)
             try:
                 await restore_files(
                     files=files_to_restore, reboot=self.pref_manager.auto_reboot,
@@ -572,6 +578,7 @@ class DeviceManager:
                 preference_delivery_warnings.reset(warning_token)
                 preference_baseline_skips.reset(skip_token)
                 preference_baseline_creates.reset(create_token)
+                apply_delivery_report.reset(delivery_token)
             tweaks[TweakID.PosterBoard].config_manager.save_staged_ids(self.get_current_device_udid())
             if tweaks[TweakID.PosterBoard].full_reset:
                 # the on-device PosterBoard container was wiped — the stale
@@ -602,6 +609,20 @@ class DeviceManager:
                     "It was created new with only the selected tweaks' settings, "
                     "like on a device that never had that file.").format(
                         ', '.join(sorted(set(baseline_creates))))
+            # Issue #98: on an encrypted prepared backup the tweaks are delivered
+            # in a separate pass BEFORE the protective restore, and the restore
+            # used to replay the pre-apply copies of those files over them. The
+            # restore copy now holds them out, so this only fires when that could
+            # not be done (e.g. an encrypted manifest without a password): the
+            # data restore may still have succeeded, but whether the change
+            # survived it is unverified and must be said separately.
+            if delivery.unverified:
+                msg += QCoreApplication.tr(
+                    "\n\nThe tweaks were delivered in a separate pass before the "
+                    "data restore, and GoldenNugget could not confirm that the "
+                    "restore left them in place ({0}). Check the change after the "
+                    "restart; if it is back to stock, apply it again.").format(
+                        delivery.unverified)
             return ApplyAlertMessage(txt=QCoreApplication.tr("All done! ") + msg, title=QCoreApplication.tr("Success!"), icon=AlertIcon.INFORMATION)
 
     def _report_operation_stage(self, stage, category=""):

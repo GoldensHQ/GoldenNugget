@@ -60,7 +60,11 @@ def is_device_locked_error(exc: BaseException | None) -> bool:
 
 
 def is_connection_error(exc: BaseException | None) -> bool:
-    """Check if an exception is a transient connection failure worth retrying."""
+    """Check if an exception is a transient connection failure worth retrying.
+
+    ``exc`` may be ``None``: informational alerts (no attached exception) are
+    delivered through the same GUI path as real connection failures.
+    """
     if not isinstance(exc, BaseException):
         return False
     from src.exceptions.nugget_exception import PosterBoardBackupEncryptionError

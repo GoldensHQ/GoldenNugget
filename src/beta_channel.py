@@ -10,21 +10,26 @@ import os
 from pathlib import Path
 
 # you know why its here
-BETA_TYPES = ("PRIVATE", "PUBLIC")
+# ``NONE`` is the explicit "no channel" choice a build can pass; it
+# canonicalises to the same empty value a source checkout carries.
+BETA_TYPES = ("NONE", "PRIVATE", "PUBLIC")
 
 
 def normalize_betatype(value: str | None) -> str:
     """Return a canonical beta channel, rejecting anything CI might typo.
 
     ``None``/empty is allowed: it is the normal case for source checkouts and
-    for release builds where the build number is 0.
+    for release builds where the build number is 0. ``NONE`` is accepted as the
+    explicit spelling of that same "no channel" state.
     """
     channel = (value or "").strip().upper()
-    if channel and channel not in BETA_TYPES:
+    if not channel:
+        return ""
+    if channel not in BETA_TYPES:
         raise ValueError(
             f"BETATYPE must be one of {', '.join(BETA_TYPES)} or empty; "
             f"got {value!r}")
-    return channel
+    return "" if channel == "NONE" else channel
 
 
 def _baked_betatype() -> str:

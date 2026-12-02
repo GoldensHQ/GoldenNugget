@@ -52,6 +52,7 @@ from .afc_media import (
     restore_media_via_afc,
 )
 from .context import RestoreOptions
+from .delivery_report import apply_delivery_report
 from .inject import _is_encrypted_backup
 from .lastapply import is_ios27_scaffolding, load_lastapply, sparse_signature
 from .protective import (
@@ -690,6 +691,7 @@ async def _restore_ios27(back: backup.Backup, reboot: bool,
                           backup_password: str = "",
                           prepared_backup_root: PreparedBackup = None,
                           inject_files: list = None,
+                          live_paths=None,
                           skip_setup: bool = True,
                            skip_protective_backup: bool = False,
                           include_keychain: bool = False,
@@ -712,9 +714,12 @@ async def _restore_ios27(back: backup.Backup, reboot: bool,
                       refresh): a fresh live run is pruned IN PLACE, a cache
                       master is restored from a disposable view (pruned and
                       tweak-injected there), so the master itself is never
-                      modified. With ``skip_protective_backup`` the whole phase
-                      (and Phase 3) is skipped — the user opted out on low
-                      disk space.
+                      modified. ``live_paths`` names the files this apply
+                      delivers through the Phase 2 sparse pass, whose
+                      pre-apply rows are held out of the restore copy so
+                      Phase 3 cannot replay them (issue #98). With
+                      ``skip_protective_backup`` the whole phase (and Phase 3)
+                      is skipped — the user opted out on low disk space.
     Phase 2 (40-60%): Apply tweaks via sparse restore → reboot, which
                       triggers the iOS 27 "safe state recovery" wipe. By
                       default (``merge_phases``) the reboot is skipped: the
@@ -882,6 +887,7 @@ async def _restore_ios27(back: backup.Backup, reboot: bool,
 
         removed_rows, removed_files = 0, 0
         max_inode_hint = None
+        prune_outcome = {}
 
         if backup_complete:
             prune = await asyncio.to_thread(
@@ -889,6 +895,13 @@ async def _restore_ios27(back: backup.Backup, reboot: bool,
                 include_keychain=include_keychain,
                 include_permission_state=include_permission_state,
                 manifest_password=manifest_password,
+                # Files this apply delivers through the Phase 2 sparse pass (an
+                # encrypted prepared backup cannot hold plaintext-injected
+                # rows). The backup predates them, so its copies of those exact
+                # paths are pre-apply state and must not ride Phase 3 back onto
+                # the device (issue #98).
+                live_paths=live_paths,
+                outcome=prune_outcome,
                 # AFC trees are pruned from the manifest only when the media
                 # store is a *verified* copy of them. "The directory is not
                 # empty" is not proof: an interrupted pull leaves a partial tree
@@ -906,6 +919,17 @@ async def _restore_ios27(back: backup.Backup, reboot: bool,
             max_inode_hint = prune.max_inode
         log_info(f"Phase 1: Pruned backup: -{removed_rows} manifest rows, -{removed_files} payload files "
                  f"({time.monotonic() - started:.1f}s into the run)")
+        # Keep "the backup was restored" separate from "the tweaks survived":
+        # an encrypted manifest we could not prune still restores fine, but it
+        # may hand the pre-apply copies of the tweaks straight back, and the
+        # apply summary must say that instead of implying success.
+        report = apply_delivery_report.get()
+        if report is not None and live_paths:
+            if prune_outcome.get("reason"):
+                report.unverified = prune_outcome["reason"]
+            else:
+                report.protected = list(prune_outcome.get("protected", ()))
+                report.absent = list(prune_outcome.get("absent", ()))
         mark_phase("1 prune + prepare")
 
 
@@ -1264,6 +1288,19 @@ async def restore_files(files: list[FileToRestore], reboot: bool = False, lockdo
     if any(isinstance(file.contents, PreferenceKeyReset) for file in sorted_files) and not inject_all:
         raise NuggetException('Targeted preference reset requires an unencrypted protective backup. No reset was started.')
     require_protective_delivery(sorted_files, inject_all)
+    # The tweaks ride the Phase 2 sparse pass exactly when they cannot be
+    # injected into the prepared backup (it is encrypted). That pass runs BEFORE
+    # the protective restore, so the restore copy must not carry the pre-apply
+    # copies of the very paths this apply writes — see
+    # clean_backup_for_restore(live_paths=...). Empty on the inject-all path,
+    # where injection already replaced those rows with the new payloads.
+    sparse_delivered = []
+    if pb_via_protective and not inject_all:
+        sparse_delivered = sorted({
+            (file.domain, file.restore_path.lstrip("/"))
+            for file in sorted_files
+            if file.domain not in ("", "z") and file.restore_path
+        })
     inject_files = []
     for file in sorted_files:
         if file.domain == "" or file.domain == "z":
@@ -1438,6 +1475,7 @@ async def restore_files(files: list[FileToRestore], reboot: bool = False, lockdo
                                  backup_password=backup_password,
                                  prepared_backup_root=prepared_backup_root,
                                  inject_files=inject_files,
+                                 live_paths=sparse_delivered,
                                  skip_setup=skip_setup,
                                  skip_protective_backup=skip_protective_backup,
                                  include_keychain=include_keychain,

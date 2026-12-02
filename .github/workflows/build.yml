@@ -24,13 +24,14 @@ on:
         default: true
         type: boolean
       betatype:
-        description: "Beta channel baked into the build (env var BETATYPE)"
+        description: "Beta channel baked into the build (env var BETATYPE); None leaves the version unlabelled"
         required: false
         default: PUBLIC
         type: choice
         options:
           - Private
           - Public
+          - None
   push:
     branches: [main, release]
     tags: ["v*"]

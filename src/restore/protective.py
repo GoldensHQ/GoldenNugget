@@ -1458,6 +1458,12 @@ def extract_posterboard_db(backup_root: str, udid: str, dest_path: str) -> Optio
 from src.restore.verification import PruneResult
 
 
+def _delivery_key(domain: str, relative_path: str) -> tuple[str, str]:
+    """Manifest identity of an apply target: the (domain, relativePath) pair
+    ``concat_regular_file`` builds — relative paths never keep a leading slash."""
+    return (domain or "", (relative_path or "").lstrip("/"))
+
+
 def _keep_protective_entry(domain: str, relative_path: str, include_photos: bool = True,
                            include_keychain: bool = False,
                            exclude_afc_media_trees: bool = False,
@@ -1505,7 +1511,9 @@ def _missing_payload_error(missing_payloads) -> NuggetException:
 
 def _prune_manifest_rows(conn, present_ids: set, *, include_photos: bool,
                           include_keychain: bool, exclude_afc_media_trees: bool,
-                          include_permission_state: bool = True):
+                          include_permission_state: bool = True,
+                          live_paths: frozenset = frozenset(),
+                          dropped: set | None = None):
     """Prune an open Manifest.db down to the protective keep-set.
 
     Shared by the plain and the encrypted prune paths so both behave
@@ -1518,6 +1526,15 @@ def _prune_manifest_rows(conn, present_ids: set, *, include_photos: bool,
     on their path — dropping them makes the restore fail with
     renameatx ENOENT.
 
+    ``live_paths`` holds the files THIS apply delivers through the Phase 2
+    sparse pass (the only channel open when the prepared backup is encrypted).
+    The backup was captured before that pass, so its rows for those exact paths
+    are pre-apply state: replaying them undoes the change the sparse pass just
+    made (issue #98 — a daemons ``disabled.plist`` reverted while the apply
+    reported success). They are always dropped, before the payload check,
+    because their pre-apply payload is exactly what the prune deletes.
+    ``dropped`` collects the keys found.
+
     Returns ``(keep_ids, removed_rows, missing_payloads)``. Nothing is
     written when any payload is missing.
     """
@@ -1526,6 +1543,13 @@ def _prune_manifest_rows(conn, present_ids: set, *, include_photos: bool,
     cur = conn.cursor()
     cur.execute("SELECT fileID, domain, relativePath, flags FROM Files")
     for file_id, domain, rel_path, flags in cur:
+        key = _delivery_key(domain, rel_path)
+        if key in live_paths:
+            # Pre-apply copy of a file this apply already delivered through
+            # the sparse pass — Phase 3 must not write it back.
+            if dropped is not None:
+                dropped.add(key)
+            continue
         if not _keep_protective_entry(domain, rel_path, include_photos, include_keychain,
                                       exclude_afc_media_trees, include_permission_state):
             continue
@@ -1552,7 +1576,9 @@ def clean_backup_for_restore(backup_dir: "str | Path", udid: str,
                              manifest_password: str = "",
                              exclude_afc_media_trees: bool = False,
                              collect_inode: bool = False,
-                             include_permission_state: bool = True) -> PruneResult:
+                             include_permission_state: bool = True,
+                             live_paths=None,
+                             outcome=None) -> PruneResult:
     """Prune a backup directory down to its protective payload.
 
     1. Deletes every non-protective row from Manifest.db in a single DELETE
@@ -1572,8 +1598,26 @@ def clean_backup_for_restore(backup_dir: "str | Path", udid: str,
     fresh live backup is pruned in place: the pruned directory IS the restore
     source.
 
+    ``live_paths`` names the (domain, relative path) pairs this apply delivers
+    through the Phase 2 sparse pass; their rows are dropped from the restore
+    copy so the later protective restore cannot replay the pre-apply state over
+    them (issue #98). ``outcome`` is an optional dict filled with what happened
+    — ``protected`` / ``absent`` path labels and a ``reason`` string when the
+    protection could not be applied (no password, unreadable manifest) — so the
+    caller can report the apply as unverified.
+
     Returns (removed_manifest_rows, removed_payload_files).
     """
+    targets = {_delivery_key(domain, path) for domain, path in (live_paths or ())}
+    dropped: set = set()
+
+    def _finish(reason: str = "") -> None:
+        if outcome is None:
+            return
+        outcome["protected"] = sorted(f"{domain}/{path}" for domain, path in dropped)
+        outcome["absent"] = sorted(f"{domain}/{path}" for domain, path in targets - dropped)
+        outcome["reason"] = reason
+
     device_dir = Path(backup_dir) / udid
     if not device_dir.is_dir():
         # Tolerate backup_dir already pointing at the device directory.
@@ -1591,6 +1635,8 @@ def clean_backup_for_restore(backup_dir: "str | Path", udid: str,
     if _is_encrypted_backup(device_dir):
         if not manifest_password:
             log_info("Backup is encrypted and no password was given — skipping local manifest pruning")
+            _finish("the prepared backup is encrypted and no backup password was "
+                    "available to remove its pre-apply copies")
             return PruneResult()
         # Same prune rules as the plain path below, on the decrypted manifest.
         decrypted = manifest_db.with_name(".Manifest.db.gn-prune")
@@ -1605,7 +1651,9 @@ def clean_backup_for_restore(backup_dir: "str | Path", udid: str,
                     include_photos=include_photos,
                     include_keychain=include_keychain,
                     exclude_afc_media_trees=exclude_afc_media_trees,
-                    include_permission_state=include_permission_state)
+                    include_permission_state=include_permission_state,
+                    live_paths=targets,
+                    dropped=dropped)
             finally:
                 conn.close()
             Mobilebackup2Service._encrypt_backup_manifest_db(
@@ -1623,12 +1671,15 @@ def clean_backup_for_restore(backup_dir: "str | Path", udid: str,
             inventory = ([payload for payload in inventory[0]
                           if payload.name != decrypted.name],) + tuple(inventory[1:])
         removed_files = _remove_orphan_payloads(inventory, keep_ids)
+        _finish()
         log_info(f"Encrypted manifest pruned with password "
-                 f"(-{removed_rows} manifest rows, -{removed_files} orphan payloads)")
+                 f"(-{removed_rows} manifest rows, -{removed_files} orphan payloads); "
+                 f"{len(dropped)} pre-apply tweak file(s) held out of the restore copy")
         return PruneResult(removed_rows, removed_files)
 
     if not _validate_sqlite_db(manifest_db):
         log_error(f"Manifest.db at {manifest_db} is not a valid SQLite database. Skipping cleanup.")
+        _finish("the restore copy's manifest could not be read")
         return PruneResult()
 
     inventory = _payload_inventory(device_dir)
@@ -1640,7 +1691,9 @@ def clean_backup_for_restore(backup_dir: "str | Path", udid: str,
             include_photos=include_photos,
             include_keychain=include_keychain,
             exclude_afc_media_trees=exclude_afc_media_trees,
-            include_permission_state=include_permission_state)
+            include_permission_state=include_permission_state,
+            live_paths=targets,
+            dropped=dropped)
         if collect_inode:
             # Only read blobs surviving the prune. Reading all original blobs
             # would make a mostly-drained master needlessly expensive to scan.
@@ -1650,4 +1703,8 @@ def clean_backup_for_restore(backup_dir: "str | Path", udid: str,
         conn.close()
 
     removed_files = _remove_orphan_payloads(inventory, keep_ids)
+    _finish()
+    if dropped:
+        log_info(f"Held {len(dropped)} pre-apply tweak file(s) out of the restore copy "
+                 f"(e.g. {sorted(dropped)[0][0]}/{sorted(dropped)[0][1]})")
     return PruneResult(removed_rows, removed_files, max_inode)
