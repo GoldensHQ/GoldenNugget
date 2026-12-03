@@ -10,8 +10,8 @@
 #
 # The product is ONE self-contained executable, idevice/idevicebackup2: every
 # library in the stack (OpenSSL, libplist, libimobiledevice-glue, libusbmuxd,
-# libtatsu, libimobiledevice) is linked statically, so a user machine needs
-# nothing installed for the backend to work. libimobiledevice and its siblings
+# libimobiledevice) is linked statically, so a user machine needs nothing
+# installed for the backend to work. libimobiledevice and its siblings
 # are LGPL-2.1 — their licence texts are written next to the binary in
 # idevice/licenses/ and therefore ship inside the app.
 #
@@ -270,15 +270,25 @@ build_component libusbmuxd 2.1.1 \
   "https://github.com/libimobiledevice/libusbmuxd/releases/download/2.1.1/libusbmuxd-2.1.1.tar.bz2" \
   "5546f1aba1c3d1812c2b47d976312d00547d1044b84b6a461323c621f396efce"
 
-build_component libtatsu 1.0.5 \
-  "https://github.com/libimobiledevice/libtatsu/releases/download/1.0.5/libtatsu-1.0.5.tar.bz2" \
-  "536fa228b14f156258e801a7f4d25a3a9dd91bb936bf6344e23171403c57e440"
+# libtatsu is NOT built. libimobiledevice 1.4.0's configure hard-requires it,
+# but the only thing that uses it is the ideviceimagemounter tool; the library
+# (and idevicebackup2) never calls into it, and building it would drag libcurl
+# — which libtatsu requires and manylinux does not ship — into the toolchain
+# only to leave it out of the final link anyway. A pkg-config stub satisfies
+# the configure check, and the shipped binary is the same as a real libtatsu
+# build: no libcurl reference at all.
+mkdir -p "$prefix/lib/pkgconfig"
+cat > "$prefix/lib/pkgconfig/libtatsu-1.0.pc" <<'EOF'
+Name: libtatsu
+Description: not built - configure-time placeholder, nothing in this build links it
+Version: 1.0.5
+Libs:
+Cflags:
+EOF
 
-# libimobiledevice is built TARGETED, not with plain `make`: the tools/
-# directory also links ideviceimagemounter, which pulls libtatsu's libcurl in,
-# and a static libtatsu would then need libcurl at runtime for a tool this app
-# never calls. idevicebackup2 uses none of the personalization code, so only
-# its own target is built and the binary stays free of libcurl.
+# libimobiledevice is built TARGETED, not with plain `make`: the other tools/
+# targets (ideviceimagemounter and friends) are not part of the backend and are
+# never built, so idevicebackup2 stops at the libraries it actually needs.
 libimobiledevice_src="$(fetch libimobiledevice 1.4.0 \
   "https://github.com/libimobiledevice/libimobiledevice/releases/download/1.4.0/libimobiledevice-1.4.0.tar.bz2" \
   "23cc0077e221c7d991bd0eb02150a0d49199bcca1ddf059edccee9ffd914939d")"
@@ -325,7 +335,6 @@ copy_license "$build_root/libimobiledevice-1.4.0/COPYING" libimobiledevice-LGPL-
 copy_license "$build_root/libplist-2.7.0/COPYING" libplist-LGPL-2.1.txt
 copy_license "$build_root/libusbmuxd-2.1.1/COPYING" libusbmuxd-LGPL-2.1.txt
 copy_license "$build_root/libimobiledevice-glue-1.3.2/COPYING" libimobiledevice-glue-LGPL-2.1.txt
-copy_license "$build_root/libtatsu-1.0.5/COPYING" libtatsu-LGPL-2.1.txt
 copy_license "$build_root/openssl-$openssl_version/LICENSE.txt" openssl-Apache-2.0.txt
 
 # --------------------------------------------------------------- validation
