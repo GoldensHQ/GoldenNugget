@@ -82,12 +82,16 @@ for tool in make perl pkg-config curl tar bzip2; do
   fi
 done
 
-# OpenSSL's Configure starts with `use FindBin`. AlmaLinux (the manylinux
-# build image) splits that module out of its stripped perl, so the build dies
-# with "Can't locate FindBin.pm in @INC" unless perl-FindBin is installed.
-if ! perl -MFindBin -e1 >/dev/null 2>&1; then
-  echo "error: perl is missing FindBin, which OpenSSL's Configure needs" >&2
-  echo "       (AlmaLinux/manylinux: yum install perl-FindBin)." >&2
+# OpenSSL's Configure opens with `use FindBin` and `use lib`. RPM distros split
+# the core modules out of the perl interpreter, so AlmaLinux (the manylinux
+# build image) has a perl that dies with "Can't locate FindBin.pm in @INC"
+# unless the perl-core metapackage is installed — OpenSSL's own build notes ask
+# RPM users for perl-core rather than perl.
+if ! perl -MFindBin -Mlib -e1 >/dev/null 2>&1; then
+  echo "error: perl is missing core modules (FindBin/lib) that OpenSSL's" >&2
+  echo "       Configure needs; install the full core perl:" >&2
+  echo "       AlmaLinux/manylinux: yum install perl-core;" >&2
+  echo "       Debian/Ubuntu: apt-get install perl." >&2
   exit 1
 fi
 
