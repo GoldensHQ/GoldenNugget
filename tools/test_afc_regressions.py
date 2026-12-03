@@ -1,5 +1,6 @@
 """Offline AFC transfer regressions: python -m unittest tools.test_afc_regressions."""
 import asyncio
+import os
 import tempfile
 import unittest
 from contextlib import asynccontextmanager
@@ -236,6 +237,29 @@ class AfcTransfers(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(result['skipped'], 0)
                 self.assertEqual(target.read_bytes(), b'new')
                 media._invalidate_media_state(str(self.root), 'test')
+
+    async def test_empty_device_media_keeps_the_store_as_the_restore_set(self):
+        # An external `idevicebackup2 --system` restore erases DCIM, so the next
+        # diff pull finds no media files at all. An empty marker would declare
+        # the only remaining copy of the photos unusable, trip the standard
+        # backup fallback and make Phase 5 skip the AFC push — the wiped library
+        # then stays wiped. The store itself must survive as the restore set.
+        afc = MemoryAfc({'/DCIM/photo': b'photo'})
+        await self.backup(afc)
+        afc.files.clear()
+        result = await self.backup(afc, diff=True)
+        self.assertEqual(result['files'], 0)
+        self.assertTrue(media.media_store_verified(str(self.root)))
+        self.assertEqual(media.media_store_state(str(self.root))['entries'],
+                         {'DCIM/photo': 5})
+        self.assertEqual((self.root / 'DCIM/photo').read_bytes(), b'photo')
+
+    async def test_empty_device_and_empty_store_stays_unverified(self):
+        os.makedirs(self.root, exist_ok=True)
+        afc = MemoryAfc()
+        result = await self.backup(afc, diff=True)
+        self.assertEqual(result['files'], 0)
+        self.assertFalse(media.media_store_verified(str(self.root)))
 
     async def test_failure_to_invalidate_marker_aborts_before_device_access(self):
         afc = MemoryAfc({'/DCIM/photo': b'photo'})

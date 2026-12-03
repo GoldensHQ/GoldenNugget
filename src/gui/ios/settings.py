@@ -212,7 +212,7 @@ class IOSSettingsPage(QWidget):
         )
 
         encrypted_switch = self._make_switch(
-            QCoreApplication.translate("Nugget", "Use Encrypted Backups (Experimental)"),
+            QCoreApplication.translate("Nugget", "Use Encrypted Backups (Deprecated)"),
             pref.use_encrypted_backup,
             lambda checked: self._on_encrypted_backup_toggled(checked, encrypted_switch),
         )
@@ -222,6 +222,20 @@ class IOSSettingsPage(QWidget):
             pref.use_afc_media,
             lambda checked: self._on_afc_media_toggled(checked, afc_media_switch),
         )
+
+        idevicebackup2_switch = self._make_switch(
+            QCoreApplication.translate("Nugget", "idevicebackup2 (unstable)"),
+            pref.use_idevicebackup2,
+            lambda checked: self._on_idevicebackup2_toggled(
+                checked, idevicebackup2_switch),
+        )
+        idevicebackup2_switch.setToolTip(QCoreApplication.translate(
+            "Nugget",
+            "Restore the data backup with libimobiledevice's idevicebackup2 "
+            "instead of the built-in restore. On by default in release "
+            "builds; a missing idevicebackup2 falls back to the built-in "
+            "restore. Unstable: this backend wipes and can reboot the "
+            "device during the restore."))
 
         self.content_layout = standard_layout
         self._make_backup_location_row()
@@ -599,18 +613,53 @@ class IOSSettingsPage(QWidget):
         self.window.settings.setValue("use_backup_cache", checked)
         self.window._sync_settings()
 
+    def _on_idevicebackup2_toggled(self, checked: bool, switch):
+        pref = self.window.device_manager.pref_manager
+        if checked:
+            reply = ask_confirmation(
+                self.window,
+                QCoreApplication.translate(
+                    "Nugget", "Use idevicebackup2 for the Data Restore?"),
+                QCoreApplication.translate(
+                    "Nugget",
+                    "WARNING: The idevicebackup2 backend is experimental and "
+                    "unstable. It restores the data backup with "
+                    "libimobiledevice's idevicebackup2, which needs to be "
+                    "installed on this computer, and a --system restore "
+                    "erases and can reboot the device.\n\n"
+                    "Photos and videos are still pushed back over AFC and the "
+                    "setup skip still runs after the restore.\n\n"
+                    "Enable idevicebackup2 anyway?"),
+                confirm_text=QCoreApplication.translate(
+                    "Nugget", "Enable idevicebackup2"),
+                destructive=True)
+            if not reply:
+                switch.blockSignals(True)
+                switch.setChecked(False)
+                switch.blockSignals(False)
+                return
+        pref.use_idevicebackup2 = checked
+        self.window.settings.setValue("use_idevicebackup2", checked)
+        self.window._sync_settings()
+
     def _on_encrypted_backup_toggled(self, checked: bool, switch):
         pref = self.window.device_manager.pref_manager
         if checked:
             reply = ask_confirmation(
                 self.window,
-                "Enable Encrypted Backups?",
-                "WARNING: Using encrypted backups with GoldenNugget is experimental "
-                "and may cause DATA LOSS or leave your device stuck on the Setup "
-                "screen after applying tweaks.\n\n"
-                "Make sure you know your backup password before continuing.\n\n"
-                "Enable encrypted backups anyway?",
-                confirm_text=QCoreApplication.translate("Nugget", "Enable Encryption"),
+                QCoreApplication.translate("Nugget", "Enable Deprecated Encrypted Backups?"),
+                QCoreApplication.translate(
+                    "Nugget",
+                    "WARNING: Encrypted backups are deprecated in GoldenNugget. This "
+                    "option is kept for users who already rely on it, it no longer "
+                    "gets fixes, and it may cause DATA LOSS or leave your device stuck "
+                    "on the Setup screen after applying tweaks.\n\n"
+                    "The recommended setup is to disable the backup password on your "
+                    "iPhone (Settings → General → Transfer or Reset iPhone → Backup "
+                    "Password → Turn Off) and leave this switch off.\n\n"
+                    "Make sure you know your backup password before continuing.\n\n"
+                    "Enable encrypted backups anyway?"),
+                confirm_text=QCoreApplication.translate("Nugget", "Enable Anyway"),
                 destructive=True)
             if not reply:
                 switch.blockSignals(True)

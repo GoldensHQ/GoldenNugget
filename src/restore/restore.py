@@ -9,8 +9,10 @@ __lazy_modules__ = (
 import asyncio
 import os
 import plistlib
+import re
 import shutil
 import ssl
+import sys
 import tempfile
 import time
 from pathlib import Path
@@ -373,12 +375,472 @@ def _start_mobilebackup2(lc: LockdownClient) -> Mobilebackup2Service:
 # async_retry(18) bound because no exception ever escapes.
 _PHASE3_WAIT_WINDOW_SEC = 15 * 60
 
+# ---------------------------------------------------------------------------
+# Temporary test path: let libimobiledevice's idevicebackup2 do Phase 3.
+#
+# pymobiledevice3's DeviceLink.dl_loop() waits forever when the device stops
+# emitting progress before the final DLMessageProcessMessage. idevicebackup2
+# handles the same protocol with its own receive loop and completes. Until the
+# pymobiledevice3 path is fixed, this opt-in path lets us verify the backup
+# with the same tool that demonstrably works.
+#
+# The Settings switch "idevicebackup2 (unstable)" opts into this backend
+# (pref ``use_idevicebackup2``; ON by default in built/frozen releases). The
+# environment flag still forces it on for headless runs and tests.
+#
+# GOLDENNUGGET_IDEVICEBACKUP2=1             use the external tool for Phase 3
+# GOLDENNUGGET_IDEVICEBACKUP2_PATH=...      explicit binary path
+# GOLDENNUGGET_IDEVICEBACKUP2_REBOOT=1      let idevicebackup2 reboot after
+#                                           restore (Phase 4 is then skipped)
+# ---------------------------------------------------------------------------
+_IDEVICEBACKUP2_ENV = "GOLDENNUGGET_IDEVICEBACKUP2"
+_IDEVICEBACKUP2_PATH_ENV = "GOLDENNUGGET_IDEVICEBACKUP2_PATH"
+_IDEVICEBACKUP2_REBOOT_ENV = "GOLDENNUGGET_IDEVICEBACKUP2_REBOOT"
+_TRUTHY_ENV_VALUES = {"1", "true", "yes", "on"}
+
+# How long to watch usbmux after the external tool's restore to find out whether
+# the device took itself down for a reboot. idevicebackup2 reports success the
+# moment the device answers ErrorCode 0 and the reboot lands a moment later; a
+# --system restore can reboot even though --no-reboot was passed.
+_EXTERNAL_RESTORE_DROP_GRACE = 15.0
+
+_ANSI_ESCAPE_RE = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
+_BACKUP_PERCENT_RE = re.compile(
+    r"Backup\s*\[[^\]]*\]\s*([0-9]+(?:\.[0-9]+)?)\s*%")
+
+
+def _env_flag(name: str) -> bool:
+    return os.environ.get(name, "").strip().lower() in _TRUTHY_ENV_VALUES
+
+
+def _env_idevicebackup2_enabled() -> bool:
+    """True when the environment forces the external Phase 3 tool."""
+    return _env_flag(_IDEVICEBACKUP2_ENV)
+
+
+def idevicebackup2_enabled(pref_enabled: bool = False) -> bool:
+    """True when Phase 3 should be delegated to ``idevicebackup2``.
+
+    The Settings switch ("idevicebackup2 (unstable)") is the user-facing
+    opt-in and is ON by default in built releases;
+    ``GOLDENNUGGET_IDEVICEBACKUP2=1`` still force-enables it so headless
+    applies and the offline suites keep working without QSettings.
+    """
+    return bool(pref_enabled) or _env_idevicebackup2_enabled()
+
+
+def idevicebackup2_will_reboot() -> bool:
+    """True when the external tool was told to reboot after the restore."""
+    return _env_flag(_IDEVICEBACKUP2_REBOOT_ENV)
+
+
+def _idevicebackup2_binary() -> str | None:
+    """Resolve ``idevicebackup2``: env override → PATH → bundled → common paths."""
+    override = os.environ.get(_IDEVICEBACKUP2_PATH_ENV, "").strip()
+    if override:
+        return override if os.path.isfile(override) else None
+    found = shutil.which("idevicebackup2")
+    if found:
+        return found
+    name = "idevicebackup2.exe" if os.name == "nt" else "idevicebackup2"
+    candidates: list[str] = []
+    # Builds ship libimobiledevice binaries in the bundle's ``idevice`` folder.
+    bundle = getattr(sys, "_MEIPASS", None)
+    if bundle:
+        candidates += [os.path.join(bundle, "idevice", name),
+                       os.path.join(bundle, name)]
+    candidates.append(os.path.join(os.path.dirname(sys.executable),
+                                   "idevice", name))
+    candidates += [
+        "/opt/homebrew/bin/idevicebackup2",
+        "/usr/local/bin/idevicebackup2",
+        "/opt/local/bin/idevicebackup2",
+    ]
+    for candidate in candidates:
+        if os.path.isfile(candidate):
+            return candidate
+    return None
+
+
+async def _clear_stale_restore_applications(lockdown) -> None:
+    """Delete a leftover app-reinstall instruction from the device.
+
+    mobilebackup2 reads ``/iTunesRestore/RestoreApplications.plist`` after a
+    restore and re-installs every app listed in it. This apply asks
+    mobilebackup2 to skip apps (``RestoreApplications.plist`` is therefore
+    never written), but a file left behind by an older or manual restore is
+    consumed again on EVERY later restore — the device then starts
+    re-downloading App Store apps even though the backup carries no app
+    payloads, and cancelling that download loses nothing. It is a one-shot
+    instruction file, not user data, so deleting it is safe; the apps
+    themselves live on the device and are not touched.
+    """
+    path = "/iTunesRestore/RestoreApplications.plist"
+    from pymobiledevice3.services.afc import AfcService
+    try:
+        async with AfcService(lockdown) as afc:
+            if not await afc.exists(path):
+                return
+            undeleted = await afc.rm(path, force=True)
+    except Exception as error:
+        log_warn(f"Phase 3: could not clear {path} "
+                 f"({type(error).__name__}: {error}) — iOS may re-download "
+                 f"apps after this restore")
+        return
+    if undeleted:
+        log_warn(f"Phase 3: could not delete {path} — iOS may re-download "
+                 f"apps after this restore")
+    else:
+        log_info(f"Phase 3: removed a stale {path} left by an older restore "
+                 f"— it made iOS re-download apps after every restore")
+
+
+async def _wait_for_external_reboot(udid: str, grace: float = 120.0) -> bool:
+    """Wait until the device really drops off usbmux for its reboot.
+
+    idevicebackup2 answers as soon as the device reports ErrorCode 0, while
+    the reboot it asked for (``RestoreShouldReboot``) takes the link down a
+    moment later. Pushing the Phase 5 photos into that gap would kill the
+    transfer mid-way and report them as incomplete, so wait for the drop
+    first. Returns False when the device stayed up for the whole grace window
+    (the tool reported success without rebooting it).
+    """
+    from pymobiledevice3 import usbmux
+    deadline = time.monotonic() + grace
+    while time.monotonic() < deadline:
+        try:
+            devices = await usbmux.list_devices()
+        except Exception:
+            devices = []
+        if not any(device.matches_udid(udid) for device in devices):
+            log_info("External restore: device is rebooting (dropped off "
+                     "usbmux)")
+            return True
+        await asyncio.sleep(1.0)
+    log_info(f"External restore: device is still up {grace:.0f}s after "
+             f"idevicebackup2 "
+             f"reported success — it finished without rebooting; continuing "
+             f"on the live session")
+    return False
+
+
+async def _restore_with_idevicebackup2(backup_root: str, udid: str, *,
+                                       progress_callback,
+                                       backup_password: str = "",
+                                       reboot: bool = False,
+                                       copy_backup: bool = True,
+                                       skip_apps: bool = True,
+                                       lockdown=None,
+                                       prompt_choice=None,
+                                       switch_to_builtin: bool = True) -> None:
+    """Run idevicebackup2 restore directly, mirroring Mobilebackup2Service.
+
+    The backup root has to be the parent directory containing ``<udid>``,
+    exactly like the pymobiledevice3 call. Progress is scraped from the tool's
+    terminal display; only the overall 'Backup' percentage is used, never the
+    per-file percentage (which hits 100% for every small file).
+    """
+    binary = _idevicebackup2_binary()
+    if not binary:
+        raise NuggetException(
+            "The idevicebackup2 test path is enabled, but the executable was "
+            "not found.",
+            detailed_text=(
+                "Install libimobiledevice (idevicebackup2), or point "
+                f"{_IDEVICEBACKUP2_PATH_ENV} at the binary."))
+
+    # libimobiledevice always starts mobilebackup2 with the escrow bag and
+    # fails with LOCKDOWN_E_INVALID_CONF when the pair record has none (the
+    # fresh re-pair after a wipe routinely loses it). The app's own
+    # pymobiledevice3 fallback handles that; the tool cannot, so say so
+    # up front instead of leaving only the tool's terse error.
+    pair_record = getattr(lockdown, "pair_record", None)
+    if pair_record is not None and "EscrowBag" not in pair_record:
+        log_warn("The pair record has no EscrowBag; idevicebackup2 starts "
+                 "mobilebackup2 with one and will very likely fail. Unset "
+                 f"{_IDEVICEBACKUP2_ENV} to use the normal restore path, or "
+                 "re-pair the device so the record carries an escrow bag.")
+
+    cmd = [binary, "-u", udid, "-s", udid, "--system"]
+    if not reboot:
+        cmd.append("--no-reboot")
+    if copy_backup:
+        cmd.append("--copy")
+    if skip_apps:
+        cmd.append("--skip-apps")
+    cmd += ["restore", str(backup_root)]
+
+    env = os.environ.copy()
+    if backup_password:
+        # Keep the password out of argv / the process list.
+        env["BACKUP_PASSWORD"] = backup_password
+
+    log_info("Phase 3: using idevicebackup2 directly (test path): "
+             + " ".join(cmd))
+    started_at = time.monotonic()
+    proc = await asyncio.create_subprocess_exec(
+        *cmd,
+        stdin=asyncio.subprocess.DEVNULL,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.STDOUT,
+        env=env,
+    )
+    assert proc.stdout is not None
+
+    tail: list[str] = []
+    buffer = ""
+    scan_from = 0
+    last_percent = None
+    updates = 0
+    last_stall_log = None
+    last_output_at = time.monotonic()
+    stall_ask_after = _restore_stall_ask_sec()
+    last_stall_ask = None
+    try:
+        while True:
+            try:
+                chunk = await asyncio.wait_for(
+                    proc.stdout.read(8192), timeout=30)
+            except asyncio.TimeoutError:
+                # Unlike the pymobiledevice3 loop, the process exit code IS the
+                # completion signal here, so a quiet phase must never turn into
+                # a success — just make the stall visible in the log (at most
+                # every 5 minutes, so a long restore does not flood it).
+                if (last_stall_log is None
+                        or time.monotonic() - last_stall_log >= 300.0):
+                    last_stall_log = time.monotonic()
+                    shown = "?" if last_percent is None else last_percent
+                    log_warn(f"idevicebackup2 has produced no output for 30s "
+                             f"(last progress {shown}%) — still waiting, not "
+                             f"cancelling")
+                # A long silence can be a wedged tool as well as iOS
+                # finalising the restore. Never kill it on our own — ask.
+                stall_for = time.monotonic() - last_output_at
+                if (prompt_choice is not None
+                        and stall_for >= stall_ask_after
+                        and (last_stall_ask is None
+                             or stall_for - last_stall_ask >= stall_ask_after)):
+                    last_stall_ask = stall_for
+                    switch_label = (QCoreApplication.translate(
+                        "Nugget", "Switch to Built-in Restore")
+                        if switch_to_builtin else None)
+                    decision = _ask_restore_stall(
+                        prompt_choice, last_percent, stall_for, switch_label)
+                    if decision == "switch":
+                        proc.terminate()
+                        try:
+                            await asyncio.wait_for(proc.wait(), timeout=10)
+                        except (asyncio.TimeoutError, ProcessLookupError):
+                            try:
+                                proc.kill()
+                            except ProcessLookupError:
+                                pass
+                            await proc.wait()
+                        raise _SwitchRestoreBackend()
+                    if decision != "resume":
+                        proc.terminate()
+                        try:
+                            await asyncio.wait_for(proc.wait(), timeout=10)
+                        except (asyncio.TimeoutError, ProcessLookupError):
+                            try:
+                                proc.kill()
+                            except ProcessLookupError:
+                                pass
+                            await proc.wait()
+                        raise NuggetException(
+                            QCoreApplication.translate(
+                                "Nugget",
+                                "The idevicebackup2 restore was stalled and "
+                                "was stopped at your request."),
+                            detailed_text=QCoreApplication.translate(
+                                "Nugget",
+                                "idevicebackup2 produced no output for {0} "
+                                "seconds. Your protective backup is kept on "
+                                "this computer and can be restored later."
+                            ).format(int(stall_for)))
+                continue
+            if not chunk:
+                break
+            last_output_at = time.monotonic()
+            text = _ANSI_ESCAPE_RE.sub(
+                "", chunk.decode("utf-8", errors="replace"))
+            tail.append(text)
+            if len(tail) > 80:
+                del tail[:len(tail) - 80]
+            # Keep enough context for a progress line split across reads.
+            buffer += text
+            if len(buffer) > 16384:
+                dropped = len(buffer) - 16384
+                buffer = buffer[dropped:]
+                scan_from = max(0, scan_from - dropped)
+            # Emit EVERY render in order: one read can carry several, and
+            # taking only the newest would hide the intermediate values.
+            for match in _BACKUP_PERCENT_RE.finditer(buffer, scan_from):
+                scan_from = match.end()
+                percent = float(match.group(1))
+                if percent != last_percent:
+                    last_percent = percent
+                    updates += 1
+                    progress_callback(percent)
+        returncode = await proc.wait()
+    except asyncio.CancelledError:
+        if proc.returncode is None:
+            proc.terminate()
+            try:
+                await asyncio.wait_for(proc.wait(), timeout=10)
+            except (asyncio.TimeoutError, ProcessLookupError):
+                try:
+                    proc.kill()
+                except ProcessLookupError:
+                    pass
+                await proc.wait()
+        raise
+    except BaseException:
+        if proc.returncode is None:
+            try:
+                proc.terminate()
+            except ProcessLookupError:
+                pass
+        raise
+
+    output = "".join(tail).strip()
+    elapsed = time.monotonic() - started_at
+    if returncode != 0:
+        log_error(f"idevicebackup2 restore failed (exit {returncode}):\n"
+                  f"{output}")
+        raise NuggetException(
+            f"idevicebackup2 restore failed (exit code {returncode}).",
+            detailed_text=output)
+    if last_percent != 100:
+        progress_callback(100)
+    if output:
+        # The tool only prints errors and transfer renders; keep whatever it
+        # said so a "success" can never hide a device-side complaint.
+        log_info("idevicebackup2 output:\n" + output[-6000:])
+    log_info(f"Phase 3: idevicebackup2 exited 0 after {elapsed:.1f}s "
+             f"(transfer progress updates: {updates})")
+    if not updates:
+        log_warn("Phase 3: idevicebackup2 reported success without a single "
+                 "transfer update — iOS decided the device already matched "
+                 "the backup and fetched no files")
+
+
+# How long a Phase 3 restore may sit without device progress before the user
+# is asked whether to keep waiting. iOS genuinely pauses while finalising a
+# restore, so the app NEVER cancels the wait on its own (that is what reported
+# an unrestored device as success) — but a stall this long can also be a
+# wedged device or tool, and only the user can tell the two apart.
+_RESTORE_STALL_ASK_SEC = 300.0
+_MAX_UNEXPECTED_RESTORE_RETRIES = 3
+
+
+def _restore_stall_ask_sec() -> float:
+    try:
+        value = float(os.environ.get("GOLDENNUGGET_RESTORE_STALL_ASK_SEC",
+                                     _RESTORE_STALL_ASK_SEC))
+    except (TypeError, ValueError):
+        return _RESTORE_STALL_ASK_SEC
+    return value if value > 0 else _RESTORE_STALL_ASK_SEC
+
+
+class _SwitchRestoreBackend(Exception):
+    """The user answered a stall prompt with "switch the backend".
+
+    Raised from the running backend so the caller can stop it and repeat the
+    same restore with the other one. It must never be classified as a restore
+    failure (see ``_on_failure``) or wrapped into an error dialog.
+    """
+
+
+def _ask_restore_stall(prompt_choice, percent, idle_for: float,
+                       switch_label: str | None = None) -> str:
+    """Ask what to do with a stalled restore.
+
+    Returns "resume", "abort" or — when ``switch_label`` was offered —
+    "switch". A broken prompt yields "resume": a dialog failure must never
+    cancel a restore that may still be finishing.
+    """
+    shown = "?" if percent is None else percent
+    switch_hint = (QCoreApplication.translate(
+        "Nugget",
+        "  \u2022 {0} \u2014 stop this restore and repeat it with the other "
+        "backend.").format(switch_label) if switch_label else "")
+    log_warn(f"Phase 3 restore: no progress for {idle_for:.0f}s at {shown}% "
+             f"— asking the user whether to keep waiting"
+             + (" or switch backend" if switch_label else ""))
+    title = QCoreApplication.translate("Nugget",
+                                       "Restore appears to be stalled")
+    text = QCoreApplication.translate(
+        "Nugget",
+        "The data restore has reported no progress for {0} seconds "
+        "(last progress: {1}%).\n\n"
+        "iOS can genuinely pause here while it finalises the restore, so "
+        "waiting is usually the right answer.\n\n"
+        "  \u2022 Resume \u2014 keep waiting (nothing is cancelled).\n"
+        "  \u2022 Abort \u2014 stop now. Your protective backup stays on this "
+        "computer and can be restored later."
+        "{2}").format(int(idle_for), shown,
+                       ("\n" + switch_hint) if switch_hint else "")
+    try:
+        if switch_label:
+            try:
+                return prompt_choice(title, text, switch_label)
+            except TypeError:
+                # Two-way prompts (CLI, older callers) have no third choice.
+                return prompt_choice(title, text)
+        return prompt_choice(title, text)
+    except Exception as error:
+        log_warn(f"Restore stall prompt failed ({error}) — keeping the wait")
+        return "resume"
+
+
+def _is_typical_restore_failure(error: Exception) -> bool:
+    """Failures the user should not be asked about.
+
+    Find My, an iCloud restore in progress, a locked/unreachable device, a
+    dropped connection and the restore service being unavailable already have
+    their own guidance (and the retry loop), so asking "retry or abort?" for
+    them only adds noise. Everything else is an unexpected restore failure.
+    """
+    from src.restore.find_my_wait import ApplyCancelledError
+    return (is_find_my_error(error)
+            or is_icloud_restore_in_progress(error)
+            or is_transient_restore_error(error)
+            or is_connection_error(error)
+            or is_device_lock_required_error(error)
+            or is_device_locked_error(error)
+            or isinstance(error, (PasswordRequiredError, InvalidServiceError,
+                                  ApplyCancelledError, NuggetException)))
+
+
+def _ask_unexpected_restore_failure(prompt_choice, error: Exception) -> str:
+    """Ask whether to retry after an unexpected data-restore failure."""
+    log_warn(f"Phase 3 restore failed unexpectedly "
+             f"({type(error).__name__}: {error}) — asking the user whether to "
+             f"try again")
+    title = QCoreApplication.translate("Nugget", "Data restore failed")
+    text = QCoreApplication.translate(
+        "Nugget",
+        "Restoring the protective backup failed with an unexpected error:\n\n"
+        "{0}: {1}\n\n"
+        "  \u2022 Resume \u2014 try the restore again. Your protective backup "
+        "is still on this computer.\n"
+        "  \u2022 Abort \u2014 stop now. The backup is kept and can be restored "
+        "later.").format(type(error).__name__, error)
+    try:
+        return prompt_choice(title, text)
+    except Exception as prompt_error:
+        log_warn(f"Restore failure prompt failed ({prompt_error}) — aborting")
+        return "abort"
+
 
 async def _restore_protective_backup(lc: LockdownClient, backup_root: str,
                                       udid: str, reboot: bool,
                                       progress_callback, backup_password: str = "",
                                       skip_apps: bool = True,
-                                      copy_backup: bool = True) -> None:
+                                      copy_backup: bool = True,
+                                      external_restore: bool = False,
+                                      prompt_choice=None) -> None:
     """Phase 3: restore the pruned protective backup.
 
     Retries while SpringBoard / mobilebackup2 are still coming up after the
@@ -393,35 +855,135 @@ async def _restore_protective_backup(lc: LockdownClient, backup_root: str,
     from src.restore.find_my_wait import ApplyCancelledError, current_find_my_wait
     wait_control = current_find_my_wait.get()
     restore_started = False
+    # Unexpected failures answered with "Resume" get another attempt; the
+    # cap stops a wedged device from looping on dialogs forever.
+    unexpected_retries = _MAX_UNEXPECTED_RESTORE_RETRIES
     # Set when the first failure is swallowed; ONE window covers the whole
     # Phase 3 restore, across every outer async_retry attempt.
     wait_started_at = None
+
+    # A leftover RestoreApplications.plist makes iOS re-install every app it
+    # lists after ANY restore, even though this apply asks mobilebackup2 to
+    # skip apps and the backup carries no app payloads — the device then
+    # starts re-downloading App Store apps that are already installed.
+    if skip_apps:
+        await _clear_stale_restore_applications(lc)
+
+    # Whether a stalled restore may offer the other backend. A switch happens
+    # at most once per phase: after switching, a second stall only offers
+    # Resume/Abort so the two backends cannot ping-pong.
+    builtin_switch_allowed = True
 
     async def _perform_restore(client):
         nonlocal restore_started
         restore_started = False
 
+        # Track the last progress event for the heartbeat log only. A pause
+        # after the last device progress message is NORMAL while iOS finalises
+        # the restore; cancelling here aborts the restore before its final
+        # DLMessageProcessMessage and then reports a false success.
+        progress_state = {"last_value": None, "last_at": time.monotonic()}
+
         def report_progress(value):
             nonlocal restore_started
-            if isinstance(value, (int, float)) and value > 0:
+            if (isinstance(value, (int, float)) and not isinstance(value, bool)
+                    and value > 0):
                 restore_started = True
                 if wait_control is not None:
                     wait_control.finish()
+            progress_state["last_value"] = value
+            progress_state["last_at"] = time.monotonic()
             progress_callback(value)
-        async with _start_mobilebackup2(client) as mb:
-            await mb.restore(
-                backup_root,
-                system=True, copy=copy_backup, remove=False,
-                reboot=reboot, source=udid,
-                skip_apps=skip_apps,
-                progress_callback=report_progress,
-                password=backup_password,
-            )
-        if wait_control is not None:
-            wait_control.finish()
+
+        async def _run_restore():
+            async with _start_mobilebackup2(client) as mb:
+                await mb.restore(
+                    backup_root,
+                    system=True, copy=copy_backup, remove=False,
+                    reboot=reboot, source=udid,
+                    skip_apps=skip_apps,
+                    progress_callback=report_progress,
+                    password=backup_password,
+                )
+                # Once dl_loop returns the device has sent the final
+                # DLMessageProcessMessage, so the restore really is complete.
+                report_progress(100)
+
+        try:
+            idle_log_after = float(os.environ.get(
+                "GOLDENNUGGET_RESTORE_IDLE_SEC", "60"))
+        except (TypeError, ValueError):
+            idle_log_after = 60.0
+        if idle_log_after <= 0:
+            idle_log_after = 60.0
+        last_idle_log = None
+        stall_ask_after = _restore_stall_ask_sec()
+        last_stall_ask = None
+
+        mb_task = asyncio.create_task(_run_restore())
+        try:
+            while True:
+                done, _ = await asyncio.wait({mb_task}, timeout=5.0)
+                if mb_task in done:
+                    await mb_task
+                    return
+                last_value = progress_state["last_value"]
+                pct = ("?" if last_value is None else last_value)
+                idle_for = time.monotonic() - progress_state["last_at"]
+                if idle_for >= idle_log_after and (
+                        last_idle_log is None
+                        or time.monotonic() - last_idle_log >= 300.0):
+                    log_warn(
+                        f"Phase 3 restore: no progress for {idle_for:.0f}s at "
+                        f"{pct}% — mobilebackup2 is still working (iOS can "
+                        f"pause while finalising); waiting, not cancelling")
+                    last_idle_log = time.monotonic()
+                # A long stall can be a wedged device as well as iOS
+                # finalising. Ask the user instead of deciding for them.
+                if (prompt_choice is not None
+                        and idle_for >= stall_ask_after
+                        and (last_stall_ask is None
+                             or idle_for - last_stall_ask >= stall_ask_after)):
+                    last_stall_ask = idle_for
+                    switch_label = None
+                    if builtin_switch_allowed and _idevicebackup2_binary():
+                        switch_label = QCoreApplication.translate(
+                            "Nugget", "Switch to idevicebackup2")
+                    decision = _ask_restore_stall(
+                        prompt_choice, last_value, idle_for, switch_label)
+                    if decision == "switch":
+                        raise _SwitchRestoreBackend()
+                    if decision != "resume":
+                        raise NuggetException(
+                            QCoreApplication.translate(
+                                "Nugget",
+                                "The data restore was stalled and was stopped "
+                                "at your request."),
+                            detailed_text=QCoreApplication.translate(
+                                "Nugget",
+                                "No progress was reported for {0} seconds. "
+                                "Your protective backup is kept on this "
+                                "computer and can be restored later."
+                            ).format(int(idle_for)))
+        except asyncio.CancelledError:
+            mb_task.cancel()
+            try:
+                await asyncio.wait_for(mb_task, timeout=10.0)
+            except (asyncio.CancelledError, asyncio.TimeoutError, Exception):
+                pass
+            raise
+        finally:
+            # An abort from the stall prompt leaves the restore task running
+            # in the background; cancel it so it cannot outlive the phase.
+            if not mb_task.done():
+                mb_task.cancel()
+                try:
+                    await asyncio.wait_for(mb_task, timeout=10.0)
+                except (asyncio.CancelledError, asyncio.TimeoutError, Exception):
+                    pass
 
     async def _restore_once():
-        nonlocal wait_started_at
+        nonlocal wait_started_at, unexpected_retries
         blocked_by_find_my = False
         while True:
             try:
@@ -433,6 +995,8 @@ async def _restore_protective_backup(lc: LockdownClient, backup_root: str,
                     await _perform_restore(lc)
                 return
             except ApplyCancelledError:
+                raise
+            except _SwitchRestoreBackend:
                 raise
             except Exception as error:
                 if wait_control is None:
@@ -462,6 +1026,22 @@ async def _restore_protective_backup(lc: LockdownClient, backup_root: str,
                     progress_callback(QCoreApplication.tr(
                         "Waiting for the device while Find My is checked. Keep it connected and unlocked."))
                 else:
+                    # An unexpected restore failure: Find My / lock / dropped
+                    # connection / iCloud restore already have their own
+                    # guidance, so only ask for anything else. "Resume"
+                    # retries the restore, "Abort" ends the apply with the
+                    # backup kept.
+                    if (prompt_choice is not None
+                            and not _is_typical_restore_failure(error)
+                            and unexpected_retries > 0):
+                        unexpected_retries -= 1
+                        if _ask_unexpected_restore_failure(
+                                prompt_choice, error) == "resume":
+                            log_info("Phase 3: retrying the restore at the "
+                                     "user's request")
+                            wait_started_at = None
+                            await asyncio.sleep(3)
+                            continue
                     wait_control.finish()
                     raise
                 await wait_control.wait_for_retry()
@@ -472,6 +1052,8 @@ async def _restore_protective_backup(lc: LockdownClient, backup_root: str,
         )
 
     def _on_failure(e: Exception) -> None:
+        if isinstance(e, _SwitchRestoreBackend):
+            raise e
         if is_icloud_restore_in_progress(e):
             raise NuggetException('The iPhone reports an iCloud restore in progress. Wait for it to finish before retrying. Existing protective backups are retained.') from e
         if isinstance(e, ApplyCancelledError):
@@ -533,14 +1115,87 @@ async def _restore_protective_backup(lc: LockdownClient, backup_root: str,
                 "backup on this computer is the only copy of your data.")
         ) from e
 
-    await async_retry(
-        _restore_once,
-        max_retries,
-        retry_if=is_transient_restore_error,
-        fixed_delay=3,
-        on_retry=_on_retry,
-        on_failure=_on_failure,
-    )
+    async def _run_builtin_restore() -> None:
+        await async_retry(
+            _restore_once,
+            max_retries,
+            retry_if=is_transient_restore_error,
+            fixed_delay=3,
+            on_retry=_on_retry,
+            on_failure=_on_failure,
+        )
+
+    async def _run_external_restore(allow_switch: bool) -> None:
+        nonlocal unexpected_retries, builtin_switch_allowed
+        unexpected_retries = _MAX_UNEXPECTED_RESTORE_RETRIES
+        while True:
+            try:
+                await _restore_with_idevicebackup2(
+                    backup_root, udid,
+                    progress_callback=progress_callback,
+                    backup_password=backup_password,
+                    reboot=idevicebackup2_will_reboot(),
+                    copy_backup=copy_backup,
+                    skip_apps=skip_apps,
+                    lockdown=lc,
+                    prompt_choice=prompt_choice,
+                    switch_to_builtin=allow_switch,
+                )
+                return
+            except _SwitchRestoreBackend:
+                if not allow_switch:
+                    raise
+                # The tool stalled and the user asked for the other backend:
+                # the backup is untouched, so just repeat the same restore
+                # with mobilebackup2 (without a second switch offer).
+                builtin_switch_allowed = False
+                log_info("Phase 3: switching to the built-in restore at the "
+                         "user's request")
+                wait_started_at = None
+                await _run_builtin_restore()
+                return
+            except asyncio.CancelledError:
+                raise
+            except Exception as error:
+                # An unexpected tool failure is not something to end the apply
+                # over silently — the backup is still on this computer, so let
+                # the user decide to try again.
+                if (unexpected_retries <= 0 or prompt_choice is None
+                        or _is_typical_restore_failure(error)):
+                    raise
+                unexpected_retries -= 1
+                if _ask_unexpected_restore_failure(
+                        prompt_choice, error) != "resume":
+                    raise
+                log_info("Phase 3: retrying the idevicebackup2 restore at the "
+                         "user's request")
+
+    if external_restore:
+        try:
+            await _run_external_restore(allow_switch=True)
+        finally:
+            if wait_control is not None:
+                wait_control.finish()
+        return
+
+    try:
+        await _run_builtin_restore()
+    except _SwitchRestoreBackend:
+        if _idevicebackup2_binary() is None:
+            raise NuggetException(
+                QCoreApplication.translate(
+                    "Nugget",
+                    "The restore was stalled and the other backend is not "
+                    "available on this computer."),
+                detailed_text=QCoreApplication.translate(
+                    "Nugget",
+                    "idevicebackup2 was not found. Your protective backup is "
+                    "kept on this computer."))
+        log_info("Phase 3: switching to idevicebackup2 at the user's request "
+                 "after a stalled restore")
+        if wait_control is not None:
+            wait_control.finish()
+        await _run_external_restore(allow_switch=False)
 
 
 async def _deliver_sparse_phase(back, lockdown_client, udid, progress_callback, options):
@@ -650,7 +1305,8 @@ async def _restore_ios27(back: backup.Backup, reboot: bool,
                           afc_media: bool = False,
                           merge_phases: bool = True,
                           supervised: bool = False,
-                          organization_name: str = "", stage_callback=None):
+                          organization_name: str = "", stage_callback=None,
+                          idevicebackup2: bool = False):
     """iOS 27+ restore: backup → tweak → wipe → restore → skip setup → reboot.
 
     Phase 1 (0-40%):  Selective backup of photos, Apple ID, user
@@ -697,6 +1353,17 @@ async def _restore_ios27(back: backup.Backup, reboot: bool,
     """
     if skip_protective_backup:
         _refuse_unverified_ios27_apply()
+    # Phase 3 backend: the Settings switch ("idevicebackup2 (unstable)", ON by
+    # default in built releases) or the environment flag. Phases 4-6 key their
+    # lost-session handling off the same decision, so it is resolved once here.
+    external_restore_backend = idevicebackup2_enabled(idevicebackup2)
+    if external_restore_backend and _idevicebackup2_binary() is None:
+        # Built releases default this backend ON, but the tool is only there
+        # when libimobiledevice is installed/bundled. Never turn a missing
+        # helper into a failed apply — the built-in restore still works.
+        log_warn("idevicebackup2 backend is selected but the executable was "
+                 "not found — using the built-in restore path for this apply")
+        external_restore_backend = False
     options = RestoreOptions(
         backup_password=backup_password, reboot=reboot, skip_setup=skip_setup, skip_protective_backup=skip_protective_backup,
         include_keychain=include_keychain, merge_phases=merge_phases,
@@ -958,6 +1625,8 @@ async def _restore_ios27(back: backup.Backup, reboot: bool,
                             lc, backup_root, udid, False,
                             progress_callback,
                             backup_password=backup_password,
+                            external_restore=external_restore_backend,
+                            prompt_choice=prompt_choice,
                             skip_apps=not any(
                                 getattr(f, "domain", "").startswith("AppDomain")
                                 for f in (inject_files or [])))
@@ -1032,6 +1701,7 @@ async def _restore_ios27(back: backup.Backup, reboot: bool,
                         lc = await _wait_for_device(udid, progress_callback,
                                                     prompt_choice=prompt_choice)
                         merge_fallback_done = True
+                progress_callback(100)
                 log_info("Phase 3: Protective backup restored successfully")
                 mark_phase("3 protective restore")
 
@@ -1042,22 +1712,71 @@ async def _restore_ios27(back: backup.Backup, reboot: bool,
             # gives the media restore and skip_all_setup27 a freshly-booted
             # device (Phase 5) and the final reboot (Phase 6) lets the skip take
             # effect on the next boot.
+            # The external tool restored over its OWN connection, and a system
+            # restore is a wipe-and-restore: it erases the photos/videos that
+            # ride the AFC store and it can reboot the device even though
+            # --no-reboot was passed. Both facts make the session Phase 3 used
+            # unreliable — and the phases that put the media and the setup
+            # configuration back MUST run, or an idevicebackup2 apply ends with
+            # a wiped library and a device stuck in Setup Assistant.
+            external_restore = (external_restore_backend
+                                and backup_complete
+                                and not skip_protective_backup)
+            external_reboot = external_restore and idevicebackup2_will_reboot()
+            if external_restore and not external_reboot:
+                # Do not trust the flag alone: find out whether the device took
+                # itself down. The reboot lands a moment after the tool exits.
+                external_reboot = await _wait_for_external_reboot(
+                    udid, grace=_EXTERNAL_RESTORE_DROP_GRACE)
             if stage_callback:
-                stage_callback("restore", "restart" if reboot and skip_setup else "waiting")
-            pre_skip_reboot = reboot and skip_setup
+                stage_callback(
+                    "restore",
+                    "restart" if (reboot and skip_setup) or external_reboot
+                    else "waiting")
+            pre_skip_reboot = reboot and skip_setup and not external_reboot
             if pre_skip_reboot:
                 progress_callback("Rebooting device...")
                 log_info("Phase 4: Rebooting device before skipping setup")
-                await reboot_device(reboot=True, lockdown_client=lc)
-                log_info("Phase 4: Reboot command sent")
+                try:
+                    await reboot_device(reboot=True, lockdown_client=lc)
+                except Exception as reboot_error:
+                    # After an external restore it is the device that owns the
+                    # restart: our session can already be dead (the tool closed
+                    # the link, or the device rebooted itself). Treat that as
+                    # "the device is rebooting" and let Phase 5 reconnect,
+                    # instead of aborting before the photos and the cloud
+                    # configuration are restored.
+                    if not external_restore or not is_connection_error(
+                            reboot_error):
+                        raise
+                    external_reboot = True
+                    log_warn(f"Phase 4: could not send the reboot over the "
+                             f"restore session ({type(reboot_error).__name__}: "
+                             f"{reboot_error}) — the device is rebooting "
+                             f"anyway; reconnecting in Phase 5")
+                else:
+                    log_info("Phase 4: Reboot command sent")
+            elif external_reboot:
+                log_info("Phase 4: skipped — idevicebackup2 already requested "
+                         "the reboot as part of its restore")
 
 
             # === Phase 5: reconnect (if rebooted) + push media + skip setup (95-98%) ===
-            if pre_skip_reboot:
+            # Always reopen the session after an external restore: the tool
+            # restored over its own connection, so whatever `lc` held may be
+            # stale even when the device stayed up, and pushing the erased
+            # photos / writing the setup configuration on a dead link is how
+            # those phases "never ran".
+            if pre_skip_reboot or external_reboot or external_restore:
                 try:
                     await lc.close()
                 except Exception:
                     pass
+                if external_reboot:
+                    # The tool's own reboot lands a moment AFTER it exits, so
+                    # wait for the device to drop before reconnecting: pushing
+                    # photos into that gap kills the push mid-transfer.
+                    await _wait_for_external_reboot(udid)
                 lc = await _wait_for_device(udid, progress_callback,
                                             prompt_choice=prompt_choice)
 
@@ -1213,7 +1932,7 @@ def _is_ios27_scaffolding(file) -> bool:
 
 
 # files is a list of FileToRestore objects
-async def restore_files(files: list[FileToRestore], reboot: bool = False, lockdown_client: LockdownClient = None, progress_callback = lambda x: None, backup_password: str = "", prepared_backup_root: PreparedBackup = None, skip_setup: bool = True, skip_protective_backup: bool = False, include_keychain: bool = False, prompt_choice=None, afc_media: bool = False, merge_phases: bool = True, supervised: bool = False, organization_name: str = "", stage_callback=None):
+async def restore_files(files: list[FileToRestore], reboot: bool = False, lockdown_client: LockdownClient = None, progress_callback = lambda x: None, backup_password: str = "", prepared_backup_root: PreparedBackup = None, skip_setup: bool = True, skip_protective_backup: bool = False, include_keychain: bool = False, prompt_choice=None, afc_media: bool = False, merge_phases: bool = True, supervised: bool = False, organization_name: str = "", stage_callback=None, idevicebackup2: bool = False):
     # create the files to be backed up
     files_list = [
     ]
@@ -1453,7 +2172,8 @@ async def restore_files(files: list[FileToRestore], reboot: bool = False, lockdo
                                  merge_phases=merge_phases,
                                  supervised=supervised,
                                  organization_name=organization_name,
-                                 stage_callback=stage_callback)
+                                 stage_callback=stage_callback,
+                                 idevicebackup2=idevicebackup2)
     else:
         # iOS 26.x: plain sparse restore — no security recovery wipe,
         # no protective backup needed.  When all files use the path-traversal

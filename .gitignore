@@ -1,5 +1,6 @@
 .env
 .macos-libusb/
+/idevice/
 build
 com.apple.MobileGestalt.plist
 .DS_Store

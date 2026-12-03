@@ -5,13 +5,26 @@ __lazy_modules__ = (
     "traceback",
 )
 
+import faulthandler
 import logging
 import multiprocessing
 import os
 import runpy
+import signal
 import sys
 import traceback
 import warnings
+
+# Enable faulthandler so a crash (or an external trigger) dumps every thread's
+# Python stack. Far more useful than the session log when diagnosing a hang.
+faulthandler.enable()
+try:
+    if hasattr(signal, "SIGUSR1"):
+        faulthandler.register(signal.SIGUSR1, chain=False)
+    if hasattr(signal, "SIGBREAK"):
+        faulthandler.register(signal.SIGBREAK, chain=False)
+except (ValueError, OSError):
+    pass
 
 # Add src/qt to path so resources_rc can be found
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "src", "qt"))
@@ -261,6 +274,22 @@ def main() -> int:
             tweaks[TweakID.Templates].add_template(arg)
 
     logger.info("GoldenNugget launched.")
+
+    # Optional external debugger console (opt-in). See src/controllers/debug_server.py.
+    if "--debug-server" in sys.argv or os.environ.get("GOLDENNUGGET_DEBUG_PORT"):
+        try:
+            from src.controllers.debug_server import start_debug_server
+            _port = int(os.environ.get("GOLDENNUGGET_DEBUG_PORT", "5678"))
+            _bound = start_debug_server(
+                {"app": app, "window": widget, "device_manager": dm,
+                 "settings": settings, "translator": translator},
+                _port,
+            )
+            if _bound:
+                logger.info("Debug console listening on 127.0.0.1:%d", _bound)
+                print(f"[init] Debug console listening on 127.0.0.1:{_bound}", flush=True)
+        except Exception as _dbg_err:
+            logger.warning("Could not start debug console: %s", _dbg_err)
 
     # Qt widgets may only be destroyed on the GUI thread, but Python's cyclic GC
     # runs on whichever thread trips its threshold — and widget wrappers sit in

@@ -59,7 +59,8 @@ class PBRebuildThread(QThread):
     alert = Signal(object)
     finished_with_result = Signal(bool, str)
     request_text = Signal(str, str, object)
-    choice_prompt = Signal(str, str, object)
+    # title, text, result box, optional third-button label ("switch backend")
+    choice_prompt = Signal(str, str, object, str)
 
     _PROMPT_TIMEOUT_SEC = 10 * 60
 
@@ -86,9 +87,10 @@ class PBRebuildThread(QThread):
         except queue.Empty:
             return None
 
-    def prompt_user_choice(self, title: str, text: str) -> str:
+    def prompt_user_choice(self, title: str, text: str,
+                           switch_label: str = "") -> str:
         box = queue.Queue(maxsize=1)
-        self.choice_prompt.emit(title, text, box)
+        self.choice_prompt.emit(title, text, box, switch_label or "")
         try:
             return box.get(timeout=self._PROMPT_TIMEOUT_SEC)
         except queue.Empty:

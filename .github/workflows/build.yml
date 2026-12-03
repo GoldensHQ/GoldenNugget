@@ -139,6 +139,20 @@ jobs:
           python -m pip freeze > macOS-dependencies.txt
       - name: Build portable Universal2 libusb
         run: bash tools/build_macos_libusb.sh
+      # idevicebackup2 (Phase 3's alternative restore backend, ON by default in
+      # frozen builds) is not installed on ANY runner, so the whole
+      # libimobiledevice stack is built here into idevice/ and compile.py
+      # bundles it with --add-binary. The folder is cached because the build
+      # compiles OpenSSL twice (one slice per architecture) and lipo-merges it.
+      - name: Cache idevicebackup2 Universal2
+        uses: actions/cache@v4
+        with:
+          path: idevice
+          key: idevice-macos-universal2-${{ hashFiles('tools/build_idevicebackup2.sh') }}
+      - name: Build universal2 idevicebackup2
+        run: |
+          command -v pkg-config >/dev/null 2>&1 || brew install pkg-config
+          bash tools/build_idevicebackup2.sh universal2
       # gn-sideload (GoldenNugget Mobile side-load engine) must ship UNIVERSAL:
       # compile.py refuses a single-arch slice in a Universal2 app.
       - name: Cache Rust engine build
@@ -173,6 +187,13 @@ jobs:
           echo "$engine_info"
           echo "$engine_info" | grep -q x86_64
           echo "$engine_info" | grep -q arm64
+          # Same rule for the bundled idevicebackup2: a single-arch tool would
+          # fail on the other half of the audience, and a missing one silently
+          # disables the backend the build turns on by default.
+          tool=dist/GoldenNugget.app/Contents/Frameworks/idevice/idevicebackup2
+          test -x "$tool"
+          lipo -info "$tool"
+          "$tool" --version
           # Keep every uploaded file under dist/: upload-artifact roots the
           # artifact at the common parent, and a file outside dist/ would nest
           # the ZIP and DMG under dist/ where the smoke test cannot find them.
@@ -242,6 +263,41 @@ jobs:
           pip install -r requirements.txt
           pip install pyuac
 
+      # No Windows runner ships libimobiledevice either. MSYS2 is the official
+      # Windows build path for it, so the packaged idevicebackup2.exe is copied
+      # into idevice/ together with the DLLs it hard-depends on (ldd, restricted
+      # to /ucrt64 — the Windows system DLLs come from the OS). compile.py then
+      # bundles the folder with --add-binary.
+      - name: Install MSYS2 libimobiledevice
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: false
+          install: mingw-w64-ucrt-x86_64-libimobiledevice
+
+      - name: Bundle idevicebackup2
+        shell: msys2 {0}
+        run: |
+          set -euo pipefail
+          mkdir -p idevice/licenses
+          cp /ucrt64/bin/idevicebackup2.exe idevice/
+          # Every UCRT64 DLL the exe imports (libssl, libcrypto, libplist,
+          # libusbmuxd, libimobiledevice, libwinpthread, ...) must travel with
+          # it: the frozen app does not have /ucrt64/bin on PATH. Windows
+          # system DLLs stay where they are. ldd prints either POSIX or
+          # C:\\msys64\\ucrt64 paths depending on the runtime, so match both.
+          ldd /ucrt64/bin/idevicebackup2.exe | awk '{ for (i = 1; i <= NF; i++) if (tolower($i) ~ /ucrt64.*\.dll$/) print $i }' | sort -u | while read -r dll; do
+            cp "$dll" idevice/
+          done
+          for lib in libimobiledevice libplist libusbmuxd openssl; do
+            if [ -d "/ucrt64/share/licenses/$lib" ]; then
+              cp -r "/ucrt64/share/licenses/$lib" "idevice/licenses/$lib"
+            fi
+          done
+          # Run it WITHOUT /ucrt64/bin on PATH: the previous check would pass
+          # on missing DLLs only because the MSYS2 shell has them on PATH.
+          env PATH=/usr/bin:/bin ./idevice/idevicebackup2.exe --version
+
       - name: Build Windows
         run: python compile.py
 
@@ -255,6 +311,18 @@ jobs:
             exit 1
           }
           Write-Host "Engine bundled at $($engine.FullName)"
+
+      - name: Verify bundled idevicebackup2
+        shell: pwsh
+        run: |
+          $tool = Get-ChildItem dist/GoldenNugget -Recurse -Filter idevicebackup2.exe |
+            Select-Object -First 1
+          if (-not $tool) {
+            Write-Host "::error::idevicebackup2.exe was not bundled into the frozen app"
+            exit 1
+          }
+          Write-Host "idevicebackup2 bundled at $($tool.FullName)"
+          & $tool.FullName --version
 
       - name: Upload Windows
         uses: actions/upload-artifact@v6
@@ -327,6 +395,20 @@ jobs:
           test -x tools/sideload-engine/target/release/gn-sideload
           tools/sideload-engine/target/release/gn-sideload --version
 
+      # No runner ships libimobiledevice; build the Phase 3 backend (static
+      # OpenSSL + the libimobiledevice stack) into idevice/ so compile.py can
+      # bundle it. Built INSIDE the manylinux container, so the glibc floor
+      # gate below covers the tool as well.
+      - name: Cache idevicebackup2
+        uses: actions/cache@v4
+        with:
+          path: idevice
+          key: idevice-linux-x86_64-${{ hashFiles('tools/build_idevicebackup2.sh') }}
+      - name: Build portable idevicebackup2
+        run: |
+          yum install -y -q pkgconf-pkg-config bzip2
+          bash tools/build_idevicebackup2.sh native
+
       - name: Build Linux
         run: python compile.py
 
@@ -344,6 +426,16 @@ jobs:
             exit 1
           fi
           echo "Engine bundled at $engine"
+
+      - name: Verify bundled idevicebackup2
+        run: |
+          tool=$(find dist/GoldenNugget -name idevicebackup2 -type f | head -1)
+          if [ -z "$tool" ]; then
+            echo "::error::idevicebackup2 was not bundled into the frozen app"
+            exit 1
+          fi
+          echo "idevicebackup2 bundled at $tool"
+          "$tool" --version
 
       - name: Upload Linux
         uses: actions/upload-artifact@v6
@@ -432,6 +524,16 @@ jobs:
           pip check
           test -x tools/sideload-engine/target/release/gn-sideload
 
+      - name: Cache idevicebackup2 ARM
+        uses: actions/cache@v4
+        with:
+          path: idevice
+          key: idevice-linux-aarch64-${{ hashFiles('tools/build_idevicebackup2.sh') }}
+      - name: Build portable idevicebackup2 ARM
+        run: |
+          command -v pkg-config >/dev/null 2>&1 || sudo apt-get install -y pkg-config
+          bash tools/build_idevicebackup2.sh native
+
       - name: Build Linux ARM
         run: python compile.py
 
@@ -446,6 +548,16 @@ jobs:
             exit 1
           fi
           echo "Engine bundled at $engine"
+
+      - name: Verify bundled idevicebackup2
+        run: |
+          tool=$(find dist/GoldenNugget -name idevicebackup2 -type f | head -1)
+          if [ -z "$tool" ]; then
+            echo "::error::idevicebackup2 was not bundled into the frozen app"
+            exit 1
+          fi
+          echo "idevicebackup2 bundled at $tool"
+          "$tool" --version
 
       - name: Upload Linux ARM
         uses: actions/upload-artifact@v6

@@ -1,3 +1,4 @@
+import sys
 from os import makedirs, path
 from os import remove as rmfile
 from shutil import copyfile
@@ -9,6 +10,17 @@ from src.controllers.settings import Settings
 from src.tweaks.posterboard.pb_config_item import PBConfigItem
 
 
+def default_idevicebackup2_backend() -> bool:
+    """Whether the idevicebackup2 Phase 3 backend is on by default.
+
+    Built (PyInstaller) releases default it ON; source runs default it OFF so
+    a development apply never depends on a locally installed
+    ``idevicebackup2``. The Settings switch and the
+    ``GOLDENNUGGET_IDEVICEBACKUP2`` environment flag override either way.
+    """
+    return bool(getattr(sys, "frozen", False))
+
+
 class PreferenceManager:
     def __init__(self, settings: QSettings):
         self.settings = settings
@@ -16,8 +28,15 @@ class PreferenceManager:
         self.disable_tendies_limit = False
         self.auto_refresh_posterboard = True
         self.use_backup_cache = True
+        # Deprecated: kept for users who already apply with an encrypted
+        # backup; new setups should disable the device backup password instead.
         self.use_encrypted_backup = False
         self.use_afc_media = True
+        # Phase 3 backend: libimobiledevice's idevicebackup2 instead of
+        # pymobiledevice3's mobilebackup2 (Settings: "idevicebackup2
+        # (unstable)"). Unstable — a --system restore wipes and reboots.
+        # ON by default in built releases, OFF in source runs.
+        self.use_idevicebackup2 = default_idevicebackup2_backend()
         self.skip_setup = True
         self.supervised = False
         self.organization_name = ""

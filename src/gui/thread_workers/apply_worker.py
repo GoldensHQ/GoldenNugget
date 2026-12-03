@@ -59,7 +59,8 @@ class ApplyThread(QThread):
     alert = Signal(object)  # ApplyAlertMessage or None for sudo prompt
     finished_with_result = Signal(bool, str)  # success, error_message
     request_text = Signal(str, str, object)  # title, label, result box (main-thread prompt)
-    choice_prompt = Signal(str, str, object)  # title, text, result box ("abort"/"resume", main-thread prompt)
+    # title, text, result box, optional third-button label ("switch backend")
+    choice_prompt = Signal(str, str, object, str)
 
     # Only the password prompt is guarded by a timeout. The apply/restore itself
     # is allowed to run to completion: a three-phase protective restore can
@@ -91,16 +92,17 @@ class ApplyThread(QThread):
         except queue.Empty:
             return None
 
-    def prompt_user_choice(self, title: str, text: str) -> str:
-        """Ask the user for a two-way decision on the main thread.
+    def prompt_user_choice(self, title: str, text: str,
+                           switch_label: str = "") -> str:
+        """Ask the user for a restore decision on the main thread.
 
         Queued signal, same pattern as ``prompt_password``. Returns the
-        decision the main-thread dialog boxed up: "abort" or "resume"
-        ("abort" on timeout so a stale worker never hangs the restore
-        forever).
+        decision the main-thread dialog boxed up: "abort", "resume" or
+        "switch" ("abort" on timeout so a stale worker never hangs the restore
+        forever). ``switch_label`` adds the optional third button.
         """
         box = queue.Queue(maxsize=1)
-        self.choice_prompt.emit(title, text, box)
+        self.choice_prompt.emit(title, text, box, switch_label or "")
         try:
             return box.get(timeout=self._PROMPT_TIMEOUT_SEC)
         except queue.Empty:
@@ -230,7 +232,8 @@ class RestoreCacheThread(QThread):
     progress = Signal(str)
     alert = Signal(object)
     finished_with_result = Signal(bool, str)
-    choice_prompt = Signal(str, str, object)  # title, text, result box ("abort"/"resume", main-thread prompt)
+    # title, text, result box, optional third-button label ("switch backend")
+    choice_prompt = Signal(str, str, object, str)
 
     # Same guard as ApplyThread: a stale worker must never block the recovery
     # forever. The media push itself is NOT force-terminated — this only bounds
@@ -243,16 +246,17 @@ class RestoreCacheThread(QThread):
         self.find_my_wait = FindMyWaitControl()
         self._eta = None
 
-    def prompt_user_choice(self, title: str, text: str) -> str:
-        """Ask the user for a two-way decision on the main thread.
+    def prompt_user_choice(self, title: str, text: str,
+                           switch_label: str = "") -> str:
+        """Ask the user for a restore decision on the main thread.
 
         Same queued-signal pattern as ``ApplyThread.prompt_user_choice``:
         modal dialogs must be built on the main thread, so the request is
-        relayed and this worker blocks on the boxed result. Returns "abort" or
-        "resume" ("abort" on timeout).
+        relayed and this worker blocks on the boxed result. Returns "abort",
+        "resume" or "switch" ("abort" on timeout).
         """
         box = queue.Queue(maxsize=1)
-        self.choice_prompt.emit(title, text, box)
+        self.choice_prompt.emit(title, text, box, switch_label or "")
         try:
             return box.get(timeout=self._PROMPT_TIMEOUT_SEC)
         except queue.Empty:
@@ -391,7 +395,8 @@ class RestoreCacheThread(QThread):
                 lc, working_root, udid, reboot=False,
                 progress_callback=self._progress_cb,
                 backup_password=self._backup_password(),
-                skip_apps=True)
+                skip_apps=True,
+                prompt_choice=self.prompt_user_choice)
             # Photos/videos taken through the AFC channel live beside the
             # source dir: a live backup keeps them next to the device_backup
             # dir, a cache master at ``<base>/media/<udid>``. Either way the

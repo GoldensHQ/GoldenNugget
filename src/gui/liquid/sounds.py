@@ -17,7 +17,7 @@ class UiSounds(QObject):
     def __init__(self,app):
         super().__init__(app)
         self.effects={}
-        self.enabled=True
+        self.enabled=False
         self._settings=None
         self._last_ui_hover_position=None
         self._hover_click_position=None
@@ -60,7 +60,7 @@ class UiSounds(QObject):
 
     def configure(self,settings):
         self._settings=settings
-        self.enabled=settings.value('liquid/ui_sounds',True,type=bool)
+        self.enabled=settings.value('liquid/ui_sounds',False,type=bool)
         if not self.enabled:
             self.stop()
 

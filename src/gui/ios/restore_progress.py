@@ -1,5 +1,6 @@
 """Persistent restore progress driven by device-operation stage notifications."""
 import re
+import time
 
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QPixmap
@@ -55,6 +56,10 @@ class RestoreProgressCard(IOSCard):
         self._status_timer.setInterval(400)
         self._status_timer.setSingleShot(True)
         self._status_timer.timeout.connect(self._flush_status)
+        self._heartbeat_timer = QTimer(self)
+        self._heartbeat_timer.setInterval(3000)
+        self._heartbeat_timer.timeout.connect(self._on_heartbeat)
+        self._last_progress_at = 0.0
         self._pending_status = ""
         self._combined_restore = False
         layout = QVBoxLayout(self)
@@ -146,7 +151,9 @@ class RestoreProgressCard(IOSCard):
         self.hint.setText(self._tr("Do not disconnect your iPhone"))
         self.connection_detail.setText(self._tr("Keep the USB cable connected until GoldenNugget confirms the restore is complete."))
         self._status_timer.stop()
+        self._heartbeat_timer.stop()
         self._pending_status = ""
+        self._last_progress_at = time.monotonic()
         self._stage, self._category = "prepare", ""
         self._combined_restore = False
         self._seen.clear()
@@ -168,6 +175,7 @@ class RestoreProgressCard(IOSCard):
         self.eta.clear()
         self.time_row.hide()
         self._retheme()
+        self._heartbeat_timer.start()
 
     def _add_step(self, key, index):
         step = QWidget()
@@ -222,6 +230,7 @@ class RestoreProgressCard(IOSCard):
             self.bar.setRange(0, 0)
             self.value.setText(self._tr("Waiting…"))
         self._stage, self._category = stage, category
+        self._last_progress_at = time.monotonic()
         self._seen.add(stage)
         if category in {"restart", "waiting", "authentication"}:
             self.eta.clear()
@@ -233,6 +242,7 @@ class RestoreProgressCard(IOSCard):
         self.show()
 
     def set_status(self, text):
+        self._last_progress_at = time.monotonic()
         match = re.search(r"(\d+(?:\.\d+)?)\s*%", text)
         if match:
             if self._category == "authentication":
@@ -261,6 +271,14 @@ class RestoreProgressCard(IOSCard):
     def _flush_status(self):
         if self._pending_status and self.status_label.text() != self._pending_status:
             self.status_label.setText(self._pending_status)
+
+    def _on_heartbeat(self):
+        # Keep a stalled transfer visibly alive instead of looking frozen.
+        if self.bar.maximum() == 100 and time.monotonic() - self._last_progress_at >= 3:
+            self.eta.setText(self._tr("Still working…"))
+            self.time_row.show()
+        if not self.isVisible():
+            self._heartbeat_timer.stop()
 
     def _retheme(self):
         super()._retheme()

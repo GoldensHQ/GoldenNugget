@@ -32,7 +32,7 @@ def add_parser(subp):
     parser.add_argument("--daemon-enable", action="append", default=[],
                         metavar="DAEMON", help="re-enable a daemon first (repeatable)")
     parser.add_argument("--encrypted-backup", action="store_true",
-                        help="use encrypted backups (needs --password)")
+                        help="use encrypted backups (deprecated; needs --password)")
     parser.add_argument("--password", default=None,
                         help="backup password for encrypted restores")
     parser.add_argument("--no-skip-setup", action="store_true",
@@ -149,7 +149,7 @@ def run(args) -> int:
             "Re-run with --password <your iCloud backup password>.")
 
     if args.continue_anyway:
-        def prompt_choice(title, text):
+        def prompt_choice(title, text, switch_label=""):
             print(f"[warning] {title}: {text}")
             print("[warning] continuing WITHOUT data protection (--continue-anyway)")
             return "resume"

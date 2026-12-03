@@ -79,7 +79,11 @@ from src.restore.afc_media import (
 )
 from src.restore.find_my_wait import ApplyCancelledError
 from src.restore.protective import log_error, log_info, log_warn
-from src.restore.restore import FileToRestore, restore_files
+from src.restore.restore import (
+    FileToRestore,
+    idevicebackup2_enabled,
+    restore_files,
+)
 from src.tweaks.basic_plist_locations import FileLocation
 from src.tweaks.candidate_preferences import InstalledAppSuggestionsBlacklist
 from src.tweaks.icon_themes.icon_themes_tweak import IconThemesTweak
@@ -286,7 +290,8 @@ class DeviceManager:
         async def inspect_device(device):
             try:
                 async with lockdown_session(device.serial, pair_timeout=1, connection_type="USB") as ld:
-                    # Check backup encryption status if experimental option not enabled
+                    # Check backup encryption status if the deprecated
+                    # encrypted-backup option is not enabled
                     if not self.pref_manager.use_encrypted_backup:
                         try:
                             from pymobiledevice3.services.mobilebackup2 import (
@@ -308,7 +313,7 @@ class DeviceManager:
                                         "GoldenNugget needs to temporarily disable backup encryption to apply tweaks safely.\n\n"
                                         "Please choose one:\n"
                                         "1. Disable encryption on your iPhone: Settings → General → Transfer or Reset iPhone → Backup Password → Turn Off\n"
-                                        "2. Or enable \"Use Encrypted Backups (Experimental)\" in GoldenNugget Settings → enter your backup password when prompted.\n\n"
+                                        "2. Or enable \"Use Encrypted Backups (Deprecated)\" in GoldenNugget Settings → enter your backup password when prompted.\n\n"
                                         "Tip: Option 1 is simpler if you don't know your backup password."
                                     )
                                 ))
@@ -572,6 +577,8 @@ class DeviceManager:
                     include_keychain=include_keychain,
                     prompt_choice=prompt_choice,
                     afc_media=afc_media_enabled(self.pref_manager.use_afc_media),
+                    idevicebackup2=idevicebackup2_enabled(
+                        self.pref_manager.use_idevicebackup2),
                     supervised=supervised,
                     organization_name=organization_name,
                     stage_callback=self._report_operation_stage,
@@ -851,6 +858,12 @@ class DeviceManager:
             prepared_root = None
             pb_from_cache = False
             raw_sparse = os.environ.get("GOLDENNUGGET_NO_PROTECTIVE_BACKUP") == "1"
+
+            if self.pref_manager.use_encrypted_backup:
+                log_warn(
+                    "DEPRECATION NOTE: Encrypted Backups are marked as DEPRECATED in 9.7.12 and planned to full removal in 10.0.\n"
+                    "Consider switching to normal apply."
+                )
             if raw_sparse:
                 # Kill switch: straight raw sparse pass, no protective backup at
                 # any phase. The whole Phase 0 is skipped — no live backup, no
@@ -1399,7 +1412,7 @@ Returns (PreparedBackup, posterboard_db_ok). When the PosterBoard
                             "GoldenNugget needs to temporarily disable it to apply tweaks safely.\n\n"
                             "Please choose one:\n"
                             "1. Disable encryption on your iPhone: Settings → General → Transfer or Reset iPhone → Backup Password → Turn Off\n"
-                            "2. Or enable \"Use Encrypted Backups (Experimental)\" in GoldenNugget Settings → enter your backup password when prompted.\n\n"
+                            "2. Or enable \"Use Encrypted Backups (Deprecated)\" in GoldenNugget Settings → enter your backup password when prompted.\n\n"
                             "Tip: Option 1 is simpler if you don't know your backup password."
                         ))
 

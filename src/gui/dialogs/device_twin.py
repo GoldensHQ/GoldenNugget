@@ -97,18 +97,24 @@ def show_twin(parent, tweaks_data, version="", model="", build="", wallpaper=Non
 
         fetcher.fetched.connect(use_icons)
         fetcher.start()
+    return show_twin_with_fetcher(dialog, fetcher)
+
+
+def show_twin_with_fetcher(dialog, fetcher):
     dialog.exec()
     if fetcher is not None:
         fetcher.wait()
+        fetcher.deleteLater()
     dialog.deleteLater()
-    return state
+    return dialog.view.state
 
 
 def show_current_twin(window, parent=None):
     """Twin for the current selection on the connected (or a default) iPhone."""
+    from src.controllers.device_icons import cached_icons
     from src.controllers.hotload import HotLoad
     from src.controllers.preset_manager import PresetManager
-    from src.gui.ios.device_twin import current_wallpaper
+    from src.gui.ios.device_twin import current_wallpaper, build_state
     manager = window.device_manager
     version = manager.get_current_device_version() or ""
     model = manager.get_current_device_model() or ""
@@ -122,5 +128,19 @@ def show_current_twin(window, parent=None):
     hidden = hotload.hidden_tweak_names(**context)
     data = {name: entry for name, entry in PresetManager()._serialize()["tweaks"].items()
             if name not in hidden and hotload.rule_for(name, **context) is None}
-    return show_twin(parent or window, data, version, model, build, current_wallpaper(),
-                     udid=manager.get_current_device_udid())
+    udid = manager.get_current_device_udid()
+    state = build_state(data, version, model, build, current_wallpaper())
+    if udid:
+        state.stock_icons = cached_icons(udid, version)
+    dialog = DeviceTwinDialog(state, title="", parent=parent or window)
+    fetcher = None
+    if udid and not state.stock_icons:
+        fetcher = _IconFetchThread(udid, version, dialog)
+
+        def use_icons(icons):
+            state.stock_icons = icons
+            dialog.view.set_state(state)
+
+        fetcher.fetched.connect(use_icons)
+        fetcher.start()
+    return show_twin_with_fetcher(dialog, fetcher)

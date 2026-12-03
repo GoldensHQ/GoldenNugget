@@ -653,6 +653,12 @@ class SettingsMixin(AutosaveMixin):
             organization_name = self.settings.value("organization_name", "", type=str)
             use_encrypted_backup = self.settings.value("use_encrypted_backup", False, type=bool)
             use_afc_media = self.settings.value("use_afc_media", True, type=bool)
+            from src.devicemanagement.preference_manager import (
+                default_idevicebackup2_backend,
+            )
+            use_idevicebackup2 = self.settings.value(
+                "use_idevicebackup2", default_idevicebackup2_backend(),
+                type=bool)
             tweak_autosave = self.settings.value("tweak_autosave", True, type=bool)
 
             self.device_manager.pref_manager.auto_reboot = auto_reboot
@@ -662,6 +668,7 @@ class SettingsMixin(AutosaveMixin):
             self.device_manager.pref_manager.use_backup_cache = use_backup_cache
             self.device_manager.pref_manager.use_encrypted_backup = use_encrypted_backup
             self.device_manager.pref_manager.use_afc_media = use_afc_media
+            self.device_manager.pref_manager.use_idevicebackup2 = use_idevicebackup2
             self.device_manager.pref_manager.skip_setup = skip_setup
             self.device_manager.pref_manager.supervised = supervised
             self.device_manager.pref_manager.organization_name = organization_name
@@ -1773,10 +1780,13 @@ class ApplyMixin:
                 pass
 
 
-    def on_choice_prompt(self, title: str, text: str, box):
+    def on_choice_prompt(self, title: str, text: str, box,
+                         switch_label: str = ""):
         """Main-thread Abort/Resume dialog (e.g. device locked too long after
         the security recovery). Built here — never on the worker thread — and
-        the decision is boxed back to the waiting worker."""
+        the decision is boxed back to the waiting worker. ``switch_label``
+        adds an optional third button ("switch the restore backend") whose
+        result is ``"switch"``."""
         try:
             mbox = QtWidgets.QMessageBox(self)
             mbox.setWindowTitle(title)
@@ -1786,9 +1796,18 @@ class ApplyMixin:
                 QCoreApplication.tr("Abort"), QtWidgets.QMessageBox.RejectRole)
             resume_btn = mbox.addButton(
                 QCoreApplication.tr("Resume"), QtWidgets.QMessageBox.AcceptRole)
+            switch_btn = (mbox.addButton(switch_label,
+                                         QtWidgets.QMessageBox.ActionRole)
+                          if switch_label else None)
             mbox.setDefaultButton(resume_btn)
             mbox.exec()
-            result = "resume" if mbox.clickedButton() is resume_btn else "abort"
+            clicked = mbox.clickedButton()
+            if switch_btn is not None and clicked is switch_btn:
+                result = "switch"
+            elif clicked is resume_btn:
+                result = "resume"
+            else:
+                result = "abort"
         except Exception:
             result = "abort"
         try:

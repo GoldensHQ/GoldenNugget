@@ -428,6 +428,32 @@ async def _backup_media_tree(afc_lockdown_client, root: str, diff: bool,
             log_warn(f"AFC media pull: {len(failed)} files skipped on error "
                      f"(e.g. {failed[:3]}) — media store left UNVERIFIED")
             tally["failed"] = failed
+        elif not entries:
+            # No media files AT ALL on the device is what a wiped library looks
+            # like from here (an external `idevicebackup2 --system` restore
+            # erases DCIM), not "the user deleted every photo". Publishing an
+            # empty marker would then declare the store — the only remaining
+            # copy — unusable: `_prepare_protective_backup` would fall back to a
+            # standard backup and Phase 5 would skip the AFC push, which is
+            # exactly how a wiped library stayed wiped. Keep the store's own
+            # inventory as the set Phase 5 restores (extra local files are
+            # never deleted anyway, they are simply what the store holds).
+            try:
+                kept = await _disk_io(_media_inventory, root)
+            except (OSError, ValueError) as e:
+                log_warn(f"AFC media pull: the device reported no media files "
+                         f"and the store could not be inventoried ({e}) — media "
+                         f"store left UNVERIFIED")
+                kept = {}
+            if kept:
+                log_warn(f"AFC media pull: the device reported no media files, "
+                         f"but the store holds {len(kept)} file(s) — keeping "
+                         f"them as the set Phase 5 pushes back over AFC")
+                await _disk_io(_write_media_state, root, len(kept),
+                               sum(kept.values()), 0, kept, {})
+            else:
+                await _disk_io(_write_media_state, root, total_files,
+                               total_bytes, skipped, {}, {})
         else:
             await _disk_io(_write_media_state, root, total_files, total_bytes, skipped,
                                {entry.relative: entry.size for entry in entries},

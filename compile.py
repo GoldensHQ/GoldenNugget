@@ -274,10 +274,21 @@ elif os.name == 'nt':
     else:
         print("[!] ffmpeg not bundled: folder not found")
 
+    # --- idevicebackup2 (Phase 3 alternative restore backend) ---
+    # restore.py::_idevicebackup2_binary() resolves the bundled tool at
+    # <sys._MEIPASS>/idevice/idevicebackup2. This MUST be --add-binary, not
+    # --add-data: in a macOS .app PyInstaller puts data into
+    # Contents/Resources but binaries into Contents/Frameworks (which is
+    # _MEIPASS), so an --add-data folder shipped a tool the app never found.
+    # Built by tools/build_idevicebackup2.sh (macOS/Linux) and copied from
+    # MSYS2 in the Windows job. A missing folder only warns: restore falls
+    # back to the built-in backend, and a source build must still freeze.
     if os.path.isdir("idevice"):
-        args.append('--add-data=idevice;idevice')
+        args.append('--add-binary=' + os.pathsep.join(("idevice", "idevice")))
     else:
-        print("[!] libimobiledevice binaries not bundled: 'idevice' folder not found")
+        print("[!] idevicebackup2 not bundled: 'idevice' folder not found "
+              "(run tools/build_idevicebackup2.sh; restore will use the "
+              "built-in backend)")
 
 PyInstaller.__main__.run(args)
 
