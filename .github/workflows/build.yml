@@ -406,7 +406,9 @@ jobs:
           key: idevice-linux-x86_64-${{ hashFiles('tools/build_idevicebackup2.sh') }}
       - name: Build portable idevicebackup2
         run: |
-          yum install -y -q pkgconf-pkg-config bzip2
+          # perl-FindBin: the manylinux image ships a stripped perl and
+          # OpenSSL's Configure dies without it.
+          yum install -y -q pkgconf-pkg-config bzip2 perl-FindBin
           bash tools/build_idevicebackup2.sh native
 
       - name: Build Linux
@@ -532,6 +534,7 @@ jobs:
       - name: Build portable idevicebackup2 ARM
         run: |
           command -v pkg-config >/dev/null 2>&1 || sudo apt-get install -y pkg-config
+          command -v bzip2 >/dev/null 2>&1 || sudo apt-get install -y bzip2
           bash tools/build_idevicebackup2.sh native
 
       - name: Build Linux ARM

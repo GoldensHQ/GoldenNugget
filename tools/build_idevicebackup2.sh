@@ -82,6 +82,15 @@ for tool in make perl pkg-config curl tar bzip2; do
   fi
 done
 
+# OpenSSL's Configure starts with `use FindBin`. AlmaLinux (the manylinux
+# build image) splits that module out of its stripped perl, so the build dies
+# with "Can't locate FindBin.pm in @INC" unless perl-FindBin is installed.
+if ! perl -MFindBin -e1 >/dev/null 2>&1; then
+  echo "error: perl is missing FindBin, which OpenSSL's Configure needs" >&2
+  echo "       (AlmaLinux/manylinux: yum install perl-FindBin)." >&2
+  exit 1
+fi
+
 # ---------------------------------------------------------------- toolchain
 if [ "$host" = darwin ]; then
   export MACOSX_DEPLOYMENT_TARGET="${MACOSX_DEPLOYMENT_TARGET:-14.4}"
