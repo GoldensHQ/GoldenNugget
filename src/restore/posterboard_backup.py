@@ -17,7 +17,7 @@ import sqlite3
 import tempfile
 from contextlib import contextmanager
 
-from pymobiledevice3.exceptions import NotEnoughDiskSpaceError
+from simpleidevice.exceptions import NotEnoughDiskSpaceError
 
 from src.devicemanagement.constants import is_supported_by_fork
 from src.devicemanagement.session import lockdown_session

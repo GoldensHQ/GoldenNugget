@@ -4,10 +4,10 @@ from __future__ import annotations
 __lazy_modules__ = (
     "cryptography",
     "cryptography.hazmat.primitives.serialization",
-    "pymobiledevice3.ca",
-    "pymobiledevice3.lockdown",
+    "simpleidevice.ca",
+    "simpleidevice.lockdown",
     "src.devicemanagement.session",
-    "pymobiledevice3.services.mobile_config",
+    "simpleidevice.services.mobile_config",
 )
 
 import asyncio
@@ -17,10 +17,10 @@ from uuid import uuid4
 
 from cryptography import x509
 from cryptography.hazmat.primitives.serialization import Encoding
-from pymobiledevice3.ca import create_keybag_file
-from pymobiledevice3.exceptions import ConnectionTerminatedError
-from pymobiledevice3.lockdown import LockdownClient
-from pymobiledevice3.services.mobile_config import MobileConfigService
+from simpleidevice.ca import create_keybag_file
+from simpleidevice.exceptions import ConnectionTerminatedError
+from simpleidevice.lockdown import LockdownClient
+from simpleidevice.services.mobile_config import MobileConfigService
 
 from src.devicemanagement.progress_status import OperationStatus
 from src.devicemanagement.session import lockdown_session

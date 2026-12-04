@@ -34,7 +34,7 @@ def add_parser(subp):
 
 
 async def _create(udid, include_photos, include_posterboard) -> dict:
-    from pymobiledevice3.lockdown import create_using_usbmux
+    from simpleidevice.lockdown import create_using_usbmux
 
     from src.restore.protective import (
         list_protective_backups,

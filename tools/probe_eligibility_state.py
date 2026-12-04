@@ -46,8 +46,8 @@ from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from pymobiledevice3.lockdown import create_using_usbmux
-from pymobiledevice3.usbmux import list_devices
+from simpleidevice.lockdown import create_using_usbmux
+from simpleidevice.usbmux import list_devices
 
 from src.restore.protective import ProtectiveBackupService
 from src.tweaks.siri_ai import HASHES

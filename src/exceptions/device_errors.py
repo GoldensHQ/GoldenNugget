@@ -3,7 +3,7 @@ import asyncio
 import plistlib
 import re
 
-import pymobiledevice3.exceptions as pm3_exc
+import simpleidevice.exceptions as pm3_exc
 
 
 def is_find_my_error(exc: BaseException | None) -> bool:
@@ -59,6 +59,27 @@ def is_device_locked_error(exc: BaseException | None) -> bool:
         msg, re.IGNORECASE))
 
 
+#: libimobiledevice codes a rebooting / not-yet-ready device answers with.
+#: usbmuxd keeps listing the USB endpoint while lockdownd is still coming up,
+#: so the handshake fails with "invalid host id" (-8) and friends until it is.
+_NOT_READY_CODES = {-6, -7, -8, -9, -10, -11, -13}
+_NOT_READY_TEXT = ("invalid host id", "no device found", "could not connect",
+                   "connection refused", "not paired")
+
+
+def _is_not_ready_device_error(exc: BaseException) -> bool:
+    """True for the native backend's "device is still booting" handshake errors."""
+    try:
+        from idevice_bindings.errors import IDeviceError
+    except Exception:  # bindings are always importable in this tree
+        IDeviceError = None  # type: ignore[assignment]
+    if IDeviceError is not None and isinstance(exc, IDeviceError) \
+            and exc.code in _NOT_READY_CODES:
+        return True
+    text = str(exc).casefold()
+    return any(phrase in text for phrase in _NOT_READY_TEXT)
+
+
 def is_connection_error(exc: BaseException | None) -> bool:
     """Check if an exception is a transient connection failure worth retrying.
 
@@ -79,7 +100,8 @@ def is_connection_error(exc: BaseException | None) -> bool:
         ConnectionError,
         OSError,
         asyncio.TimeoutError,
-    )) or "connection" in msg or "incomplete" in msg or "terminated" in msg
+    )) or "connection" in msg or "incomplete" in msg or "terminated" in msg \
+        or _is_not_ready_device_error(exc)
 
 
 def is_device_lock_required_error(exc: BaseException | None) -> bool:
@@ -94,7 +116,16 @@ def is_device_lock_required_error(exc: BaseException | None) -> bool:
     """
     if not isinstance(exc, BaseException):
         return False
-    if isinstance(exc, (pm3_exc.PasswordRequiredError, pm3_exc.PasscodeRequiredError)):
+    # The backend may not expose every pymobiledevice3 class name; resolve
+    # them defensively so error classification can never mask the real error
+    # with an AttributeError.
+    lock_errors = tuple(
+        cls for cls in (getattr(pm3_exc, name, None)
+                        for name in ("PasswordRequiredError",
+                                     "PasscodeRequiredError"))
+        if isinstance(cls, type)
+    )
+    if lock_errors and isinstance(exc, lock_errors):
         return True
     msg = str(exc)
     return "PasswordProtected" in msg or "PasscodeRequired" in msg

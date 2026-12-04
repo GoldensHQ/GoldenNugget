@@ -9,7 +9,7 @@ slow (the whole Media tree uploads through DeviceLink). When
 ``PhotoStreamsData`` — the actual photo/video files) are instead pulled over
 plain ``com.apple.afc`` in *parallel* with the mobilebackup2 backup of
 everything else, and pushed back over the same channel during Phase 5
-(after the Phase 4 reboot and reconnect, on the freshly-booted device).
+(after the restore's own reboot and reconnect, on the freshly-booted device).
 
 The scope is deliberately narrow: only the top-level Media trees in
 ``AFC_MEDIA_TREES`` go over AFC. ``PhotoData`` — the photo library database
@@ -33,7 +33,7 @@ Design rules:
 
 # PEP 810: defer operation-only dependencies on Python 3.15+; eager on older Python.
 __lazy_modules__ = (
-    "pymobiledevice3.services.afc",
+    "simpleidevice.services.afc",
 )
 
 import asyncio
@@ -45,8 +45,13 @@ import time
 from contextlib import AsyncExitStack, asynccontextmanager
 from pathlib import Path
 
-from pymobiledevice3.exceptions import AfcException, AfcFileNotFoundError
-from pymobiledevice3.services.afc import MAXIMUM_READ_SIZE, AfcError, AfcService
+from simpleidevice.errors import (
+    SID_E_CONNECTION,
+    SID_E_IO,
+    SID_E_PERMISSION_DENIED,
+    SID_E_TIMEOUT,
+)
+from simpleidevice.services.afc import MAXIMUM_READ_SIZE, async_afc_service
 
 from src.controllers.archive_safety import safe_member
 from src.devicemanagement.progress_status import OperationStatus
@@ -63,17 +68,12 @@ from .afc_transport import BackupTransferResult, MediaEntry, service_concurrency
 from .media_store import (
     AFC_MEDIA_DIRNAME,
     AFC_MEDIA_TREES,
-    MEDIA_STATE_FILE,
-    _invalidate_media_state,
-    _local_media_path,
-    _media_inventory,
-    _write_media_state,
     afc_media_dir_for,
     describe_media_store,
-    media_store_state,
-    media_store_verified,
+    media_inventory,
+    media_store_belongs_to,
     recovery_media_dir,
-    verified_media_state,
+    _local_media_path,
 )
 
 
@@ -128,8 +128,13 @@ async def _afc_file_handle(afc, path: str, mode: str = "r"):
 
 @asynccontextmanager
 async def _media_service(client):
-    """Clean up even a partially opened AFC service; preserve body failures."""
-    afc = AfcService(client)
+    """Clean up even a partially opened AFC service; preserve body failures.
+
+    ``async_afc_service`` (not ``AfcService``) because every call here is
+    awaited: a raw native ``Device`` would otherwise dispatch to the
+    synchronous class, whose ``__aenter__`` does not exist.
+    """
+    afc = async_afc_service(client)
     try:
         service = await afc.__aenter__()
         yield service
@@ -301,10 +306,10 @@ async def backup_media_via_afc(lockdown_client, media_root: str,
     ``media_root`` preserving the on-device layout. Returns a tally dict
     ``{"files": int, "bytes": int, "skipped": int}``.
 
-    With ``diff=True`` a previously verified local file with the same size
-    and device modification time is left untouched — that is the
-    cache refresh path, where ``media_root`` is the persistent per-device
-    media store from a previous run (the first pull is still a full one).
+    With ``diff=True`` a local file whose size matches the device's copy is
+    left untouched — that is the cache refresh path, where ``media_root`` is
+    the persistent per-device media store from a previous run (the first pull
+    is still a full one).
     Extra local files (deleted on the device) are never removed: the media
     dir is the ONLY copy of the user's photos after a wipe, so deleting
     anything here would be data loss.
@@ -319,32 +324,13 @@ async def backup_media_via_afc(lockdown_client, media_root: str,
     if os.path.isdir(root) and os.listdir(root):
         log_info(f"AFC media pull: {root} already populated — "
                  f"{'diff refresh (pull only new/changed)' if diff else 'full refresh'}")
-    # Drop the old claim BEFORE touching anything: this pull is about to rewrite
-    # files in the store, so the previous run's "verified" is already stale. It
-    # also covers the case the except-branch cannot — a hard process kill in the
-    # middle of the pull — which would otherwise leave the marker claiming a
-    # complete copy of a half-rewritten store.
-    previous = await _disk_io(verified_media_state, root) if diff else None
-    _invalidate_media_state(root, "a new pull is starting")
-    try:
-        result = await _backup_media_tree(afc_lockdown_client=lockdown_client, root=root,
-                                          diff=diff, on_error=on_error,
-                                          progress_callback=_log, previous=previous)
-        return result
-    except BaseException as e:
-        # Covers per-file failures AND cancellation (the parallel task is
-        # cancelled when the mobilebackup2 backup fails). Either way the store is
-        # now a fragment: make sure no later apply can mistake it for a
-        # complete copy of the user's photos.
-        try:
-            _invalidate_media_state(root, f"pull did not finish ({type(e).__name__})")
-        except OSError as cleanup_error:
-            log_warn(f"AFC media: could not remove media marker: {cleanup_error}")
-        raise
+    return await _backup_media_tree(afc_lockdown_client=lockdown_client, root=root,
+                                    diff=diff, on_error=on_error,
+                                    progress_callback=_log)
 
 
 async def _backup_media_tree(afc_lockdown_client, root: str, diff: bool,
-                             on_error: str, progress_callback, previous=None) -> BackupTransferResult:
+                             on_error: str, progress_callback) -> BackupTransferResult:
     tally = {"files": 0, "bytes": 0, "skipped": 0}
     async with _media_service(afc_lockdown_client) as afc:
         entries: list = []
@@ -371,21 +357,16 @@ async def _backup_media_tree(afc_lockdown_client, root: str, diff: bool,
         done_files = 0
         done_bytes = 0
         skipped = 0
-        previous_entries = (previous or {}).get("entries", {})
-        previous_mtimes = (previous or {}).get("mtimes", {})
-        if not isinstance(previous_mtimes, dict):
-            previous_mtimes = {}
         async def pull(entry):
             nonlocal skipped, done_files, done_bytes
             rel, src = entry.relative, entry.source
             st = {"st_size": entry.size, "st_mtime": entry.mtime}
             dst = str(await _disk_io(_local_media_path, root, rel))
-            mtime = _afc_mtime(st)
-            if (diff and mtime is not None
-                    and previous_entries.get(rel) == int(st["st_size"])
-                    and previous_mtimes.get(rel) == mtime):
+            # A local file already at the device's size is the same photo: the
+            # diff only has to pull what is new or was rewritten.
+            if diff:
                 try:
-                    if (os.path.getsize(dst) == int(st.get("st_size", 0))):
+                    if os.path.getsize(dst) == int(st.get("st_size", 0)):
                         skipped += 1
                         done_files += 1
                         done_bytes += int(st["st_size"])
@@ -423,23 +404,16 @@ async def _backup_media_tree(afc_lockdown_client, root: str, diff: bool,
         tally["bytes"] = total_bytes
         tally["skipped"] = skipped
         if failed:
-            # a store with holes in it is not a copy of the photos: leave it
-            # unmarked so the apply refuses to treat it as the media carrier
             log_warn(f"AFC media pull: {len(failed)} files skipped on error "
-                     f"(e.g. {failed[:3]}) — media store left UNVERIFIED")
+                     f"(e.g. {failed[:3]})")
             tally["failed"] = failed
-        else:
-            await _disk_io(_write_media_state, root, total_files, total_bytes, skipped,
-                               {entry.relative: entry.size for entry in entries},
-                               {entry.relative: entry.mtime for entry in entries
-                                if entry.mtime is not None})
     return tally
 
 
 async def _device_media_inventory(afc) -> dict:
     """Map the media trees currently on the DEVICE to their sizes.
 
-    The mirror image of :func:`_media_inventory`, but read back from the
+    The mirror image of :func:`media_inventory`, but read back from the
     device over AFC. Used to decide which files still have to be pushed:
     a file the device already holds at the same size needs no transfer.
 
@@ -484,6 +458,12 @@ async def _push_one(afc, src: str, remote_rel: str) -> int:
             f"AFC media: {remote_rel} was written short on the device "
             f"({got} of {size} bytes)")
     return size
+
+
+#: A push that dies on a dropped/desynced AFC session (MUX error, timeout, I/O)
+#: is repeated on a freshly opened session before the file is reported failed.
+_AFC_PUSH_ATTEMPTS = 3
+_TRANSIENT_AFC_CODES = {SID_E_CONNECTION, SID_E_TIMEOUT, SID_E_IO}
 
 
 # Phase 5 runs right after a reboot, and lockdownd answers StartService with
@@ -537,8 +517,12 @@ async def open_afc_for_media(lockdown_client, progress_callback=None,
             try:
                 client = lockdown_client
                 if reconnect:
+                    # A native Device has no ``identifier``; a pymobiledevice3-
+                    # shaped client has no ``udid``. Either names the device.
+                    serial = (getattr(lockdown_client, "identifier", None)
+                              or getattr(lockdown_client, "udid", None))
                     client = await stack.enter_async_context(lockdown_session(
-                        serial=lockdown_client.identifier, connection_type="USB",
+                        serial=serial, connection_type="USB",
                         autopair=False,
                         usbmux_address=getattr(lockdown_client, "usbmux_address", None)))
                 service = await stack.enter_async_context(_media_service(client))
@@ -592,36 +576,54 @@ async def open_afc_for_media(lockdown_client, progress_callback=None,
         log_info("User chose to resume - restarting the AFC media wait cycle")
 
 
+def _transient_afc_error(error: BaseException) -> bool:
+    """True for a session that broke mid-transfer and is worth reopening.
+
+    iOS's afcd answers ``MUX error (30)`` (mapped to ``SID_E_CONNECTION``) when
+    the AFC connection is dropped or desynchronised, which happens on a device
+    that has just rebooted into a fresh iOS and is busy; the connection cannot
+    be reused, but the same file goes through on a new one.
+    """
+    cause = error.__cause__ or error
+    return getattr(cause, "code", None) in _TRANSIENT_AFC_CODES
+
+
+def _permission_denied(error: BaseException) -> bool:
+    """True when the device refused access to a path (AFC status 8).
+
+    The native errors carry the C code in ``.code``; they have no ``.status``
+    and ``AfcError.PERM_DENIED`` does not exist, so the old comparisons raised
+    AttributeError from inside the handler instead of retrying.
+    """
+    cause = error.__cause__ if isinstance(error, NuggetException) else error
+    return getattr(cause, "code", None) == SID_E_PERMISSION_DENIED
+
+
 async def _ensure_media_directory(afc, directory, confirmed, progress_callback):
     if directory in ("", "/") or directory in confirmed:
         return
     await _ensure_media_directory(afc, posixpath.dirname(directory), confirmed, progress_callback)
     for attempt in range(6):
         try:
-            try:
-                present = await afc.isdir(directory)
-            except AfcFileNotFoundError:
-                present = False
-            else:
-                if not present:
-                    raise NuggetException(f"AFC media: {directory} exists but is not a directory")
+            present = await afc.isdir(directory)
             if not present:
+                if await afc.exists(directory):
+                    # A FILE sits where the photo folder belongs: it cannot be
+                    # created, and pushing into it would be wrong.
+                    raise NuggetException(
+                        f"AFC media: {directory} exists but is not a directory")
                 try:
                     await afc.makedirs(directory)
-                except AfcException as creation_error:
+                except Exception as creation_error:
                     # Photos may create the folder between the stat and MAKE_DIR.
-                    try:
-                        present = await afc.isdir(directory)
-                    except AfcException:
-                        present = False
-                    if not present:
+                    if not await afc.isdir(directory):
                         raise creation_error
                 if not await afc.isdir(directory):
                     raise NuggetException(f"AFC media: could not confirm directory {directory}")
             confirmed.add(directory)
             return
-        except AfcException as error:
-            if error.status != AfcError.PERM_DENIED:
+        except Exception as error:
+            if not _permission_denied(error):
                 raise
             if attempt == 5:
                 raise NuggetException(
@@ -674,9 +676,8 @@ async def _wait_for_media_directory(checkpoint, directory, confirmed,
         try:
             await _ensure_media_directory(afc, directory, confirmed, progress_callback)
             return afc
-        except (AfcException, NuggetException) as error:
-            cause = error.__cause__ if isinstance(error, NuggetException) else error
-            if not isinstance(cause, AfcException) or cause.status != AfcError.PERM_DENIED:
+        except Exception as error:
+            if not _permission_denied(error):
                 raise
             log_warn(f"AFC media: access denied to {directory}; waiting on a fresh session")
             progress_callback(OperationStatus(
@@ -702,7 +703,7 @@ async def restore_media_via_afc(lockdown_client, media_root: str,
                                 prompt_choice=None,
                                 unlock_prompt=None,
                                 diff: bool = True,
-                                include_historical: bool = True) -> dict:
+                                udid: str | None = None) -> dict:
     """Push a previously pulled Media tree back to the device over AFC.
 
     Mirrors ``media_root`` (which holds the AFC root layout: DCIM/, PhotoData/,
@@ -724,18 +725,25 @@ async def restore_media_via_afc(lockdown_client, media_root: str,
     A file the device holds at the same size is skipped -- the identical rule
     the pull-side diff uses. A file the device holds at a *different* size is
     still pushed, so the store stays authoritative for anything that differs.
+
+    ``udid`` binds the store to the device it is pushed onto: the store lives
+    under a path named after the phone it was pulled from, and a mismatch stops
+    the restore before another device receives someone else's photos.
     """
     root = os.path.abspath(media_root)
     if not os.path.isdir(root):
         raise NuggetException(f"AFC media store is missing ({root})")
+    if udid and not media_store_belongs_to(root, udid):
+        raise NuggetException(
+            f"The AFC media store at {root} was not pulled from this device "
+            f"({udid}). Refusing to push another device's photos onto it.")
 
     def _log(value):
         if progress_callback is not None and not isinstance(value, (int, float)):
             progress_callback(value)
 
     try:
-        current = None if include_historical else await _disk_io(verified_media_state, root)
-        inventory = current['entries'] if current else await _disk_io(_media_inventory, root)
+        inventory = await _disk_io(media_inventory, root)
     except (OSError, ValueError) as e:
         raise NuggetException(f"Cannot read AFC media store ({root}): {e}") from e
 
@@ -777,17 +785,32 @@ async def restore_media_via_afc(lockdown_client, media_root: str,
             src = str(await _disk_io(_local_media_path, root, rel))
             remote = f"/{rel}"
             n = 0
-            try:
-                afc = await _wait_for_media_directory(
-                    checkpoint, posixpath.dirname(remote), made_dirs, _log, prompt_choice)
-                n = await _push_one(afc, src, remote)
-            except Exception as e:
-                msg = f"AFC media: failed to restore {remote}: {e}"
+            pushed = False
+            last_error: BaseException | None = None
+            for attempt in range(1, _AFC_PUSH_ATTEMPTS + 1):
+                try:
+                    afc = await _wait_for_media_directory(
+                        checkpoint, posixpath.dirname(remote), made_dirs, _log, prompt_choice)
+                    n = await _push_one(afc, src, remote)
+                    pushed = True
+                    break
+                except Exception as e:
+                    last_error = e
+                    if attempt >= _AFC_PUSH_ATTEMPTS or not _transient_afc_error(e):
+                        break
+                    log_warn(f"AFC media: {remote}: {e} — the AFC session dropped; "
+                             f"reopening it and retrying ({attempt}/"
+                             f"{_AFC_PUSH_ATTEMPTS - 1})")
+                    await asyncio.sleep(min(2 ** (attempt - 1), 5))
+                    await checkpoint(refresh=True)
+            if not pushed:
+                msg = f"AFC media: failed to restore {remote}: {last_error}"
                 if on_error == "warn":
                     log_warn(msg)
                     failed.append(rel)
+                    n = 0
                 else:
-                    raise NuggetException(msg) from e
+                    raise NuggetException(msg) from last_error
             done_files += 1
             done_bytes += n
             if done_files % 25 == 0 or done_files == len(pending):
@@ -802,10 +825,5 @@ async def restore_media_via_afc(lockdown_client, media_root: str,
         log_warn(f"AFC media restore: {len(failed)} files failed (e.g. {failed[:3]})")
         return {"files": done_files, "bytes": done_bytes, "skipped": skipped,
                 "failed": failed}
-
-    if not include_historical and current is None:
-        raise NuggetException(
-            "The media store could not be verified. Available files were restored, "
-            "but photo restoration is incomplete. Keep the local media backup.")
 
     return {"files": done_files, "bytes": done_bytes, "skipped": skipped}

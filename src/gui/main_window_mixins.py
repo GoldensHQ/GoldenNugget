@@ -404,7 +404,7 @@ class DeviceBarMixin(_WindowBase):
             return
         self._device_reconnect_until = 0
         self._last_connection_error = alert.txt
-        from pymobiledevice3.exceptions import (
+        from simpleidevice.exceptions import (
             PairingDialogResponsePendingError,
             PasswordRequiredError,
             UserDeniedPairingError,

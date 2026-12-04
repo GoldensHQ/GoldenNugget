@@ -109,7 +109,7 @@ def init_logging() -> str:
     # this they would climb to the root handler and be written twice.
     gn.propagate = False
 
-    logging.getLogger("pymobiledevice3").setLevel(logging.DEBUG)
+    logging.getLogger("simpleidevice").setLevel(logging.DEBUG)
     logging.getLogger("GoldenNugget").setLevel(logging.DEBUG)
 
     return _active_log_path

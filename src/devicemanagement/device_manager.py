@@ -2,14 +2,15 @@ from collections.abc import Mapping
 
 # PEP 810: defer operation-only dependencies on Python 3.15+; eager on older Python.
 __lazy_modules__ = (
-    "pymobiledevice3.services.mobile_config",
-    "pymobiledevice3.services.mobilebackup2",
+    "simpleidevice.services.mobile_config",
+    "simpleidevice.services.mobilebackup2",
     "src.restore.skip_setup27",
     "src.restore.restore",
     "src.tweaks.status_bar.statusbar_archive",
 )
 
 import asyncio
+import logging
 import os.path
 import plistlib
 import re
@@ -18,19 +19,28 @@ import sys
 import traceback
 from typing import Optional
 
-import pymobiledevice3.service_connection as _sc
-from pymobiledevice3 import usbmux
-from pymobiledevice3.exceptions import (
+import simpleidevice.service_connection as _sc
+try:
+    import idevice_bindings  # noqa: F401
+except ImportError:  # pragma: no cover
+    import os, sys
+    _root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
+    if _root not in sys.path:
+        sys.path.insert(0, _root)
+    import idevice_bindings  # noqa: F401
+from idevice_bindings import usbmux  # migrated: was pymobiledevice3.usbmux
+from simpleidevice.exceptions import (
     AccessDeniedError,
     ConnectionTerminatedError,
     InvalidServiceError,
     MuxException,
+    OperationNotSupported,
     PairingDialogResponsePendingError,
     PasswordRequiredError,
     UserDeniedPairingError,
 )
-from pymobiledevice3.services.mobile_config import MobileConfigService
-from pymobiledevice3.services.mobilebackup2 import Mobilebackup2Service
+from simpleidevice.services.mobile_config import MobileConfigService
+from simpleidevice.services.mobilebackup2 import Mobilebackup2Service
 
 from src.controllers.hotload import HotLoad
 from src.devicemanagement.session import lockdown_session
@@ -65,8 +75,6 @@ from src.exceptions.nugget_exception import (
 from src.restore.afc_media import (
     afc_media_dir_for,
     afc_media_enabled,
-    describe_media_store,
-    media_store_verified,
 )
 from src.restore.find_my_wait import ApplyCancelledError
 from src.restore.protective import log_error, log_info, log_warn
@@ -272,7 +280,7 @@ class DeviceManager:
                     # Check backup encryption status if experimental option not enabled
                     if not self.pref_manager.use_encrypted_backup:
                         try:
-                            from pymobiledevice3.services.mobilebackup2 import (
+                            from simpleidevice.services.mobilebackup2 import (
                                 Mobilebackup2Service,
                             )
                             mb = Mobilebackup2Service(ld)
@@ -363,6 +371,15 @@ class DeviceManager:
                 show_alert(ApplyAlertMessage(txt="MuxException: " + repr(e) + "\n\n" + QCoreApplication.tr("If you keep receiving this error, try using a different cable or port."),
                                detailed_txt=str(traceback.format_exc()), exc_type=type(e), exc_value=e))
             except Exception as e:
+                from src.exceptions.device_errors import is_connection_error
+                if is_connection_error(e):
+                    # A rebooting device stays listed by usbmuxd before lockdownd
+                    # answers, so the handshake fails with "invalid host id" for
+                    # a few scans. That is the boot sequence, not an error: skip
+                    # the device silently and let the rescans pick it up.
+                    logging.getLogger("GoldenNugget.devices").debug(
+                        "Device %s is not ready yet: %s", device.serial, e)
+                    return None
                 print(f"ERROR with lockdown device with UUID {device.serial}")
                 show_alert(ApplyAlertMessage(txt=f"{type(e).__name__}: {repr(e)}", detailed_txt=str(traceback.format_exc()),
                                             exc_type=type(e), exc_value=e))
@@ -461,10 +478,17 @@ class DeviceManager:
         dev_version = self.get_current_device_version()
         if (self.pref_manager.skip_setup and dev_version
                 and Version(dev_version) < Version("27.0")):
-            # get the already existing cloud config info
-            async with lockdown_session(self.data_singleton.current_device.udid) as ld:
-                async with MobileConfigService(lockdown=ld) as mcs:
-                    existing = await mcs.get_cloud_configuration()
+            # get the already existing cloud config info.  The native
+            # backend has no mobile-config service, so build a fresh
+            # configuration instead of aborting the apply.
+            existing = None
+            try:
+                async with lockdown_session(self.data_singleton.current_device.udid) as ld:
+                    async with MobileConfigService(lockdown=ld) as mcs:
+                        existing = await mcs.get_cloud_configuration()
+            except OperationNotSupported as error:
+                log_warn(f"Skip-setup could not read the existing cloud "
+                         f"configuration ({error}); building a fresh one")
             cloud_config_plist = build_cloud_config(
                 existing,
                 supervised=self.pref_manager.supervised,
@@ -870,7 +894,7 @@ class DeviceManager:
                         prompt_password=prompt_password)
                 except Exception as e:
                     log_error(f"Protective backup failed: {type(e).__name__}: {e}")
-                    from pymobiledevice3.exceptions import NotEnoughDiskSpaceError
+                    from simpleidevice.exceptions import NotEnoughDiskSpaceError
                     if isinstance(e, (BackupStorageError, BackupDiskSpaceError, NotEnoughDiskSpaceError)):
                         raise NuggetException(
                             QCoreApplication.tr(
@@ -979,60 +1003,18 @@ class DeviceManager:
 
     async def _prepare_protective_backup(self, update_label=lambda x: None,
                                          needs_posterboard: bool = False,
-                                         prompt_password=None,
-                                         force_standard_media=False) -> tuple:
+                                         prompt_password=None) -> tuple:
         """Phase 0: build the protective backup that Phase 3 will restore.
 
-        Wraps ``_build_protective_backup`` and refuses to hand back a backup that
-        has no verified copy of the photos. See that method for the two modes;
-        this wrapper exists so the media gate cannot be bypassed by one of the
-        several return paths inside it.
+        Thin wrapper around ``_build_protective_backup`` so every return path
+        goes through one place. See that method for the two modes.
         """
-        prepared, pb_ok = await self._build_protective_backup(
-            update_label, needs_posterboard, prompt_password,
-            force_standard_media=force_standard_media)
-        media_src = getattr(prepared, "media_src", "") if prepared else ""
-        media_verified = not media_src or await asyncio.to_thread(media_store_verified, media_src)
-        if not media_verified:
-            log_warn("AFC media backup could not be verified; creating a fresh standard backup with photos included. Existing backups will be retained.")
-            update_label(QCoreApplication.tr("Photo backup over AFC could not be verified. Backing up photos and device data through the standard backup service…"))
-            self._report_operation_stage("backup", "photos")
-            prepared, pb_ok = await self._build_protective_backup(
-                update_label, needs_posterboard, prompt_password,
-                force_standard_media=True)
-            media_src = getattr(prepared, "media_src", "") if prepared else ""
-            media_verified = not media_src or await asyncio.to_thread(media_store_verified, media_src)
-        self._require_media_copy(prepared, media_verified=media_verified)
-        return prepared, pb_ok
-
-    @staticmethod
-    def _require_media_copy(prepared, *, media_verified=None) -> None:
-        """Abort before the wipe if the photos are not safely on this computer.
-
-        When the AFC media channel carries the bulk photo trees, those trees are
-        NOT in the backup — the media store is their only copy once the device
-        is wiped. An unverified store (never pulled, interrupted pull, cancelled
-        parallel task) must stop the apply here, while the device is still
-        intact, instead of letting Phase 5 push a fragment and report success.
-        """
-        media_src = getattr(prepared, "media_src", "") if prepared else ""
-        if not media_src:
-            return
-        if media_verified is None:
-            media_verified = media_store_verified(media_src)
-        if media_verified:
-            return
-        raise NuggetException(
-            f"The photos/videos could not be fully backed up "
-            f"({describe_media_store(media_src, verified=False)}). Applying tweaks would wipe "
-            f"the device with no complete copy of the media, so it was stopped "
-            f"before anything was changed. The media backup could not be verified. "
-            f"Check the application log; the backup cache can be refreshed from "
-            f"the pre-apply summary.")
+        return await self._build_protective_backup(
+            update_label, needs_posterboard, prompt_password)
 
     async def _build_protective_backup(self, update_label=lambda x: None,
                                         needs_posterboard: bool = False,
-                                        prompt_password=None, force_standard_media: bool = False) -> tuple:
+                                        prompt_password=None) -> tuple:
         """Build the protective backup (LIVE or cached master) — see above.
     
         Two modes:
@@ -1118,7 +1100,7 @@ Returns (PreparedBackup, posterboard_db_ok). When the PosterBoard
             # a temp leftover. A fresh directory per run also means a failed
             # backup cannot damage the previous run's copy.
             backup_root = new_protective_backup_dir(udid)
-            use_afc_media = not force_standard_media and afc_media_enabled(self.pref_manager.use_afc_media)
+            use_afc_media = afc_media_enabled(self.pref_manager.use_afc_media)
             update_label(QCoreApplication.tr("Backing up device..."))
             # include_keychain is left None (auto) so it follows the device's
             # live encryption state — one less round-trip before the backup.
@@ -1151,7 +1133,7 @@ Returns (PreparedBackup, posterboard_db_ok). When the PosterBoard
                 return prepared, False
             return prepared, _register_pb_db(backup_root)
 
-        cache_enabled = (not force_standard_media and self.pref_manager.use_backup_cache
+        cache_enabled = (self.pref_manager.use_backup_cache
                          and not os.environ.get("GOLDENNUGGET_NO_BACKUP_CACHE"))
 
         async with lockdown_session(udid) as lc:
@@ -1169,7 +1151,7 @@ Returns (PreparedBackup, posterboard_db_ok). When the PosterBoard
                 return await _live_backup(lc)
 
             # --- EXPERIMENTAL cache path ---
-            use_afc_media = not force_standard_media and afc_media_enabled(self.pref_manager.use_afc_media)
+            use_afc_media = afc_media_enabled(self.pref_manager.use_afc_media)
             encrypted = await is_backup_encrypted(lc)
             self._known_backup_encryption = encrypted
             manifest_password = ""

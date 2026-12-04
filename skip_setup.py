@@ -6,8 +6,8 @@ import argparse
 import asyncio
 import sys
 
-from pymobiledevice3.lockdown import create_using_usbmux
-from pymobiledevice3.services.mobile_config import MobileConfigService
+from simpleidevice.lockdown import create_using_usbmux
+from simpleidevice.services.mobile_config import MobileConfigService
 
 from restore_cache import _list_connected_devices
 from src.restore.skip_setup27 import SKIP_ALL_PANES
@@ -22,7 +22,7 @@ async def apply_skip_all_setup(udid: str | None = None):
             await mcs.set_cloud_configuration(cloud_config)
     finally:
         try:
-            await ld.close()
+            ld.close()
         except Exception:
             pass
 

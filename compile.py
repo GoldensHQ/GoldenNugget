@@ -112,7 +112,6 @@ args = [
     '--icon=' + ('src/qt/mobile_icon.icns' if platform == "darwin" else 'nugget.ico'),
     '--onedir',
     '--noconfirm',
-    '--collect-all=pymobiledevice3',
     '--collect-all=pillow_heif',
     '--collect-all=PIL',
     '--add-data=files/:files',

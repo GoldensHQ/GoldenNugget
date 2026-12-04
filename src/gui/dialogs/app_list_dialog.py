@@ -67,7 +67,7 @@ class FetchAppsThread(QThread):
                 pass
 
     async def _fetch(self) -> list[dict]:
-        from pymobiledevice3.services.installation_proxy import InstallationProxyService
+        from simpleidevice.services.installation_proxy import InstallationProxyService
 
         from src.devicemanagement.session import lockdown_session
         async with lockdown_session(self.udid) as lockdown:
@@ -90,7 +90,7 @@ class FetchAppsThread(QThread):
     async def _fetch_icons(self, apps):
         from contextlib import AsyncExitStack
 
-        from pymobiledevice3.services.springboard import SpringBoardServicesService
+        from simpleidevice.services.springboard import SpringBoardServicesService
 
         from src.devicemanagement.session import lockdown_session
         cache = cache_dir() / "AppIcons" / hashlib.sha256(self.udid.encode()).hexdigest()

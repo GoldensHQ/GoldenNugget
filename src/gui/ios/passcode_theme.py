@@ -16,7 +16,7 @@ import os
 import traceback
 from typing import Optional
 
-from pymobiledevice3.exceptions import (
+from simpleidevice.exceptions import (
     FatalPairingError,
     NotPairedError,
     PairingDialogResponsePendingError,

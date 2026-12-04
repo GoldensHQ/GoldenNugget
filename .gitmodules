@@ -4,4 +4,4 @@
 [submodule "awesomeui"]
 	path = awesomeui
 	url = https://github.com/GoldensHQ/awesomeUI.git
-	branch = python
+	branch = main

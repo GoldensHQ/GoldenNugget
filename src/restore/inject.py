@@ -12,7 +12,7 @@ nothing about the backup/restore flow in ``protective.py``.
 
 # PEP 810: defer operation-only dependencies on Python 3.15+; eager on older Python.
 __lazy_modules__ = (
-    "pymobiledevice3.services.mobilebackup2",
+    "simpleidevice.services.mobilebackup2",
     "sqlite3",
 )
 
@@ -27,7 +27,7 @@ from contextvars import ContextVar
 from pathlib import Path
 from typing import Optional
 
-from pymobiledevice3.services.mobilebackup2 import Mobilebackup2Service
+from simpleidevice.services.mobilebackup2 import Mobilebackup2Service
 
 from src.exceptions.nugget_exception import NuggetException
 from src.utils.payload import install_payload

@@ -50,8 +50,8 @@ import zipfile
 from functools import lru_cache
 from typing import Any, Callable, Optional
 
-from pymobiledevice3.lockdown import LockdownClient
-from pymobiledevice3.services.afc import AfcService
+from simpleidevice.lockdown import LockdownClient
+from simpleidevice.services.afc import AfcService
 
 from .grappa import AUTHENTIC_GRAPPA_TOKENS, get_grappa_token
 

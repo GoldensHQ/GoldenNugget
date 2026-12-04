@@ -34,16 +34,16 @@ def preload_backend():
             # widgets — ``src.devicemanagement`` is Qt-free by rule, and the
             # pmd3 services (the
             # single most expensive part) are already in sys.modules.
-            import pymobiledevice3.exceptions  # noqa: F401
-            import pymobiledevice3.service_connection  # noqa: F401
-            from pymobiledevice3 import ca, usbmux  # noqa: F401
-            from pymobiledevice3.lockdown import create_using_usbmux  # noqa: F401
-            from pymobiledevice3.services.diagnostics import DiagnosticsService  # noqa: F401
-            from pymobiledevice3.services.installation_proxy import (
+            import simpleidevice.exceptions  # noqa: F401
+            import simpleidevice.service_connection  # noqa: F401
+            from simpleidevice import ca, usbmux  # noqa: F401
+            from simpleidevice.lockdown import create_using_usbmux  # noqa: F401
+            from simpleidevice.services.diagnostics import DiagnosticsService  # noqa: F401
+            from simpleidevice.services.installation_proxy import (
                 InstallationProxyService,  # noqa: F401
             )
-            from pymobiledevice3.services.mobile_config import MobileConfigService  # noqa: F401
-            from pymobiledevice3.services.mobilebackup2 import Mobilebackup2Service  # noqa: F401
+            from simpleidevice.services.mobile_config import MobileConfigService  # noqa: F401
+            from simpleidevice.services.mobilebackup2 import Mobilebackup2Service  # noqa: F401
         except BaseException as e:  # surfaced on the main thread below
             _dm_preload_error.append(e)
         finally:

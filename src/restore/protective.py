@@ -38,21 +38,13 @@ import sys
 import tempfile
 import time
 import uuid as _uuid
-from contextlib import AsyncExitStack, asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
 
-import pymobiledevice3.exceptions as _pm3_exc
-import pymobiledevice3.service_connection as _sc
-from pymobiledevice3.exceptions import NotEnoughDiskSpaceError
-from pymobiledevice3.lockdown import LockdownClient
-from pymobiledevice3.services.lockdown_service import LockdownService
-from pymobiledevice3.services.mobilebackup2 import (
-    NP_LOCAL_AUTH_DISMISSED,
-    NP_LOCAL_AUTH_PRESENTED,
-    Mobilebackup2Service,
-)
+from simpleidevice import BackupFile, Command, Mobilebackup2Service
+from simpleidevice.exceptions import NotEnoughDiskSpaceError
+from simpleidevice.lockdown import LockdownClient
 
 from src.devicemanagement.progress_status import BackupStatus
 from src.exceptions.nugget_exception import (
@@ -107,7 +99,7 @@ class PreparedBackup:
     # Directory holding the photos/videos pulled over AFC in parallel with this
     # backup ('' when the media stayed in the mobilebackup2 backup — those
     # manifest rows ride Phase 3's protective restore). Phase 5 pushes this
-    # tree back to the device via AFC, after the Phase 4 reboot and reconnect.
+    # tree back to the device via AFC, after the restore's reboot and reconnect.
     media_src: str = ""
 
 
@@ -175,8 +167,9 @@ async def check_disk_space_for_backup(lockdown_client=None, path: str = None,
 
 # Bump SSL handshake timeout — the default 10 seconds is too short for
 # mobilebackup2 service startup on busy or post-reboot devices (iOS 27+).
-# Importing this module applies it process-wide.
-_sc.DEFAULT_SSL_HANDSHAKE_TIMEOUT = 60
+# The native engine applies its own service-start retries; nothing to patch
+# here any more (the pymobiledevice3 DeviceLink layer is gone).
+
 
 # Resolve the executor through its defining module, including Python 3.15.
 from src.utils.async_disk import ensure_thread_executor
@@ -185,7 +178,7 @@ ensure_thread_executor()
 
 from src.utils.log_util import log_debug, log_error, log_info, log_warn
 
-# --- DeviceLink protocol constants (from pymobiledevice3.services.device_link) ---
+# --- DeviceLink protocol constants (from simpleidevice.services.device_link) ---
 # Backup metadata files that must always be preserved (never filtered out)
 from .backup_store import (
     WORKING_COPY_PREFIX,
@@ -559,83 +552,6 @@ def backup_disk_space_message(path, available_bytes=None) -> str:
         "the device's full backup estimate.").format(path, available)
 
 
-def _install_device_link_verbose():
-    from .device_link_adapter import install_verbose
-    install_verbose(backup_disk_space_message)
-
-
-def _install_device_link_contents_shim():
-    from .device_link_adapter import install_contents
-    install_contents()
-
-
-def _install_device_link_recv_timeout():
-    from .device_link_adapter import install_recv_timeout
-    install_recv_timeout()
-
-
-def _install_encrypted_manifest_prune_shim():
-    """Windows-safe rewrite of ``Mobilebackup2Service.prune_backup_manifest``
-    (issue #87: apply failed on Windows + encrypted backup).
-
-    Upstream wraps the decrypted manifest in ``tempfile.NamedTemporaryFile``
-    with ``delete=True`` and NEVER closes it inside the ``with`` block, then
-    ``_decrypt_backup_manifest_db`` reopens the very same path by name
-    (``decrypted_manifest_path.write_bytes(...)``). On Windows a temp file is
-    created with ``O_TEMPORARY`` and re-opening it while still open fails with
-    ``PermissionError: [Errno 13] Permission denied`` — POSIX never sees this,
-    which is why every mac/CI run passes and only Windows users hit it.
-
-    Same steps, with the temp file closed before use and removed in a
-    ``finally`` (``delete=False`` + explicit ``unlink``). Once the fix lands in
-    a pymobiledevice3 release we can drop this shim and the version pin guard
-    below keeps working: the shim replaces the whole classmethod, so a patched
-    upstream simply loses its Windows-only failure mode.
-
-    ``clean_backup_for_restore`` no longer routes through the classmethod —
-    it decrypts, prunes and re-encrypts itself (``_prune_manifest_rows``, shared
-    with the plain path) with the same temp-file safety. The shim stays for any
-    other caller of the upstream classmethod.
-    """
-    import tempfile
-
-    from pymobiledevice3.services.mobilebackup2 import Mobilebackup2Service
-
-    def prune_backup_manifest(cls, device_directory, filter_callback, password=""):
-        manifest_db_path = device_directory / "Manifest.db"
-        if not cls._is_encrypted_backup(device_directory):
-            return cls._prune_manifest_db(manifest_db_path, filter_callback)
-
-        tmp = tempfile.NamedTemporaryFile(suffix=".sqlite3", delete=False)
-        decrypted_manifest_path = Path(tmp.name)
-        tmp.close()
-        try:
-            manifest_key = cls._decrypt_backup_manifest_db(
-                device_directory, password, decrypted_manifest_path)
-            allowed_file_ids = cls._prune_manifest_db(
-                decrypted_manifest_path, filter_callback)
-            cls._encrypt_backup_manifest_db(
-                decrypted_manifest_path, manifest_db_path, manifest_key)
-            return allowed_file_ids
-        finally:
-            try:
-                decrypted_manifest_path.unlink(missing_ok=True)
-            except OSError:
-                # Windows can keep the file handle alive for a beat after the
-                # last reader closed it; the temp dir is a browser of one-time
-                # files and a leaked .sqlite3 there is harmless.
-                pass
-
-    Mobilebackup2Service.prune_backup_manifest = classmethod(prune_backup_manifest)
-
-
-_install_device_link_verbose()
-_install_device_link_contents_shim()
-_install_device_link_recv_timeout()
-_install_encrypted_manifest_prune_shim()
-
-
-
 def is_protective_device_file(device_name: str, include_photos: bool = True,
                               include_posterboard: bool = False,
                               include_keychain: bool = False,
@@ -688,7 +604,7 @@ def is_protective_device_file(device_name: str, include_photos: bool = True,
     return False
 
 
-class ProtectiveBackupService(Mobilebackup2Service):
+class ProtectiveBackupService:
     """Mobilebackup2Service tuned for fast protective backups.
 
     - ``init_mobile_backup_factory_info`` returns an empty ``Applications``
@@ -696,69 +612,87 @@ class ProtectiveBackupService(Mobilebackup2Service):
       they are never uploaded at all. With ``include_posterboard`` it lists
       only the PosterBoard container so its sqlite database rides the same
       backup.
-    - Mid-stream payload filtering is done via pymobiledevice3's native
-      ``filter_callback`` on ``backup()``.
+    - Mid-stream payload filtering happens inside the native
+      ``sid_backup2_run`` engine (``Mobilebackup2Service`` passes a
+      ``filter_callback`` through ``sid_backup2_options_t.filter``), so Phase 1
+      talks to the C library directly and never spawns or drives a
+      pymobiledevice3 ``DeviceLink``.
     - ``connect`` retries transient failures with exponential backoff —
       iOS 27+ devices can take a while to spin up mobilebackup2.
     """
 
+    SERVICE_NAME = "com.apple.mobilebackup2"
+
     def __init__(self, lockdown, include_posterboard: bool = False, authentication_callback=None):
-        pair_record = getattr(lockdown, "pair_record", None)
-        if pair_record is not None and "EscrowBag" not in pair_record:
-            LockdownService.__init__(self, lockdown, self.SERVICE_NAME,
-                                     include_escrow_bag=False)
-        else:
-            super().__init__(lockdown)
+        self._lockdown = lockdown
+        # Accepts a native backend device or a pymobiledevice3-shaped
+        # lockdown client (idevice_bindings.compat.golden_nugget adapter) and
+        # resolves the native handle underneath.
+        self._device = Mobilebackup2Service._coerce(lockdown)
         self.include_posterboard = include_posterboard
         self.authentication_callback = authentication_callback
+        self._native: Optional[Mobilebackup2Service] = None
 
-    def _log_backup_notification(self, event):
-        super()._log_backup_notification(event)
-        name = event.get("Name")
-        if self.authentication_callback is not None:
-            if name == NP_LOCAL_AUTH_PRESENTED:
-                self.authentication_callback(True)
-            elif name == NP_LOCAL_AUTH_DISMISSED:
-                self.authentication_callback(False)
+    # -- native engine access ---------------------------------------------
+    @property
+    def native_service(self) -> Optional[Mobilebackup2Service]:
+        if self._native is None and self._device is not None:
+            self._native = Mobilebackup2Service(self._device)
+        return self._native
 
-    async def connect(self, max_retries: int = 5):
-        from src.exceptions.device_errors import is_connection_error
-        from src.utils.async_retry import async_retry
+    async def __aenter__(self) -> "ProtectiveBackupService":
+        return self
 
-        base_connect = super().connect
-        return await async_retry(
-            base_connect,
-            max_retries,
-            retry_if=is_connection_error,
-            exp_cap=15,
-            on_retry=lambda attempt, total, e, delay: print(
-                f"[ProtectiveBackup] mobilebackup2 connect failed "
-                f"(attempt {attempt}/{total}), retrying in {delay}s: {e}"
-            ),
+    async def __aexit__(self, *exc: Any) -> bool:
+        await self.close()
+        return False
+
+    async def close(self) -> None:
+        self._native = None
+        lockdown = self._lockdown
+        closer = getattr(lockdown, "close", None)
+        if callable(closer):
+            result = closer()
+            if hasattr(result, "__await__") or hasattr(result, "send"):
+                await result
+
+    async def get_will_encrypt(self) -> bool:
+        service = self.native_service
+        if service is None:
+            raise NuggetException(
+                "no native device handle available for the protective backup")
+        return await service.get_will_encrypt()
+
+    async def backup(
+        self,
+        full: bool = True,
+        backup_directory: str = ".",
+        progress_callback=None,
+        filter_callback=None,
+        password: str = "",
+    ) -> None:
+        service = self.native_service
+        if service is None:
+            raise NuggetException(
+                "no native device handle available for the protective backup")
+        # Mobilebackup2Service.backup is synchronous (it drives the native
+        # engine and blocks); run it off the event loop. Progress arrives from
+        # the engine's thread, so marshal it back to the loop like the package's
+        # own async wrapper does.
+        loop = asyncio.get_running_loop()
+
+        def _progress(value: float) -> None:
+            if progress_callback is not None:
+                loop.call_soon_threadsafe(progress_callback, value)
+
+        await asyncio.to_thread(
+            service.backup,
+            full=full,
+            backup_directory=backup_directory,
+            progress_callback=_progress,
+            filter_callback=filter_callback,
+            password=password,
         )
-
-    @asynccontextmanager
-    async def device_link(self, backup_directory, filter_callback=None, password=""):
-        retryable = (_pm3_exc.ConnectionTerminatedError, ConnectionError, asyncio.TimeoutError)
-        stack = AsyncExitStack()
-        try:
-            for attempt in range(3):
-                try:
-                    link = await stack.enter_async_context(super().device_link(
-                        backup_directory, filter_callback=filter_callback, password=password))
-                    break
-                except retryable as error:
-                    log_warn(f"Backup service closed during DeviceLink handshake (attempt {attempt + 1}/3): {type(error).__name__}. This does not establish a USB disconnect.")
-                    try:
-                        await self.close()
-                    except Exception:
-                        pass
-                    if attempt == 2:
-                        raise
-                    await asyncio.sleep(3 * (attempt + 1))
-            yield link
-        finally:
-            await stack.aclose()
 
     async def init_mobile_backup_factory_info(self, afc):
         root_node = self.lockdown.all_values
@@ -790,10 +724,10 @@ class ProtectiveBackupService(Mobilebackup2Service):
         that format provably yields the PosterBoard DB in full backups.
         """
         try:
-            from pymobiledevice3.services.installation_proxy import (
+            from simpleidevice.services.installation_proxy import (
                 InstallationProxyService,
             )
-            from pymobiledevice3.services.springboard import SpringBoardServicesService
+            from simpleidevice.services.springboard import SpringBoardServicesService
             bundle_id = POSTERBOARD_DB_DOMAIN.removeprefix("AppDomain-")
             async with InstallationProxyService(lockdown=self.lockdown) as ip:
                 apps = await ip.get_apps(application_type="Any", calculate_sizes=False)
@@ -820,6 +754,47 @@ class ProtectiveBackupService(Mobilebackup2Service):
                       f"keys={sorted(entry.keys())}")
         except Exception as e:
             log_warn(f"PosterBoard container inclusion failed: {e}")
+
+
+def _backfill_manifest_placeholders(backup_root: str) -> int:
+    """Create zero-byte payloads for manifest rows the filter drained earlier.
+
+    The device validates the new Manifest.db against the files in the backup
+    and rejects a row with no payload ("Manifest references files not in
+    backup"). Drained payloads keep their manifest rows on purpose, so an
+    incremental backup does not re-upload them, which leaves those rows
+    without a file. A zero-byte placeholder satisfies the check without
+    storing the data.
+    """
+    root = Path(backup_root)
+    manifest = root / "Manifest.db"
+    if not manifest.is_file():
+        return 0
+    try:
+        connection = sqlite3.connect(f"file:{manifest}?mode=ro", uri=True)
+        try:
+            rows = connection.execute("SELECT fileID, flags FROM Files").fetchall()
+        finally:
+            connection.close()
+    except sqlite3.Error as error:
+        log_debug(f"Placeholder backfill skipped: {error}")
+        return 0
+    created = 0
+    for file_id, flags in rows:
+        if not isinstance(file_id, str) or len(file_id) < 2:
+            continue
+        if flags == 2:  # directory row
+            continue
+        payload = root / file_id[:2] / file_id
+        if payload.exists():
+            continue
+        try:
+            payload.parent.mkdir(parents=True, exist_ok=True)
+            payload.touch()
+            created += 1
+        except OSError:
+            continue
+    return created
 
 
 async def perform_protective_backup(
@@ -936,6 +911,11 @@ async def perform_protective_backup(
                      f"container_paths={_totals['containers']}")
         return keep
 
+    backfilled = _backfill_manifest_placeholders(str(backup_root))
+    if backfilled:
+        log_info(f"Backfilled {backfilled} drained payload placeholder(s) "
+                 f"so the device's manifest check succeeds")
+
     is_encrypted = False
     # usbmux can refuse a service socket while the device is settling after a
     # lock/unlock or reconnect (Number 3 / ConnectionFailedError on Windows).
@@ -1003,6 +983,11 @@ async def perform_protective_backup(
                     continue
                 raise
     except BaseException:
+        # A failed run leaves its staging Snapshot behind. The next incremental
+        # would enumerate those half-written items and try to move them out
+        # again, so drop the scratch tree. Payloads the master already has live
+        # in the hash directories, never here.
+        shutil.rmtree(os.path.join(str(backup_root), "Snapshot"), ignore_errors=True)
         if afc_media_task is not None:
             # The backup failed — the media pull (still uploading user data) is
             # pointless without a backup to restore it next to. Cancel it and

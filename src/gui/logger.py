@@ -103,7 +103,7 @@ def setup_logging(log_file: str = None, level: int = logging.INFO,
 
     if capture_pymobiledevice3:
         from src.controllers.nugget_logger import get_file_handler
-        pm3 = logging.getLogger("pymobiledevice3")
+        pm3 = logging.getLogger("simpleidevice")
         pm3.setLevel(logging.DEBUG)
         pm3.propagate = False
         pm3_console = logging.StreamHandler(sys.stdout)
