@@ -163,6 +163,31 @@ jobs:
           bash tools/build_sideload_engine.sh universal2
           arch -x86_64 tools/sideload-engine/target/release/gn-sideload --version
           arch -arm64 tools/sideload-engine/target/release/gn-sideload --version
+      # The in-process device engine (Phase 0 backup / Phase 3 restore). It has
+      # no system dependencies: OpenSSL and the libimobiledevice stack are
+      # linked statically, so only the fork's dylib and its shared libplist
+      # ship. Cache it by the submodule commit so a dependency bump rebuilds.
+      - name: Resolve simpleidevice commit
+        id: sid
+        run: echo "sha=$(git rev-parse HEAD:src/simpleidevice)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v6
+        id: sid-cache
+        with:
+          path: idevice
+          key: simpleidevice-macos-universal2-${{ steps.sid.outputs.sha }}-${{ hashFiles('tools/build_simpleidevice.sh') }}
+      - name: Install pkg-config
+        run: brew install pkg-config
+      - name: Build Universal2 simpleidevice engine
+        if: steps.sid-cache.outputs.cache-hit != 'true'
+        run: PYTHON=python bash tools/build_simpleidevice.sh universal2
+      - name: Verify Universal2 simpleidevice engine
+        run: |
+          main=idevice/libimobiledevice-1.0.dylib
+          test -f "$main"
+          info=$(lipo -info "$main")
+          echo "$info"
+          echo "$info" | grep -q x86_64
+          echo "$info" | grep -q arm64
       - name: Build Universal2, validate and package DMG
         run: |
           python compile.py --target-arch=universal2
@@ -253,6 +278,45 @@ jobs:
           uv pip install --python .build-env\Scripts\python.exe -U pip setuptools wheel
           uv pip install --python .build-env\Scripts\python.exe -r requirements.txt
 
+      # The in-process device engine is built in the MSYS2 UCRT64 shell (stock
+      # MSYS2 libimobiledevice has no sid_* API). The fork, its shared libplist
+      # and every UCRT64 runtime DLL it needs land in idevice/ for compile.py.
+      - name: Setup MSYS2 UCRT64 toolchain
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            mingw-w64-ucrt-x86_64-toolchain
+            mingw-w64-ucrt-x86_64-libplist
+            mingw-w64-ucrt-x86_64-libusbmuxd
+            mingw-w64-ucrt-x86_64-libimobiledevice-glue
+            mingw-w64-ucrt-x86_64-openssl
+            autoconf automake libtool make pkgconf tar bzip2
+      - name: Resolve simpleidevice commit
+        id: sid
+        shell: bash
+        run: echo "sha=$(git rev-parse HEAD:src/simpleidevice)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v6
+        id: sid-cache
+        with:
+          path: idevice
+          key: simpleidevice-windows-ucrt64-${{ steps.sid.outputs.sha }}-${{ hashFiles('tools/build_simpleidevice_msys2.sh') }}
+      - name: Build simpleidevice engine (MSYS2 UCRT64)
+        if: steps.sid-cache.outputs.cache-hit != 'true'
+        shell: msys2 {0}
+        run: bash tools/build_simpleidevice_msys2.sh
+      - name: Verify simpleidevice engine loads
+        shell: pwsh
+        run: |
+          $main = Get-ChildItem idevice -Filter 'libimobiledevice-1.0*.dll' | Select-Object -First 1
+          if (-not $main) { Write-Host "::error::simpleidevice engine DLL missing"; exit 1 }
+          $env:SIMPLEIDEVICE_LIBRARY = $main.FullName
+          $plist = Get-ChildItem idevice -Filter 'libplist-2.0*.dll' | Select-Object -First 1
+          if ($plist) { $env:SIMPLEIDEVICE_PLIST_LIBRARY = $plist.FullName }
+          $env:PYTHONPATH = (Resolve-Path 'src\simpleidevice\python').Path
+          .build-env\Scripts\python.exe -c "from simpleidevice._api import lib; lib().sid_backup2_run; from simpleidevice._library import library_path; print('engine OK:', library_path())"
+
       - name: Build Windows
         run: .build-env\Scripts\python.exe compile.py
 
@@ -266,6 +330,17 @@ jobs:
             exit 1
           }
           Write-Host "Engine bundled at $($engine.FullName)"
+
+      - name: Verify bundled simpleidevice engine
+        shell: pwsh
+        run: |
+          $sid = Get-ChildItem dist/GoldenNugget -Recurse -Filter 'libimobiledevice-1.0*.dll' |
+            Select-Object -First 1
+          if (-not $sid) {
+            Write-Host "::error::simpleidevice engine was not bundled into the frozen app"
+            exit 1
+          }
+          Write-Host "simpleidevice engine bundled at $($sid.FullName)"
 
       - name: Upload Windows
         uses: actions/upload-artifact@v6
@@ -301,7 +376,10 @@ jobs:
           # dbus-devel: isideload's keyring backend (dbus-secret-service) links
           # the system D-Bus on Linux; without its headers and dbus-1.pc the
           # libdbus-sys build script aborts the engine build.
-          yum install -y -q dbus-devel
+          # pkgconf/bzip2/perl/gcc-c++: the simpleidevice native engine is
+          # compiled from release tarballs (no autotools needed — they ship a
+          # generated configure).
+          yum install -y -q dbus-devel pkgconf-pkg-config bzip2 perl gcc-c++
           curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
 
@@ -340,6 +418,26 @@ jobs:
           test -x tools/sideload-engine/target/release/gn-sideload
           tools/sideload-engine/target/release/gn-sideload --version
 
+      - name: Resolve simpleidevice commit
+        id: sid
+        run: echo "sha=$(git rev-parse HEAD:src/simpleidevice)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v6
+        id: sid-cache
+        with:
+          path: idevice
+          key: simpleidevice-linux-x64-${{ steps.sid.outputs.sha }}-${{ hashFiles('tools/build_simpleidevice.sh') }}
+      - name: Build simpleidevice engine
+        if: steps.sid-cache.outputs.cache-hit != 'true'
+        run: PYTHON=.build-env/bin/python bash tools/build_simpleidevice.sh native
+      - name: Verify simpleidevice engine
+        run: |
+          main=$(ls idevice/libimobiledevice-1.0.so 2>/dev/null || true)
+          test -n "$main"
+          SIMPLEIDEVICE_LIBRARY="$PWD/$main" \
+          SIMPLEIDEVICE_PLIST_LIBRARY="$PWD/idevice/libplist-2.0.so" \
+          PYTHONPATH="$PWD/src/simpleidevice/python" \
+          .build-env/bin/python -c "from simpleidevice._api import lib; lib().sid_backup2_run; from simpleidevice._library import library_path; print('engine OK:', library_path())"
+
       - name: Build Linux
         run: python compile.py
 
@@ -357,6 +455,15 @@ jobs:
             exit 1
           fi
           echo "Engine bundled at $engine"
+
+      - name: Verify bundled simpleidevice engine
+        run: |
+          sid=$(find dist/GoldenNugget -name 'libimobiledevice-1.0.so' | head -1)
+          if [ -z "$sid" ]; then
+            echo "::error::simpleidevice engine was not bundled into the frozen app"
+            exit 1
+          fi
+          echo "simpleidevice engine bundled at $sid"
 
       - name: Upload Linux
         uses: actions/upload-artifact@v6
@@ -400,10 +507,13 @@ jobs:
           # The ubuntu-24.04-arm runner intermittently loses DNS for
           # ports.ubuntu.com for the WHOLE job (minutes on end) - pin a public
           # resolver so apt can reach the archive at all.
+          # pkgconfig/bzip2/perl/patchelf: the simpleidevice native engine is
+          # compiled from release tarballs (autotools-free, they ship a
+          # generated configure).
           echo "nameserver 1.1.1.1" | sudo tee /etc/resolv.conf > /dev/null
           for attempt in 1 2 3; do
             if sudo apt-get update && \
-               sudo apt-get install -y libssl-dev pkg-config libdbus-1-dev; then
+               sudo apt-get install -y libssl-dev pkg-config libdbus-1-dev bzip2 perl patchelf; then
               break
             fi
             if [ "$attempt" = 3 ]; then
@@ -452,6 +562,26 @@ jobs:
           uv pip check --python .build-env/bin/python
           test -x tools/sideload-engine/target/release/gn-sideload
 
+      - name: Resolve simpleidevice commit
+        id: sid
+        run: echo "sha=$(git rev-parse HEAD:src/simpleidevice)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v6
+        id: sid-cache
+        with:
+          path: idevice
+          key: simpleidevice-linux-arm64-${{ steps.sid.outputs.sha }}-${{ hashFiles('tools/build_simpleidevice.sh') }}
+      - name: Build simpleidevice engine
+        if: steps.sid-cache.outputs.cache-hit != 'true'
+        run: PYTHON=.build-env/bin/python bash tools/build_simpleidevice.sh native
+      - name: Verify simpleidevice engine
+        run: |
+          main=$(ls idevice/libimobiledevice-1.0.so 2>/dev/null || true)
+          test -n "$main"
+          SIMPLEIDEVICE_LIBRARY="$PWD/$main" \
+          SIMPLEIDEVICE_PLIST_LIBRARY="$PWD/idevice/libplist-2.0.so" \
+          PYTHONPATH="$PWD/src/simpleidevice/python" \
+          .build-env/bin/python -c "from simpleidevice._api import lib; lib().sid_backup2_run; from simpleidevice._library import library_path; print('engine OK:', library_path())"
+
       - name: Build Linux ARM
         run: .build-env/bin/python compile.py
 
@@ -466,6 +596,15 @@ jobs:
             exit 1
           fi
           echo "Engine bundled at $engine"
+
+      - name: Verify bundled simpleidevice engine
+        run: |
+          sid=$(find dist/GoldenNugget -name 'libimobiledevice-1.0.so' | head -1)
+          if [ -z "$sid" ]; then
+            echo "::error::simpleidevice engine was not bundled into the frozen app"
+            exit 1
+          fi
+          echo "simpleidevice engine bundled at $sid"
 
       - name: Upload Linux ARM
         uses: actions/upload-artifact@v6

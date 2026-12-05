@@ -68,12 +68,12 @@ from .afc_transport import BackupTransferResult, MediaEntry, service_concurrency
 from .media_store import (
     AFC_MEDIA_DIRNAME,
     AFC_MEDIA_TREES,
+    _local_media_path,
     afc_media_dir_for,
     describe_media_store,
     media_inventory,
     media_store_belongs_to,
     recovery_media_dir,
-    _local_media_path,
 )
 
 

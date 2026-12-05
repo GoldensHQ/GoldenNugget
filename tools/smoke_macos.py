@@ -37,6 +37,13 @@ from src.tweaks.tweak_loader import load_daemons
 # app's own resolver looks (sys._MEIPASS), not merely somewhere in the bundle.
 engine=find_engine()
 assert engine,'gn-sideload engine missing from the frozen bundle'
+# The in-process device engine is the whole point of the idevice branch: probe
+# it exactly the way Phase 0/Phase 3 do, so a bundle that would fail on the
+# first backup/restore can never ship.
+from src.restore.native_restore import engine_status
+
+sid_ok,sid_detail=engine_status()
+assert sid_ok,f'simpleidevice native engine unavailable: {sid_detail}'
 app=QApplication([])
 load_daemons()
 widget=IOSDaemonsContent(SimpleNamespace(settings=None,device_manager=None))
@@ -45,6 +52,6 @@ widget.show()
 app.processEvents()
 assert widget.recover_notifications_button.text()
 widget.close()
-print(json.dumps({'frozen':getattr(sys,'frozen',False),'numpy':numpy.__version__,'opencv':cv2.__version__,'gui':'ok','crypto':'ok','engine':os.path.basename(engine)}))
+print(json.dumps({'frozen':getattr(sys,'frozen',False),'numpy':numpy.__version__,'opencv':cv2.__version__,'gui':'ok','crypto':'ok','engine':os.path.basename(engine),'simpleidevice':os.path.basename(sid_detail)}))
 
 print("MACOS_SMOKE_OK")

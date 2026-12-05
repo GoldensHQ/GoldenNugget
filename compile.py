@@ -120,6 +120,11 @@ args = [
     # facade, backend and compat submodule (some are imported lazily).
     '--paths=src/idevice_bindings',
     '--collect-all=idevice_bindings',
+    # The simpleidevice Python package lives in the submodule's python/ tree and
+    # is exposed at the repository root by a symlink, so PyInstaller analyses
+    # the real package. Collect every lazily-imported service as well.
+    '--paths=src/simpleidevice/python',
+    '--collect-all=simpleidevice',
     '--add-data=files/:files',
     '--copy-metadata=pyimg4',
     '--hidden-import=pyimg4',
@@ -299,12 +304,64 @@ elif os.name == 'nt':
     else:
         print("[!] ffmpeg not bundled: folder not found")
 
-    if os.path.isdir("idevice"):
-        args.append('--add-data=idevice;idevice')
-    else:
-        print("[!] libimobiledevice binaries not bundled: 'idevice' folder not found")
+# --- simpleidevice native engine (every platform) ---
+# The fork's shared library (and the shared libplist that hands plist handles
+# to the Python layer) is prebuilt into ./idevice by
+# tools/build_simpleidevice*.sh. It must ride in sys._MEIPASS/idevice:
+# simpleidevice/_library.py probes that path, and src/__init__.py pins
+# idevice_bindings' loader to the same files.
+#
+# Add the files one at a time instead of the whole directory. A directory added
+# with --add-data is classified as DATA, so on macOS it lands in
+# Contents/Resources (not _MEIPASS) unsigned — which fails to load on Apple
+# silicon and breaks notarization. --add-binary puts each image in
+# Contents/Frameworks (= _MEIPASS) and signs it; adding the license files
+# separately keeps PyInstaller from trying to parse them as binaries.
+_idevice_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "idevice")
+if not os.path.isdir(_idevice_dir):
+    raise SystemExit(
+        "[!] The simpleidevice engine is missing.\n"
+        "    Build it first:  tools/build_simpleidevice.sh [universal2|native]\n"
+        "    Windows:         tools/build_simpleidevice_msys2.sh (UCRT64 shell)\n"
+        "    A build without the native engine cannot talk to any device."
+    )
+for _entry in sorted(os.listdir(_idevice_dir)):
+    _path = os.path.join(_idevice_dir, _entry)
+    if os.path.isfile(_path):
+        args.append(f"--add-binary={_path}{os.pathsep}idevice")
+_idevice_licenses = os.path.join(_idevice_dir, "licenses")
+if os.path.isdir(_idevice_licenses):
+    args.append(f"--add-data={_idevice_licenses}{os.pathsep}idevice/licenses")
 
 PyInstaller.__main__.run(args)
+
+# The loaders look in sys._MEIPASS/idevice, which is Contents/Frameworks/idevice
+# inside a macOS .app and _internal/idevice in a onedir bundle elsewhere.
+_engine_candidates = [
+    os.path.join("dist", "GoldenNugget.app", "Contents", "Frameworks", "idevice"),
+    os.path.join("dist", "GoldenNugget", "_internal", "idevice"),
+    os.path.join("dist", "GoldenNugget", "idevice"),
+]
+_engine_landed = next((p for p in _engine_candidates if os.path.isdir(p)), None)
+# The directory alone proves nothing (the licenses land there too): require the
+# actual engine image so a bundle missing its shared library cannot ship.
+_engine_lib = None
+if _engine_landed:
+    _engine_lib = next(
+        (
+            os.path.join(_engine_landed, name)
+            for name in os.listdir(_engine_landed)
+            if name.startswith("libimobiledevice-1.0")
+        ),
+        None,
+    )
+if not _engine_lib:
+    raise SystemExit(
+        "[!] the simpleidevice engine was not found in the built bundle "
+        "(checked: " + ", ".join(_engine_candidates) + "); the release would "
+        "launch but fail on the first device operation."
+    )
+print(f"[+] Verified simpleidevice engine in bundle: {_engine_lib}")
 
 if os.name == 'nt' and python3t_dll:
     bundled_paths = [

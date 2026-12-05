@@ -34,3 +34,7 @@ docs/IOS27_RESTORE_RISK_AUDIT.md
 
 # release changelog (kept in GitHub release body, not the repo)
 CHANGELOG.md
+
+# prebuilt simpleidevice native engine (tools/build_simpleidevice*.sh output,
+# bundled by compile.py; never committed — CI builds or caches it)
+/idevice/

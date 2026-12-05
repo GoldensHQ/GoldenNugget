@@ -149,9 +149,10 @@ def _run_blocking(
     log_cb: Optional[Callable[[str], None]],
 ) -> None:
     """Performs the restore; called on a worker thread by :func:`restore`."""
-    from simpleidevice import errors as sid_errors
     from simpleidevice.backup2 import Mobilebackup2Service
     from simpleidevice.device import Connection
+
+    from simpleidevice import errors as sid_errors
 
     # A restore runs over the USB link (the reference CLI used idevicebackup2's
     # default USB lookup as well); a Wi-Fi session is not a restore transport.
@@ -169,7 +170,7 @@ def _run_blocking(
             log_cb(text)
 
     try:
-        service.restore(
+        service.restore_sync(
             backup_root,
             system=True,
             no_reboot=not reboot,

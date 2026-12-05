@@ -40,12 +40,12 @@ import time
 import uuid as _uuid
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
 
-from simpleidevice import BackupFile, Command, Mobilebackup2Service
 from simpleidevice.exceptions import NotEnoughDiskSpaceError
 from simpleidevice.lockdown import LockdownClient
 
+from simpleidevice import BackupFile, Command, Mobilebackup2Service
 from src.devicemanagement.progress_status import BackupStatus
 from src.exceptions.device_errors import is_connection_error
 from src.exceptions.nugget_exception import (
@@ -687,7 +687,7 @@ class ProtectiveBackupService:
                 loop.call_soon_threadsafe(progress_callback, value)
 
         await asyncio.to_thread(
-            service.backup,
+            service.backup_sync,
             full=full,
             backup_directory=backup_directory,
             progress_callback=_progress,

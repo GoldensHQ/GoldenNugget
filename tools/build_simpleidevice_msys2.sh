@@ -1,0 +1,154 @@
+#!/usr/bin/env bash
+# Build the simpleidevice native engine on Windows, inside an MSYS2 UCRT64
+# shell (the official Windows build path for the libimobiledevice stack).
+#
+# Usage (from the repository root, in a UCRT64 shell):
+#   tools/build_simpleidevice_msys2.sh
+#
+# CI installs the toolchain and the dependency packages first (all UCRT64):
+#   mingw-w64-ucrt-x86_64-toolchain
+#   mingw-w64-ucrt-x86_64-libplist
+#   mingw-w64-ucrt-x86_64-libusbmuxd
+#   mingw-w64-ucrt-x86_64-libimobiledevice-glue
+#   mingw-w64-ucrt-x86_64-openssl
+#   autoconf automake libtool make pkgconf tar bzip2
+#
+# Output: idevice/ with the fork's libimobiledevice DLL, the libplist DLL it
+# shares with the Python layer, and every other UCRT64 runtime DLL it links, so
+# the frozen app needs no system install (Apple Devices/iTunes still provides
+# the usbmuxd service on localhost:27015).
+#
+# compile.py bundles the folder with --add-binary and src/__init__.py adds it to
+# the process DLL search path before ctypes loads the engine.
+set -euo pipefail
+
+REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$REPO_ROOT"
+output="$REPO_ROOT/idevice"
+build_root="${RUNNER_TEMP:-${TMPDIR:-/tmp}}/goldennugget-simpleidevice-win"
+prefix="$build_root/prefix"
+sid_src="$REPO_ROOT/src/simpleidevice"
+
+if compgen -G "$output/libimobiledevice-1.0*.dll" >/dev/null \
+   && [ "${GOLDENNUGGET_FORCE_SIMPLEIDEVICE_BUILD:-0}" != "1" ]; then
+  echo "[+] simpleidevice engine already built in $output"
+  exit 0
+fi
+
+if [ ! -x "$sid_src/configure" ]; then
+  echo "error: $sid_src/configure is missing; run submodule update --init" >&2
+  exit 1
+fi
+for tool in gcc make pkg-config; do
+  if ! command -v "$tool" >/dev/null 2>&1; then
+    echo "error: '$tool' is required (run this inside the MSYS2 UCRT64 shell)." >&2
+    exit 1
+  fi
+done
+
+jobs="${GOLDENNUGGET_BUILD_JOBS:-$(nproc)}"
+if ! [[ "$jobs" =~ ^[1-9][0-9]*$ ]]; then
+  echo "::error::GOLDENNUGGET_BUILD_JOBS must be a positive integer" >&2
+  exit 1
+fi
+
+mkdir -p "$build_root" "$prefix/lib/pkgconfig" "$output"
+
+# libimobiledevice 1.4.0's configure hard-requires libtatsu even though the
+# simpleidevice engine (src/) never links it. MSYS2 does not package libtatsu,
+# and building it would pull in libcurl (and its DLL) for something no shipped
+# object references, so satisfy the pkg-config probe with a stub `.pc`. If the
+# engine ever starts linking tatsu, the link step fails here and this must be
+# replaced with a real build.
+cat > "$prefix/lib/pkgconfig/libtatsu-1.0.pc" <<'PC'
+prefix=/nonexistent
+exec_prefix=${prefix}
+libdir=${exec_prefix}/lib
+includedir=${prefix}/include
+
+Name: libtatsu
+Description: build-time-only stub (the simpleidevice engine does not link libtatsu)
+Version: 1.0.5
+Libs:
+Cflags:
+PC
+
+export PKG_CONFIG_PATH="$prefix/lib/pkgconfig:/ucrt64/lib/pkgconfig:${PKG_CONFIG_PATH:-}"
+
+echo "[+] building simpleidevice engine (Windows UCRT64)"
+(
+  export CFLAGS="-O2"
+  export CXXFLAGS="-O2"
+  export LDFLAGS=""
+  cd "$sid_src"
+  if [ -f Makefile ] && [ -f config.status ]; then
+    make distclean >/dev/null 2>&1 || true
+  fi
+  ./configure --prefix="$prefix" --enable-shared --disable-static \
+    --disable-dependency-tracking --without-cython --without-readline
+  make -C 3rd_party -j "$jobs"
+  make -C common -j "$jobs"
+  make -C src -j "$jobs"
+)
+
+main_lib="$(for f in "$sid_src"/src/.libs/libimobiledevice-1.0*.dll; do
+  if [ -f "$f" ] && [ ! -L "$f" ]; then printf '%s\n' "$f"; break; fi
+done)"
+if [ -z "$main_lib" ]; then
+  echo "error: the simpleidevice DLL was not produced" >&2
+  exit 1
+fi
+
+rm -rf "$output"
+mkdir -p "$output/licenses"
+cp "$main_lib" "$output/"
+
+# The frozen app runs outside MSYS2, so every UCRT64 DLL the engine links must
+# travel with it. Restrict the ldd walk to /ucrt64: the Windows system DLLs
+# (kernel32, ws2_32, ...) are always present and must NOT be copied.
+ldd "$main_lib" | awk '{ for (i = 1; i <= NF; i++) if (tolower($i) ~ /ucrt64.*\.dll$/) print $i }' \
+  | sort -u | while read -r dll; do
+    [ -n "$dll" ] && cp -f "$dll" "$output/"
+  done
+
+copy_license() { # source destination-name
+  if [ -f "$1" ]; then cp "$1" "$output/licenses/$2"; fi
+}
+copy_license "$sid_src/COPYING" libimobiledevice-LGPL-2.1.txt
+copy_license "/ucrt64/share/licenses/libplist/COPYING" libplist-LGPL-2.1.txt
+copy_license "/ucrt64/share/licenses/libusbmuxd/COPYING" libusbmuxd-LGPL-2.1.txt
+copy_license "/ucrt64/share/licenses/libimobiledevice-glue/COPYING" libimobiledevice-glue-LGPL-2.1.txt
+copy_license "/ucrt64/share/licenses/openssl/LICENSE.txt" openssl-Apache-2.0.txt
+
+# No unresolved imports: a missing UCRT64 DLL would only surface on a user's
+# machine, where the frozen app fails at the first device scan.
+if ldd "$output/$(basename "$main_lib")" | grep -qi 'not found'; then
+  echo "error: the bundled engine has unresolved DLL imports:" >&2
+  ldd "$output/$(basename "$main_lib")" >&2
+  exit 1
+fi
+
+# Prove the freshly built engine loads and exposes the sid_* API (same gate as
+# the app's `engine_status`). ``python`` is the build environment's interpreter.
+py="${PYTHON:-python}"
+if command -v "$py" >/dev/null 2>&1; then
+  echo "[+] verifying the engine loads"
+  SIMPLEIDEVICE_LIBRARY="$output/$(basename "$main_lib")" \
+  SIMPLEIDEVICE_PLIST_LIBRARY="$output/libplist-2.0.dll" \
+  PYTHONPATH="$sid_src/python" \
+  "$py" - <<'PY'
+from pathlib import Path
+
+from simpleidevice._api import lib
+from simpleidevice._library import library_path
+
+lib().sid_backup2_run
+path = Path(library_path())
+print(f"[+] simpleidevice engine OK: {path} ({path.stat().st_size} bytes)")
+PY
+else
+  echo "[!] no python interpreter for the load check (set PYTHON=...)"; 
+fi
+
+echo "[+] simpleidevice engine ready: $output"
+ls -1 "$output"

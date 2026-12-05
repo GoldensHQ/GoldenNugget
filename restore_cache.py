@@ -45,7 +45,7 @@ PROJECT_ROOT = Path(__file__).resolve().parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from simpleidevice import usbmux  # noqa: E402
+from PySide6 import QtCore  # noqa: E402  (QStandardPaths used by the cache)
 from simpleidevice.exceptions import (  # noqa: E402
     ConnectionFailedError,
     ConnectionTerminatedError,
@@ -55,8 +55,8 @@ from simpleidevice.exceptions import (  # noqa: E402
     PyMobileDevice3Exception,
 )
 from simpleidevice.lockdown import create_using_usbmux  # noqa: E402
-from PySide6 import QtCore  # noqa: E402  (QStandardPaths used by the cache)
 
+from simpleidevice import usbmux  # noqa: E402
 from src.restore import reboot_device  # noqa: E402
 from src.restore.afc_media import (  # noqa: E402
     describe_media_store,

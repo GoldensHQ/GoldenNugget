@@ -23,10 +23,10 @@ from simpleidevice.exceptions import (
     PasswordRequiredError,
 )
 from simpleidevice.lockdown import LockdownClient, create_using_usbmux
-from simpleidevice.usbmux import wait_for_reboot
 from simpleidevice.services.installation_proxy import InstallationProxyService
 from simpleidevice.services.lockdown_service import LockdownService
 from simpleidevice.services.mobilebackup2 import Mobilebackup2Service
+from simpleidevice.usbmux import wait_for_reboot
 
 from src.devicemanagement.progress_status import (
     REBOOT_WAIT_MESSAGE,
@@ -46,8 +46,7 @@ from src.utils.file_to_restore import FileToRestore, _FileMode
 from src.utils.i18n import QCoreApplication
 from src.utils.preference_reset import PreferenceKeyReset, PreferenceNullify
 
-from . import backup, perform_restore, reboot_device
-from . import native_restore
+from . import backup, native_restore, perform_restore, reboot_device
 from .afc_media import (
     afc_media_dir_for,
     describe_media_store,

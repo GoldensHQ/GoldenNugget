@@ -16,13 +16,6 @@ import os
 import traceback
 from typing import Optional
 
-from simpleidevice.exceptions import (
-    FatalPairingError,
-    NotPairedError,
-    PairingDialogResponsePendingError,
-    PasswordRequiredError,
-    UserDeniedPairingError,
-)
 from PySide6.QtCore import QCoreApplication, Qt, QThread, Signal
 from PySide6.QtWidgets import (
     QFileDialog,
@@ -33,6 +26,13 @@ from PySide6.QtWidgets import (
     QScrollArea,
     QVBoxLayout,
     QWidget,
+)
+from simpleidevice.exceptions import (
+    FatalPairingError,
+    NotPairedError,
+    PairingDialogResponsePendingError,
+    PasswordRequiredError,
+    UserDeniedPairingError,
 )
 
 from awesomeui.controls import IOSSectionHeader

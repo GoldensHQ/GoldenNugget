@@ -6,7 +6,8 @@ import re
 try:
     import simpleidevice.exceptions as pm3_exc
 except ImportError:
-    import os, sys
+    import os
+    import sys
     _root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
     _sid = os.path.join(_root, "src", "simpleidevice", "python")
     if _sid not in sys.path:
