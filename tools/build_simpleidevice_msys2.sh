@@ -92,8 +92,8 @@ find "$sid_src" -name 'Makefile.in' -exec touch {} +
 
 echo "[+] building simpleidevice engine (Windows UCRT64)"
 (
-  export CFLAGS="-O2"
-  export CXXFLAGS="-O2"
+  export CFLAGS="-O2 -DDLL_EXPORT -DSIMPLEIDEVICE_BUILD"
+  export CXXFLAGS="-O2 -DDLL_EXPORT -DSIMPLEIDEVICE_BUILD"
   export LDFLAGS=""
   cd "$sid_src"
   if [ -f Makefile ] && [ -f config.status ]; then

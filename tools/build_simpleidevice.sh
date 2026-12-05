@@ -39,7 +39,8 @@ esac
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$REPO_ROOT"
 output="$REPO_ROOT/idevice"
-build_root="${RUNNER_TEMP:-${TMPDIR:-/tmp}}/goldennugget-simpleidevice"
+build_root="${RUNNER_TEMP:-${TMPDIR:-/tmp}}"
+build_root="${build_root%/}/goldennugget-simpleidevice"
 prefix="$build_root/prefix"
 openssl_prefix="$build_root/openssl"
 sid_src="$REPO_ROOT/src/simpleidevice"
@@ -243,8 +244,8 @@ if [ "$host" = darwin ] && [ "$mode" = universal2 ]; then
   done
   cp "$build_root/openssl-arm64/lib/pkgconfig/"*.pc "$openssl_prefix/lib/pkgconfig/"
   for pc in "$openssl_prefix/lib/pkgconfig/"*.pc; do
-    sed_inplace "s|$build_root/openssl-arm64|$openssl_prefix|g" "$pc"
-    sed_inplace "s|$build_root/openssl-x86_64|$openssl_prefix|g" "$pc"
+    sed_inplace "s|/openssl-arm64|/openssl|g" "$pc"
+    sed_inplace "s|/openssl-x86_64|/openssl|g" "$pc"
   done
 else
   build_openssl_slice "$(uname -m)"
@@ -370,7 +371,7 @@ if [ "$host" = darwin ]; then
   while IFS= read -r old_plist; do
     [ -z "$old_plist" ] && continue
     install_name_tool -change "$old_plist" "@loader_path/$plist_name" "$output/$main_name"
-  done < <(otool -L "$output/$main_name" | grep -oE '[^ ]*libplist[^ ]*\.dylib' | sort -u)
+  done < <(otool -L "$output/$main_name" | grep -oE '[^[:space:]]*libplist[^[:space:]]*\.dylib' | sort -u)
   # Ad-hoc signing is required for dyld to load rewritten libraries on Apple
   # silicon (an invalid page hash aborts the process).
   for lib in "$output"/*.dylib; do
