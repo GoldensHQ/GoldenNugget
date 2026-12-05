@@ -312,10 +312,13 @@ jobs:
           $main = Get-ChildItem idevice -Filter 'libimobiledevice-1.0*.dll' | Select-Object -First 1
           if (-not $main) { Write-Host "::error::simpleidevice engine DLL missing"; exit 1 }
           $env:SIMPLEIDEVICE_LIBRARY = $main.FullName
-          $plist = Get-ChildItem idevice -Filter 'libplist-2.0*.dll' | Select-Object -First 1
-          if ($plist) { $env:SIMPLEIDEVICE_PLIST_LIBRARY = $plist.FullName }
+          $plist = Get-ChildItem idevice -Filter 'libplist-*.dll' | Select-Object -First 1
+          if (-not $plist) { Write-Host "::error::shared libplist DLL missing"; exit 1 }
+          $env:SIMPLEIDEVICE_PLIST_LIBRARY = $plist.FullName
           $env:PYTHONPATH = (Resolve-Path 'src\simpleidevice\python').Path
-          .build-env\Scripts\python.exe -c "from simpleidevice._api import lib; lib().sid_backup2_run; from simpleidevice._library import library_path; print('engine OK:', library_path())"
+          # The engine imports its sibling DLLs (libplist/libusbmuxd/ssl/crypto)
+          # by name; add the bundle to the DLL search path before ctypes loads it.
+          .build-env\Scripts\python.exe -c "import os; os.add_dll_directory(os.path.dirname(os.environ['SIMPLEIDEVICE_LIBRARY'])); from simpleidevice._api import lib; lib().sid_backup2_run; from simpleidevice._library import library_path; print('engine OK:', library_path())"
 
       - name: Build Windows
         run: .build-env\Scripts\python.exe compile.py

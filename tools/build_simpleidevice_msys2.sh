@@ -105,11 +105,21 @@ cp "$main_lib" "$output/"
 
 # The frozen app runs outside MSYS2, so every UCRT64 DLL the engine links must
 # travel with it. Restrict the ldd walk to /ucrt64: the Windows system DLLs
-# (kernel32, ws2_32, ...) are always present and must NOT be copied.
+# (kernel32, ws2_32, ...) are always present and must NOT be copied. ``ldd``
+# prints the full transitive closure, so the glue/usbmuxd/plist/ssl/crypto
+# chain the engine imports comes along even though only the engine is scanned.
 ldd "$main_lib" | awk '{ for (i = 1; i <= NF; i++) if (tolower($i) ~ /ucrt64.*\.dll$/) print $i }' \
   | sort -u | while read -r dll; do
     [ -n "$dll" ] && cp -f "$dll" "$output/"
   done
+
+# The shared libplist is the one dependency the Python layer loads itself, so
+# its exact bundled name matters (the loader gets it through an env var).
+plist_dll="$(ls "$output"/libplist-*.dll 2>/dev/null | head -1)"
+if [ -z "$plist_dll" ]; then
+  echo "error: the shared libplist DLL was not copied into $output" >&2
+  exit 1
+fi
 
 copy_license() { # source destination-name
   if [ -f "$1" ]; then cp "$1" "$output/licenses/$2"; fi
@@ -134,10 +144,17 @@ py="${PYTHON:-python}"
 if command -v "$py" >/dev/null 2>&1; then
   echo "[+] verifying the engine loads"
   SIMPLEIDEVICE_LIBRARY="$output/$(basename "$main_lib")" \
-  SIMPLEIDEVICE_PLIST_LIBRARY="$output/libplist-2.0.dll" \
+  SIMPLEIDEVICE_PLIST_LIBRARY="$plist_dll" \
   PYTHONPATH="$sid_src/python" \
   "$py" - <<'PY'
+import os
 from pathlib import Path
+
+# ctypes loads the engine by full path, but its own imports (libplist,
+# libusbmuxd, ...) are looked up next; add the bundle to the DLL search path so
+# the load check exercises exactly what the frozen app will do.
+if hasattr(os, "add_dll_directory"):
+    os.add_dll_directory(str(Path(os.environ["SIMPLEIDEVICE_LIBRARY"]).parent))
 
 from simpleidevice._api import lib
 from simpleidevice._library import library_path
@@ -147,7 +164,7 @@ path = Path(library_path())
 print(f"[+] simpleidevice engine OK: {path} ({path.stat().st_size} bytes)")
 PY
 else
-  echo "[!] no python interpreter for the load check (set PYTHON=...)"; 
+  echo "[!] no python interpreter for the load check (set PYTHON=...)"
 fi
 
 echo "[+] simpleidevice engine ready: $output"
