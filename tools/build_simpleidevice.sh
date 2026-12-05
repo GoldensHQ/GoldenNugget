@@ -265,6 +265,16 @@ build_component libplist 2.7.0 \
   "7ac42301e896b1ebe3c654634780c82baa7cb70df8554e683ff89f7c2643eb8b" \
   --enable-shared --disable-static --without-cython
 
+# Make libplist record a relocatable install name so anything linking against
+# the build-tree copy (the engine) records @loader_path/libplist-2.0.dylib
+# instead of a build-host path. This keeps the bundle portable even if the
+# install_name_tool rewrite below misses a slice.
+for plist_dylib in "$prefix"/lib/libplist-2*.dylib; do
+  [ -f "$plist_dylib" ] || continue
+  [ -L "$plist_dylib" ] && continue
+  install_name_tool -id "@loader_path/libplist-2.0.dylib" "$plist_dylib" 2>/dev/null || true
+done
+
 build_component libimobiledevice-glue 1.3.2 \
   "https://github.com/libimobiledevice/libimobiledevice-glue/releases/download/1.3.2/libimobiledevice-glue-1.3.2.tar.bz2" \
   "6489a3411b874ecd81c87815d863603f518b264a976319725e0ed59935546774" \
