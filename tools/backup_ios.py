@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from pymobiledevice3.services.mobilebackup2 import Mobilebackup2Service
+from simpleidevice.services.mobilebackup2 import Mobilebackup2Service
 
 from src.devicemanagement.session import lockdown_session
 

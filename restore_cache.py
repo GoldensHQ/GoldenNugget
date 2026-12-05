@@ -45,8 +45,8 @@ PROJECT_ROOT = Path(__file__).resolve().parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from pymobiledevice3 import usbmux  # noqa: E402
-from pymobiledevice3.exceptions import (  # noqa: E402
+from simpleidevice import usbmux  # noqa: E402
+from simpleidevice.exceptions import (  # noqa: E402
     ConnectionFailedError,
     ConnectionTerminatedError,
     DeviceNotFoundError,
@@ -54,13 +54,12 @@ from pymobiledevice3.exceptions import (  # noqa: E402
     PasswordRequiredError,
     PyMobileDevice3Exception,
 )
-from pymobiledevice3.lockdown import create_using_usbmux  # noqa: E402
+from simpleidevice.lockdown import create_using_usbmux  # noqa: E402
 from PySide6 import QtCore  # noqa: E402  (QStandardPaths used by the cache)
 
 from src.restore import reboot_device  # noqa: E402
 from src.restore.afc_media import (  # noqa: E402
     describe_media_store,
-    media_store_verified,
     recovery_media_dir,
     restore_media_via_afc,
 )
@@ -88,7 +87,7 @@ from src.restore.storage import (  # noqa: E402
 async def _list_connected_devices_async() -> list:
     """Return the UDIDs of every device visible to usbmuxd (awaitable)."""
     try:
-        devs = [d for d in await usbmux.list_devices()]
+        devs = list(await asyncio.to_thread(usbmux.list_devices))
     except Exception:
         devs = []
     out = []
@@ -341,7 +340,7 @@ async def run(args) -> int:
     try:
         prepared = await prepare_recovery(
             RecoverySource(working_root, udid, args.password or "", media_dir=media_dir),
-            RecoveryBackend(clean_backup_for_restore, verify_backup_payloads, media_store_verified))
+            RecoveryBackend(clean_backup_for_restore, verify_backup_payloads))
     except NuggetException as exc:
         log_error(str(exc))
         return 1
@@ -369,7 +368,7 @@ async def run(args) -> int:
             print("Restoring photos/videos over AFC...")
             # diff=False: an explicit recovery restore — the store's copy must
             # win over whatever the device holds, even at the same size.
-            pushed = await restore_media_via_afc(lc, media_dir,
+            pushed = await restore_media_via_afc(lc, media_dir, udid=udid,
                                                  progress_callback=progress_cb,
                                                  diff=False)
             if pushed.get('failed') or not pushed.get('files'):
@@ -410,7 +409,9 @@ async def run(args) -> int:
     finally:
         if lc is not None:
             try:
-                await lc.close()
+                result = lc.close()
+                if hasattr(result, "__await__"):
+                    await result
             except Exception:
                 pass  # A reboot can terminate the connection before close.
 

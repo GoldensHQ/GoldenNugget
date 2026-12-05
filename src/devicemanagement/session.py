@@ -4,18 +4,30 @@ Every device conversation should use ``lockdown_session`` so connections are
 always closed safely (a rebooted device makes ``close()`` raise, which must
 never mask the real result).
 
-Trust/pairing: ``create_using_usbmux`` runs with ``autopair=True`` — when the
-host has no (valid) pairing record for the device, lockdownd shows the
-"Trust This Computer?" dialog on the device and the call blocks until the user
-taps Trust (or the ``pair_timeout`` expires). A client is only yielded once
-``ld.paired`` is true, so service starts (ATC sync, AFC, mobilebackup2) can
-never hit a silently-unpaired state.
+This now delegates to ``idevice_bindings.compat.golden_nugget`` so the
+underlying engine can be switched between pymobiledevice3 (default, GoldenNugget's
+current engine) and libimobiledevice via the ``IDEVICE_BINDINGS_BACKEND`` env var,
+without changing call sites.
 """
 from contextlib import asynccontextmanager
 from typing import Optional
 
-from pymobiledevice3.exceptions import NotPairedError
-from pymobiledevice3.lockdown import create_using_usbmux
+# Make the standalone bindings importable when running from the worktree root.
+try:
+    import idevice_bindings  # noqa: F401
+except ImportError:  # pragma: no cover - src/__init__ normally handles this
+    import os
+    import sys
+    _here = os.path.dirname(os.path.abspath(__file__))
+    # the bindings submodule lives next to this package's parent: src/
+    _bindings_root = os.path.abspath(os.path.join(_here, "..", "idevice_bindings"))
+    if _bindings_root not in sys.path:
+        sys.path.append(_bindings_root)
+    import idevice_bindings  # noqa: F401
+
+from idevice_bindings.compat.golden_nugget import (
+    lockdown_session as _compat_lockdown_session,
+)
 
 
 @asynccontextmanager
@@ -26,27 +38,9 @@ async def lockdown_session(serial: Optional[str] = None, *,
                            usbmux_address: Optional[str] = None):
     """Open a lockdown connection to the device and close it safely on exit.
 
-    :param serial: usbmux serial of the device (``None`` = first available).
-    :param autopair: request the on-device "Trust This Computer?" dialog when
-        the host is not (or no longer) paired with the device.
-    :param pair_timeout: seconds to wait for the user to accept the trust
-        dialog; ``None`` waits forever.
-    :param connection_type: optionally restrict discovery to USB or Network.
-    :param usbmux_address: optional usbmuxd socket address for reconnections.
+    Delegates to ``idevice_bindings.compat.golden_nugget.lockdown_session``.
     """
-    options = {} if usbmux_address is None else {"usbmux_address": usbmux_address}
-    ld = await create_using_usbmux(
-        serial=serial, autopair=autopair, pair_timeout=pair_timeout,
-        connection_type=connection_type, **options)
-    try:
-        if autopair and not getattr(ld, "paired", False):
-            # lockdownd accepted the pair request but the session did not
-            # validate — treat it as unpaired so no caller reaches a
-            # half-trusted client (its service starts would raise later).
-            raise NotPairedError("device did not confirm trust")
+    async with _compat_lockdown_session(
+            serial=serial, autopair=autopair, pair_timeout=pair_timeout,
+            connection_type=connection_type, usbmux_address=usbmux_address) as ld:
         yield ld
-    finally:
-        try:
-            await ld.close()
-        except Exception:
-            pass

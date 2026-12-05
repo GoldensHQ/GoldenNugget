@@ -26,7 +26,7 @@ comes out is byte-comparable with what we produce.
 
 # PEP 810: defer operation-only dependencies on Python 3.15+; eager on older Python.
 __lazy_modules__ = (
-    "pymobiledevice3.services.mobilebackup2",
+    "simpleidevice.services.mobilebackup2",
 )
 
 import plistlib
@@ -35,7 +35,7 @@ import tempfile
 from pathlib import Path
 from typing import Optional
 
-from pymobiledevice3.services.mobilebackup2 import Mobilebackup2Service
+from simpleidevice.services.mobilebackup2 import Mobilebackup2Service
 
 from src.devicemanagement.session import lockdown_session
 from src.exceptions.nugget_exception import NuggetException

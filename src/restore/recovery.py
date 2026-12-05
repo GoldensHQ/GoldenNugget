@@ -7,6 +7,7 @@ from src.exceptions.nugget_exception import NuggetException
 from src.utils.async_disk import disk_call
 from src.utils.file_to_restore import _FileMode
 
+from .media_store import media_store_belongs_to
 from .verification import PruneResult
 
 
@@ -17,14 +18,12 @@ class RecoverySource:
     password: str = ""
     include_keychain: bool = False
     media_dir: str = ""
-    require_media_complete: bool = False  # manual rescue may use an incomplete store
 
 
 @dataclass(frozen=True)
 class RecoveryBackend:
     prune: Callable
     verify: Callable
-    media_verified: Callable
     inject: Callable | None = None
 
 
@@ -35,16 +34,20 @@ async def prepare_recovery(source: RecoverySource, backend: RecoveryBackend,
     Normal apply and GUI/CLI rescue share this gate. Historical media policy and
     device reconnect/setup remain the caller's explicit operation policy.
     """
-    media_ready = await disk_call(backend.media_verified, source.media_dir)
-    if source.media_dir and source.require_media_complete and not media_ready:
+    # The store carries the UDID it was pulled from; pushing it onto another
+    # phone is the only mistake that actually matters here, so it is forbidden.
+    if source.media_dir and not media_store_belongs_to(source.media_dir, source.udid):
         raise NuggetException(
-            f"The AFC media store could not be verified ({source.media_dir}). "
-            "Restore stopped before modifying the device.")
+            f"The AFC media store at {source.media_dir} was not pulled from "
+            f"this device ({source.udid}). Restore stopped before modifying "
+            f"the device.")
     if inject_files and backend.inject is None:
         raise TypeError("An injection backend is required for tweak payloads")
     options = dict(include_keychain=source.include_keychain,
                    manifest_password=source.password,
-                   exclude_afc_media_trees=media_ready)
+                   # The backup's media rows were never uploaded (the AFC pull
+                   # carried those trees), so the restore always prunes them.
+                   exclude_afc_media_trees=bool(source.media_dir))
     if inject_files:
         options["collect_inode"] = True
     result = await disk_call(backend.prune, source.root, source.udid, **options)

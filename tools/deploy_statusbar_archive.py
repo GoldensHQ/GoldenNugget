@@ -82,7 +82,7 @@ async def deploy(udid, payload, reboot):
 
 def first_usb_udid():
     """First USB-connected device, matching tools/fetch_statusbar_archive.py."""
-    from pymobiledevice3.usbmux import list_devices
+    from simpleidevice.usbmux import list_devices
     usb = [d for d in asyncio.run(list_devices()) if d.is_usb]
     return usb[0].serial if usb else None
 

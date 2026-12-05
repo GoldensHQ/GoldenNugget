@@ -24,7 +24,7 @@ import time
 from pathlib import Path
 from typing import Optional
 
-from pymobiledevice3.lockdown import LockdownClient
+from simpleidevice.lockdown import LockdownClient
 
 from src.exceptions.nugget_exception import NuggetException
 from src.restore.inject import _is_encrypted_backup, _validate_sqlite_db

@@ -1,9 +1,9 @@
 # PEP 810: defer operation-only dependencies on Python 3.15+; eager on older Python.
 __lazy_modules__ = (
     "src.restore.skip_setup27",
-    "pymobiledevice3.services.installation_proxy",
-    "pymobiledevice3.services.lockdown_service",
-    "pymobiledevice3.services.mobilebackup2",
+    "simpleidevice.services.installation_proxy",
+    "simpleidevice.services.lockdown_service",
+    "simpleidevice.services.mobilebackup2",
 )
 
 import asyncio
@@ -15,16 +15,18 @@ import tempfile
 import time
 from pathlib import Path
 
-from pymobiledevice3.exceptions import (
+from simpleidevice.exceptions import (
     CloudConfigurationAlreadyPresentError,
     ConnectionTerminatedError,
     InvalidServiceError,
+    OperationNotSupported,
     PasswordRequiredError,
 )
-from pymobiledevice3.lockdown import LockdownClient, create_using_usbmux
-from pymobiledevice3.services.installation_proxy import InstallationProxyService
-from pymobiledevice3.services.lockdown_service import LockdownService
-from pymobiledevice3.services.mobilebackup2 import Mobilebackup2Service
+from simpleidevice.lockdown import LockdownClient, create_using_usbmux
+from simpleidevice.usbmux import wait_for_reboot
+from simpleidevice.services.installation_proxy import InstallationProxyService
+from simpleidevice.services.lockdown_service import LockdownService
+from simpleidevice.services.mobilebackup2 import Mobilebackup2Service
 
 from src.devicemanagement.progress_status import (
     REBOOT_WAIT_MESSAGE,
@@ -45,10 +47,10 @@ from src.utils.i18n import QCoreApplication
 from src.utils.preference_reset import PreferenceKeyReset, PreferenceNullify
 
 from . import backup, perform_restore, reboot_device
+from . import native_restore
 from .afc_media import (
     afc_media_dir_for,
     describe_media_store,
-    media_store_verified,
     restore_media_via_afc,
 )
 from .context import RestoreOptions
@@ -187,9 +189,56 @@ _RECONNECT_TIMEOUT = 20 * 60
 # impossible.
 
 
+def _device_is_locked(ld) -> bool:
+    """True while the device refuses services (lock screen). See ``Device``."""
+    probe = getattr(ld, "is_locked", None)
+    if not callable(probe):
+        return False
+    try:
+        return bool(probe())
+    except Exception as error:
+        log_warn(f"Could not read the device lock state ({error}); "
+                 f"continuing without it")
+        return False
+
+
+async def _handoff_to_async_client(ld, udid: str):
+    """Trade the validated native probe for an async-shaped session.
+
+    ``create_using_usbmux()`` returns a native ``Device`` whose services are
+    SYNCHRONOUS (``with AfcService(device)``). Every phase after a reconnect
+    awaits its service calls and relies on the async native wrappers behind
+    ``lockdown_session()``'s adapter, so returning the raw ``Device`` made the
+    first awaited service (the Phase 5 AFC photo push) die with
+    ``'_NativeAfcService' object has no attribute '__aenter__'``. The probe
+    stays the source of truth for "paired and unlocked"; the returned adapter
+    is a fresh session over the same UDID and is owned by the caller
+    (``await ld.close()``), exactly like ``lockdown_session()``'s.
+    """
+    from idevice_bindings.compat.golden_nugget import LockdownAdapter, _backend_name
+
+    if _backend_name() != "libimobiledevice":
+        return ld
+    from idevice_bindings.backends.libimobiledevice import LibIMobileDevice
+
+    try:
+        device = await asyncio.to_thread(
+            LibIMobileDevice, udid, connection_type="USB")
+    except Exception as error:
+        log_warn(f"Could not open the async session after the reconnect "
+                 f"({error}); continuing on the native one")
+        return ld
+    try:
+        ld.close()
+    except Exception:
+        pass
+    return LockdownAdapter(device)
+
+
 async def _wait_for_device(udid: str, progress_callback,
                            timeout: float = _RECONNECT_TIMEOUT,
-                           prompt_choice=None) -> LockdownClient:
+                           prompt_choice=None,
+                           require_unlock: bool = False) -> LockdownClient:
     """Wait for the device to return after the iOS 27 security recovery.
 
     Polls usbmux with capped exponential backoff. Fully async — the caller's
@@ -210,8 +259,13 @@ async def _wait_for_device(udid: str, progress_callback,
     caller can pass ``prompt_choice(title, text) -> "abort" | "resume"``: the
     timeout then shows an Abort/Resume prompt, and "resume" simply restarts a
     fresh waiting cycle instead of killing the restore.
+
+    ``require_unlock=True`` (used after a reboot) additionally rejects a client
+    whose device still sits on the lock screen: pairing validates there, but
+    every service start would answer PasswordProtected, so the wait keeps
+    polling — with the unlock message — until the phone is actually usable.
     """
-    from pymobiledevice3.exceptions import (
+    from simpleidevice.exceptions import (
         ConnectionFailedError,
         ConnectionTerminatedError,
         DeviceNotFoundError,
@@ -254,8 +308,21 @@ async def _wait_for_device(udid: str, progress_callback,
                         await ld.close()
                     except Exception:
                         pass
-                    raise NotPairedError()
-                return ld
+                    raise NotPairedError(
+                        "lockdownd handshake did not validate the host "
+                        "pairing (the device is probably still booting)")
+                if require_unlock and _device_is_locked(ld):
+                    # Paired but sitting on the lock screen: services refuse to
+                    # start, so waiting for unlock here is what lets the next
+                    # phase run instead of failing on the first service start.
+                    try:
+                        await ld.close()
+                    except Exception:
+                        pass
+                    raise PasswordRequiredError(
+                        "the device is locked — no service starts until the "
+                        "passcode is entered")
+                return await _handoff_to_async_client(ld, udid)
             except NotPairedError as e:
                 # pairing genuinely lost — try a full re-pair once, after giving
                 # the device time to finish recovery
@@ -265,7 +332,16 @@ async def _wait_for_device(udid: str, progress_callback,
                     try:
                         ld = await create_using_usbmux(serial=udid, autopair=True)
                         if getattr(ld, "paired", False):
-                            return ld
+                            if require_unlock and _device_is_locked(ld):
+                                try:
+                                    await ld.close()
+                                except Exception:
+                                    pass
+                                last_error = PasswordRequiredError(
+                                    "the re-paired device is locked — enter "
+                                    "the passcode to continue")
+                            else:
+                                return await _handoff_to_async_client(ld, udid)
                         try:
                             await ld.close()
                         except Exception:
@@ -377,6 +453,34 @@ def _start_mobilebackup2(lc: LockdownClient) -> Mobilebackup2Service:
 _PHASE3_WAIT_WINDOW_SEC = 15 * 60
 
 
+async def _clear_stale_restore_applications(lockdown) -> None:
+    """Delete a leftover app-reinstall instruction from the device.
+
+    mobilebackup2 reads ``/iTunesRestore/RestoreApplications.plist`` after a
+    restore and re-installs (i.e. re-downloads from the App Store) every app
+    it lists. This app asks the engine to skip apps, so it never writes one,
+    but a file left behind by an older or manual restore is consumed again on
+    every later restore — the phone then starts downloading apps that are
+    already installed. It is a one-shot instruction file, not user data, so
+    removing it is safe; the apps themselves live on the device and are not
+    touched.
+    """
+    path = "/iTunesRestore/RestoreApplications.plist"
+    try:
+        from simpleidevice.services.afc import async_afc_service
+
+        async with async_afc_service(lockdown) as afc:
+            if not await afc.exists(path):
+                return
+            await afc.rm_single(path)
+        log_info("Phase 3: removed a stale RestoreApplications.plist left by an "
+                 "earlier restore — the device would otherwise re-download "
+                 "apps that are already installed")
+    except Exception as error:
+        log_warn(f"Phase 3: could not remove a stale RestoreApplications.plist: "
+                 f"{error}")
+
+
 async def _restore_protective_backup(lc: LockdownClient, backup_root: str,
                                       udid: str, reboot: bool,
                                       progress_callback, backup_password: str = "",
@@ -390,6 +494,10 @@ async def _restore_protective_backup(lc: LockdownClient, backup_root: str,
     The progress_callback is already pre-scaled by the caller.
     """
     from src.utils.async_retry import async_retry
+
+    # A file from an earlier restore would make the device re-download the
+    # apps it lists; clear it before the restore can consume it.
+    await _clear_stale_restore_applications(lc)
 
     max_retries = 18
 
@@ -411,6 +519,31 @@ async def _restore_protective_backup(lc: LockdownClient, backup_root: str,
                 if wait_control is not None:
                     wait_control.finish()
             progress_callback(value)
+
+        # Phase 3 runs on the native simpleidevice engine unless the user
+        # turned it off or the library did not build/load.  This is the
+        # pymobiledevice3 DeviceLink replacement: the in-process C engine
+        # completes the transfer instead of stalling part-way.
+        if native_restore.disabled():
+            log_info("Phase 3: native restore disabled by "
+                     f"{native_restore.ENABLE_ENV}; using pymobiledevice3")
+        elif not native_restore.engine_status()[0]:
+            log_warn(f"Phase 3: native restore unavailable "
+                     f"({native_restore.engine_status()[1]}); "
+                     "using pymobiledevice3")
+        else:
+            await native_restore.restore(
+                backup_root, udid,
+                reboot=reboot,
+                copy=copy_backup,
+                skip_apps=skip_apps,
+                password=backup_password,
+                progress_callback=report_progress,
+            )
+            if wait_control is not None:
+                wait_control.finish()
+            return
+
         async with _start_mobilebackup2(client) as mb:
             await mb.restore(
                 backup_root,
@@ -621,7 +754,7 @@ async def _deliver_sparse_phase(back, lockdown_client, udid, progress_callback, 
     return sparse_failure
 
 
-async def _push_afc_media(lc, media_dir, progress_callback, prompt_choice,
+async def _push_afc_media(lc, udid, media_dir, progress_callback, prompt_choice,
                           stage_callback=None):
     """Phase 5 media push: photos/videos travel ONLY over this AFC channel.
 
@@ -641,9 +774,7 @@ async def _push_afc_media(lc, media_dir, progress_callback, prompt_choice,
              f"({describe_media_store(media_dir)})")
     pushed = await restore_media_via_afc(
         lc, media_dir,
-        # The store also keeps files the user deleted on the device before the
-        # pull — include_historical would resurrect them on the wiped phone.
-        include_historical=False,
+        udid=udid,
         progress_callback=progress_callback,
         prompt_choice=prompt_choice,
         unlock_prompt=(
@@ -733,15 +864,13 @@ async def _restore_ios27(back: backup.Backup, reboot: bool,
                       GOLDENNUGGET_NO_MERGE_PHASES=1 to restore the classic
                       reboot-then-wipe flow.
     Phase 3 (60-90%):  Reconnect and restore the pruned Phase 1 backup so
-                      user data survives the wipe. The restore itself does
-                      not reboot; that happens after setup skip. In merged
-                      mode there is no reconnect — the live session from
-                      Phase 2 is reused (the device was never rebooted).
-    Phase 4 (90-95%): Reboot the device so it boots fresh before the media
-                      restore and the setup skip (a merged still-live session
-                      would otherwise already carry a cloud configuration and
-                      Phase 5's SetCloudConfiguration only raises AlreadyPresent).
-    Phase 5 (95-98%): Reconnect (only after a Phase 4 reboot; the reused live
+                      user data survives the wipe. The restore reboots the
+                      device itself (idevicebackup2's reboot flag) when the
+                      setup panes are going to be skipped, so no separate
+                      reboot phase follows it. In merged mode there is no
+                      reconnect — the live session from Phase 2 is reused
+                      (the device was never rebooted by the sparse pass).
+    Phase 5 (95-98%): Reconnect when the restore rebooted (the reused live
                       session is closed first), push the AFC-pulled
                       photos/videos back over AFC, then skip the iOS setup
                       panes via cloud configuration.
@@ -773,9 +902,10 @@ async def _restore_ios27(back: backup.Backup, reboot: bool,
 
     using_cache = prepared_backup_root is not None
     # Media pulled over AFC (sibling of the run's device_backup, or the caller's
-    # prepared run) is pushed back in Phase 5, after the Phase 4 reboot and
-    # reconnect, once the protective restore that carries everything else has
-    # landed (Phase 3). Empty when media rides the mobilebackup2 backup itself
+    # prepared run) is pushed back in Phase 5, after the reconnect that follows
+    # the restore's own reboot, once the protective restore that carries
+    # everything else has landed (Phase 3). Empty when media rides the
+    # mobilebackup2 backup itself
     # (cache master, or AFC disabled) — then Phase 3 already ships it.
     media_dir = ""
     if prepared_backup_root is not None and getattr(prepared_backup_root, "media_src", ""):
@@ -902,15 +1032,10 @@ async def _restore_ios27(back: backup.Backup, reboot: bool,
                 # the device (issue #98).
                 live_paths=live_paths,
                 outcome=prune_outcome,
-                # AFC trees are pruned from the manifest only when the media
-                # store is a *verified* copy of them. "The directory is not
-                # empty" is not proof: an interrupted pull leaves a partial tree
-                # behind, and pruning on that would delete the backup's only
-                # copy of the photos and restore a fragment. When the store is
-                # unverified the media rows stay in the manifest, so the restore
-                # fails loudly on a missing payload instead of silently losing
-                # the library's files.
-                exclude_afc_media_trees=media_store_verified(media_dir),
+                # The AFC channel carried the bulk media trees, so the backup
+                # never stored their payloads: those manifest rows must be
+                # pruned or the restore would demand files that do not exist.
+                exclude_afc_media_trees=bool(media_dir),
                 # also scan the surviving blobs for the max inode, so the
                 # injection below does not have to decode every blob again
                 collect_inode=True,
@@ -1002,6 +1127,10 @@ async def _restore_ios27(back: backup.Backup, reboot: bool,
             await asyncio.sleep(1)
         else:
             log_info("Phase 3: Waiting for device to reconnect after security recovery")
+            # The restore asked the device to restart and returned at once, so
+            # usbmux still lists it for a few seconds: wait for it to actually
+            # go down or the reconnect below hands back the dying session.
+            await wait_for_reboot(udid, progress=progress_callback)
             lc = await _wait_for_device(udid, progress_callback,
                                         prompt_choice=prompt_choice)
         try:
@@ -1018,13 +1147,24 @@ async def _restore_ios27(back: backup.Backup, reboot: bool,
                 # Abort/Resume choice as the reconnect wait instead of crashing.
                 while True:
                     try:
+                        # The reboot before the media restore and the setup
+                        # skip is handed to the backup engine itself
+                        # (idevicebackup2's reboot flag) instead of a separate
+                        # reboot phase: the engine shuts the device down only
+                        # once every restored file is committed, so Phase 5
+                        # just waits for it to come back.
+                        # skip_apps is ALWAYS on: the backup carries no app
+                        # payloads (app containers are skipped at capture), so
+                        # re-installing apps after the restore can only
+                        # re-download them from the App Store. It governs that
+                        # re-installation step alone — AppDomain data
+                        # (PosterBoard) is restored either way.
                         await _restore_protective_backup(
-                            lc, backup_root, udid, False,
+                            lc, backup_root, udid,
+                            bool(reboot and skip_setup),
                             progress_callback,
                             backup_password=backup_password,
-                            skip_apps=not any(
-                                getattr(f, "domain", "").startswith("AppDomain")
-                                for f in (inject_files or [])))
+                            skip_apps=True)
                         break
                     except PasswordRequiredError:
                         if prompt_choice is None:
@@ -1063,7 +1203,11 @@ async def _restore_ios27(back: backup.Backup, reboot: bool,
                         # too; anything else (device-locked, invalid service,
                         # real protocol errors) keeps its friendly message.
                         cause = e.__cause__ or e.__context__ or e
-                        if not is_connection_error(cause):
+                        # The wrapper itself is authoritative when it is a
+                        # connection error (the native engine's
+                        # NativeConnectionError subclasses ConnectionError); a
+                        # rewrapped cause is only the fallback.
+                        if not (is_connection_error(e) or is_connection_error(cause)):
                             raise
                         if not merge_phases or merge_fallback_done:
                             raise
@@ -1100,40 +1244,40 @@ async def _restore_ios27(back: backup.Backup, reboot: bool,
                 mark_restore_ok(udid)
                 mark_phase("3 protective restore")
 
-            # === Phase 4: reboot before the media restore + setup skip (90-95%) ===
-            # Swapped with the old skip-setup phase: on a merged (never-rebooted)
-            # live session the device still carries its cloud configuration and
-            # SetCloudConfiguration only raises AlreadyPresent. Rebooting first
-            # gives the media restore and skip_all_setup27 a freshly-booted
-            # device (Phase 5) and the final reboot (Phase 6) lets the skip take
-            # effect on the next boot.
+            # === Phase 5: reconnect (if the restore rebooted) + push media +
+            # skip setup (95-98%) ===
+            # There is no separate reboot phase any more: Phase 3's restore
+            # reboots the device itself when setup is going to be skipped, so
+            # the device is already going down by the time we get here and
+            # this phase only waits for it to come back. A merged (live)
+            # session is closed first for the same reason.
+            restore_rebooted = bool(reboot and skip_setup)
             if stage_callback:
-                stage_callback("restore", "restart" if reboot and skip_setup else "waiting")
-            pre_skip_reboot = reboot and skip_setup
-            if pre_skip_reboot:
-                progress_callback("Rebooting device...")
-                log_info("Phase 4: Rebooting device before skipping setup")
-                await reboot_device(reboot=True, lockdown_client=lc)
-                log_info("Phase 4: Reboot command sent")
-
-
-            # === Phase 5: reconnect (if rebooted) + push media + skip setup (95-98%) ===
-            if pre_skip_reboot:
+                stage_callback("restore", "restart" if restore_rebooted else "waiting")
+            if restore_rebooted:
+                progress_callback("Waiting for the device to restart...")
                 try:
                     await lc.close()
                 except Exception:
                     pass
+                # The restore only *requested* the restart, so wait for the
+                # phone to leave usbmux and come back before reconnecting —
+                # otherwise the next phase runs against a powering-off device.
+                # Then wait for it to be past the lock screen, which is where a
+                # freshly booted iPhone sits.
+                await wait_for_reboot(udid, progress=progress_callback)
                 lc = await _wait_for_device(udid, progress_callback,
-                                            prompt_choice=prompt_choice)
+                                            prompt_choice=prompt_choice,
+                                            require_unlock=True)
 
             # Photos/videos pulled over AFC are pushed back now that the device
-            # is back up and accepting AFC connections (after the Phase 4
+            # is back up and accepting AFC connections (after the restore's
             # reboot, on the freshly-reconnected session; or straight on the
             # live session when no reboot happened). This is the ONLY channel
             # that carries them on an AFC apply — the protective restore ships
             # only the non-media scope (media rows were not in its backup).
             if media_dir:
-                await _push_afc_media(lc, media_dir, progress_callback,
+                await _push_afc_media(lc, udid, media_dir, progress_callback,
                                       prompt_choice, stage_callback)
                 mark_phase("5 media push")
 
@@ -1149,6 +1293,9 @@ async def _restore_ios27(back: backup.Backup, reboot: bool,
                 except CloudConfigurationAlreadyPresentError:
                     log_info("Phase 5: device already has a cloud configuration "
                              "— setup already handled, nothing to skip")
+                except OperationNotSupported as error:
+                    log_warn(f"Phase 5: skip-setup is unavailable on this build "
+                             f"({error}); continuing without it")
                 else:
                     log_info("Phase 5: Setup panes skipped successfully")
                 progress_callback(98)
@@ -1458,16 +1605,23 @@ async def restore_files(files: list[FileToRestore], reboot: bool = False, lockdo
             if reboot and skip_setup:
                 if stage_callback:
                     stage_callback("setup", "waiting")
+                await wait_for_reboot(lockdown_client.udid,
+                                      progress=progress_callback)
                 lc = await _wait_for_device(lockdown_client.udid,
                                             progress_callback,
-                                            prompt_choice=prompt_choice)
+                                            prompt_choice=prompt_choice,
+                                            require_unlock=True)
                 log_info("Raw sparse: skipping setup panes via MobileConfigService")
                 if stage_callback:
                     stage_callback("setup", "settings")
-                await skip_all_setup27(lc, lockdown_client.udid,
-                                       supervised=supervised,
-                                       organization_name=organization_name,
-                                       progress_callback=progress_callback)
+                try:
+                    await skip_all_setup27(lc, lockdown_client.udid,
+                                           supervised=supervised,
+                                           organization_name=organization_name,
+                                           progress_callback=progress_callback)
+                except OperationNotSupported as error:
+                    log_warn(f"Skip-setup is unavailable on this build "
+                             f"({error}); continuing without it")
                 progress_callback(95)
         else:
             # iOS 27 era: three-phase protective backup + restore

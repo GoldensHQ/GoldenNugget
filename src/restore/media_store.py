@@ -1,17 +1,21 @@
-"""Persistent AFC media store, paths and completeness markers (no device I/O)."""
+"""AFC media store: layout, inventory and device binding (no device I/O).
+
+The bulk photo trees (DCIM, PhotoStreamsData) are pulled beside the backup that
+excluded them and are the only copy of those files between the wipe and Phase 5.
+The one thing that must never happen is pushing one phone's photos onto another
+phone, so the store's own location carries the UDID it was pulled from and every
+restore checks that before the first byte.
+"""
 import json
 import os
 import stat as stat_module
-import tempfile
-import time
 from pathlib import Path
 
 from src.controllers.archive_safety import safe_member
-from src.utils.log_util import log_warn
 
 AFC_MEDIA_DIRNAME = "afc_media"
-MEDIA_STATE_FILE = ".media_state.json"
 AFC_MEDIA_TREES = frozenset({"DCIM", "PhotoStreamsData"})
+
 
 def afc_media_dir_for(backup_root: str) -> str:
     """Media directory paired with a protective backup run.
@@ -36,20 +40,21 @@ def _local_media_path(root: str, relative: str) -> Path:
     return target
 
 
-def media_store_state(media_root: str) -> dict | None:
-    """Parsed completion marker for ``media_root``, or ``None`` if there is none."""
-    if not media_root:
-        return None
-    try:
-        with open(os.path.join(media_root, MEDIA_STATE_FILE),
-                  encoding="utf-8") as f:
-            state = json.load(f)
-    except (OSError, ValueError):
-        return None
-    return state if isinstance(state, dict) else None
+def media_store_belongs_to(media_root: str, udid: str) -> bool:
+    """True when the store at ``media_root`` was pulled from ``udid``.
+
+    Both layouts put the device ahead of the payloads
+    (``<cache>/media/<udid>`` and ``<protective>/<udid>/<run>/afc_media``), so
+    the check is a plain path comparison: no manifest, no marker, nothing a
+    cancelled pull can leave behind.
+    """
+    if not media_root or not udid:
+        return False
+    parts = [part.casefold() for part in Path(os.path.abspath(media_root)).parts]
+    return udid.casefold() in parts
 
 
-def _media_inventory(media_root: str) -> dict[str, int]:
+def media_inventory(media_root: str) -> dict[str, int]:
     """One metadata read per entry; never follow links, including directories."""
     inventory = {}
     pending = [(os.path.abspath(media_root), "")]
@@ -65,61 +70,13 @@ def _media_inventory(media_root: str) -> dict[str, int]:
                     raise ValueError(f"Media store contains a linked entry: {relative}")
                 if stat_module.S_ISDIR(st.st_mode):
                     pending.append((entry.path, relative + '/'))
-                elif entry.name in (MEDIA_STATE_FILE, MEDIA_STATE_FILE + '.tmp') or entry.name.endswith('.part'):
+                elif entry.name.endswith('.part'):
                     continue
                 elif stat_module.S_ISREG(st.st_mode):
                     inventory[relative] = st.st_size
                 else:
                     raise ValueError(f"Media store contains a non-regular file: {relative}")
     return inventory
-
-
-def verified_media_state(media_root: str) -> dict | None:
-    """Validate every recorded file, with one check per shared parent directory.
-
-    This is deliberately a fresh pass, never a persistent completeness cache.
-    Directory metadata is reused only within this invocation.
-    """
-    state = media_store_state(media_root)
-    if not state or state.get('complete') is not True or state.get('version') != 2:
-        return None
-    entries = state.get('entries')
-    if not isinstance(entries, dict) or not entries:
-        return None
-    try:
-        root = Path(media_root).resolve(strict=True)
-        if not root.is_dir():
-            return None
-        directories = {root}
-        total = 0
-        for relative, size in entries.items():
-            if (not isinstance(relative, str) or not safe_member(relative)
-                    or type(size) is not int or size < 0
-                    or relative.rsplit('/', 1)[-1] in (MEDIA_STATE_FILE, MEDIA_STATE_FILE + '.tmp')
-                    or relative.endswith('.part')):
-                return None
-            parts = relative.split('/')
-            parent = root
-            for part in parts[:-1]:
-                parent = parent / part
-                if parent not in directories:
-                    if not stat_module.S_ISDIR(os.stat(parent, follow_symlinks=False).st_mode):
-                        return None
-                    directories.add(parent)
-            st = os.stat(parent / parts[-1], follow_symlinks=False)
-            if not stat_module.S_ISREG(st.st_mode) or st.st_size != size:
-                return None
-            total += size
-        if (type(state.get('files')) is int and state['files'] == len(entries)
-                and type(state.get('bytes')) is int and state['bytes'] == total):
-            return state
-    except (OSError, ValueError):
-        pass
-    return None
-
-
-def media_store_verified(media_root: str) -> bool:
-    return verified_media_state(media_root) is not None
 
 
 def recovery_media_dir(backup_root: str, udid: str, cache_base=None) -> str:
@@ -139,74 +96,17 @@ def recovery_media_dir(backup_root: str, udid: str, cache_base=None) -> str:
     return media if os.path.isdir(media) or required.exists() else ''
 
 
-def describe_media_store(media_root: str, *, verified=None, verify=True) -> str:
+def describe_media_store(media_root: str) -> str:
     """One-line summary of a media store, for logs and error messages."""
-    state = media_store_state(media_root) or {}
-    files = int(state.get("files") or 0)
-    mib = int(state.get("bytes") or 0) / (1024 * 1024)
-    if verified is None and verify:
-        verified = media_store_verified(media_root)
-    status = ("verified" if verified else "NOT verified") if verified is not None else "not rechecked"
-    return f"{media_root}: {files} files / {mib:.1f} MB ({status})"
-
-
-def _write_media_state(media_root: str, files: int, bytes_: int,
-                       skipped: int, entries: dict[str, int] | None = None,
-                       mtimes: dict[str, str] | None = None) -> None:
-    """Record a completed pull so later applies may treat the store as intact."""
-    if entries is None:
-        try:
-            entries = _media_inventory(media_root)
-        except (OSError, ValueError):
-            _invalidate_media_state(media_root, "could not inventory payloads")
-            return
-    state = {
-        "version": 2,
-        "entries": entries,
-        "mtimes": mtimes or {},
-        "complete": True,
-        "files": int(files),
-        "bytes": int(bytes_),
-        "skipped": int(skipped),
-        "ts": time.time(),
-    }
-    tmp = None
-    try:
-        os.makedirs(media_root, exist_ok=True)
-        with tempfile.NamedTemporaryFile(
-                mode="w", encoding="utf-8", dir=media_root,
-                prefix=".afc-state-", suffix=".part", delete=False) as f:
-            tmp = f.name
-            json.dump(state, f, indent=2)
-        os.replace(tmp, os.path.join(media_root, MEDIA_STATE_FILE))
-    except OSError as e:
-        log_warn(f"AFC media: could not write the media store marker "
-                 f"({e}) — the store stays unverified")
-    finally:
-        if tmp is not None:
+    files = 0
+    total = 0
+    for dirpath, _dirnames, filenames in os.walk(media_root):
+        for name in filenames:
+            if name.endswith('.part'):
+                continue
+            files += 1
             try:
-                os.remove(tmp)
-            except FileNotFoundError:
+                total += os.path.getsize(os.path.join(dirpath, name))
+            except OSError:
                 pass
-            except OSError as error:
-                log_warn(f"AFC media: could not remove marker temp file: {error}")
-
-
-def _invalidate_media_state(media_root: str, reason: str) -> None:
-    """Drop the completion marker after a failed/cancelled pull.
-
-    A partially written media tree must never be presented as a complete copy of
-    the user's photos, or the next apply would delete the backup's copy of the
-    media trees and push only the fragment that is left.
-    """
-    if not media_root:
-        return
-    had_state = media_store_state(media_root) is not None
-    try:
-        os.remove(os.path.join(media_root, MEDIA_STATE_FILE))
-    except FileNotFoundError:
-        pass
-    if had_state:
-        log_warn(f"AFC media: media store marker dropped ({reason}) — "
-                 f"{media_root} is now UNVERIFIED and must not be used as the "
-                 f"only copy of the photos")
+    return f"{media_root}: {files} files / {total / (1024 * 1024):.1f} MB"

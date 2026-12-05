@@ -112,9 +112,14 @@ args = [
     '--icon=' + ('src/qt/mobile_icon.icns' if platform == "darwin" else 'nugget.ico'),
     '--onedir',
     '--noconfirm',
-    '--collect-all=pymobiledevice3',
     '--collect-all=pillow_heif',
     '--collect-all=PIL',
+    # Device bindings live in the src/idevice_bindings git submodule and are
+    # imported as a top-level package. The build runs from the repository root,
+    # so expose the submodule root to PyInstaller's analysis and collect every
+    # facade, backend and compat submodule (some are imported lazily).
+    '--paths=src/idevice_bindings',
+    '--collect-all=idevice_bindings',
     '--add-data=files/:files',
     '--copy-metadata=pyimg4',
     '--hidden-import=pyimg4',

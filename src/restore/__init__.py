@@ -1,18 +1,18 @@
 # PEP 810: defer operation-only dependencies on Python 3.15+; eager on older Python.
 __lazy_modules__ = (
-    "pymobiledevice3.lockdown",
-    "pymobiledevice3.services.mobilebackup2",
-    "pymobiledevice3.services.diagnostics",
+    "simpleidevice.lockdown",
+    "simpleidevice.services.mobilebackup2",
+    "simpleidevice.services.diagnostics",
 )
 
 import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from pymobiledevice3.exceptions import PyMobileDevice3Exception
-from pymobiledevice3.lockdown import LockdownClient, create_using_usbmux
-from pymobiledevice3.services.diagnostics import DiagnosticsService
-from pymobiledevice3.services.mobilebackup2 import Mobilebackup2Service
+from simpleidevice.exceptions import PyMobileDevice3Exception
+from simpleidevice.lockdown import LockdownClient, create_using_usbmux
+from simpleidevice.services.diagnostics import DiagnosticsService
+from simpleidevice.services.mobilebackup2 import Mobilebackup2Service
 
 from . import backup
 
@@ -48,10 +48,13 @@ async def perform_restore(backup: backup.Backup, reboot: bool = False, lockdown_
                 # registered in Manifest.plist's Applications dict to avoid
                 # MBErrorDomain/205. skip_apps only governs the post-restore
                 # app re-installation step — AppDomain data is restored
-                # either way (verified on iOS 27 beta 6).
+                # either way (verified on iOS 27 beta 6). It stays ON: the
+                # re-installation it skips makes the device re-download apps
+                # from the App Store, and this restore carries no app
+                # payloads at all.
                 # Note: may trigger an iOS passcode prompt — unlock the
                 # device to proceed.
-                await mb.restore(backup_dir, system=True, reboot=False, copy=False, source=".", progress_callback=progress_callback, skip_apps=False)
+                await mb.restore(backup_dir, system=True, reboot=False, copy=False, source=".", progress_callback=progress_callback, skip_apps=True)
             # reboot the device
             await reboot_device(reboot, lockdown_client)
     except PyMobileDevice3Exception as e:

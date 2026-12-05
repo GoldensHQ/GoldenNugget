@@ -9,9 +9,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from pymobiledevice3.lockdown import create_using_usbmux
-from pymobiledevice3.services.syslog import SyslogService
-from pymobiledevice3.usbmux import list_devices
+from simpleidevice.lockdown import create_using_usbmux
+from simpleidevice.services.syslog import SyslogService
+from simpleidevice.usbmux import list_devices
 
 
 async def main() -> int:

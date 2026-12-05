@@ -40,7 +40,7 @@ import traceback
 from typing import Callable, Optional
 from urllib.parse import quote
 
-from pymobiledevice3.exceptions import NotEnoughDiskSpaceError
+from simpleidevice.exceptions import NotEnoughDiskSpaceError
 
 from src.controllers.nugget_logger import get_log_path, get_log_tail
 from src.exceptions.device_errors import is_connection_error, is_device_locked_error
@@ -230,7 +230,7 @@ def _diagnostics_text() -> str:
     except Exception:
         pass
     # Key libraries (import only if missing; never required).
-    for pkg in ("pymobiledevice3",):
+    for pkg in ("simpleidevice",):
         try:
             mod = sys.modules.get(pkg) or __import__(pkg)
             lines.append(f"{pkg}: {getattr(mod, '__version__', 'unknown')}")

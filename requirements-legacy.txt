@@ -13,7 +13,6 @@
 #     the 3.13 cap of its requires_python.
 # Everything else matches requirements.txt.
 # NO SUPPORT PROVIDED FOR USERS OF THIS BUILD!!!
-pymobiledevice3==10.7.1
 certifi
 PyYAML==6.0.4; python_version >= '3.10'
 PyYAML==6.0.3; python_version < '3.10'

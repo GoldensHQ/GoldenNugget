@@ -19,7 +19,7 @@ CREDITS = [
     (QT_TRANSLATE_NOOP("SupportPanel", "Springboard/Internal"), "iTechExpert", "https://x.com/iTechExpert21"),
     (QT_TRANSLATE_NOOP("SupportPanel", "Quiet Daemon"), "Mikasa-san", "https://github.com/Mikasa-san"),
     (QT_TRANSLATE_NOOP("SupportPanel", "Additional Daemons"), "MiniVoidyy", "https://github.com/MiniVoidyy"),
-    (QT_TRANSLATE_NOOP("SupportPanel", "pymobiledevice3"), "doronz88", "https://github.com/doronz88"),
+    (QT_TRANSLATE_NOOP("SupportPanel", "simpleidevice"), "doronz88", "https://github.com/doronz88"),
     (QT_TRANSLATE_NOOP("SupportPanel", "PySide6"), "Qt Company", "https://github.com/qt"),
     (QT_TRANSLATE_NOOP("SupportPanel", "Video Processing"), "FFmpeg contributors", "https://github.com/FFmpeg"),
     (QT_TRANSLATE_NOOP("SupportPanel", "FFmpeg Python Bindings"), "Karl Kroening", "https://github.com/kkroening"),

@@ -310,7 +310,6 @@ class RestoreCacheThread(QThread):
         from src.devicemanagement.session import lockdown_session
         from src.restore.afc_media import (
             describe_media_store,
-            media_store_verified,
             recovery_media_dir,
             restore_media_via_afc,
         )
@@ -379,7 +378,7 @@ class RestoreCacheThread(QThread):
         prepared = await prepare_recovery(
             RecoverySource(working_root, udid, self._backup_password(),
                            bool(self._backup_password()), media_dir),
-            RecoveryBackend(clean_backup_for_restore, verify_backup_payloads, media_store_verified))
+            RecoveryBackend(clean_backup_for_restore, verify_backup_payloads))
         self.update_label(
             f"Prepared backup (-{prepared.removed_rows} pruned rows). Connecting to device...")
 
@@ -413,8 +412,8 @@ class RestoreCacheThread(QThread):
                 # the store's copy must win over whatever the device holds, even
                 # at the same size (the files may be corrupt on the device).
                 pushed = await restore_media_via_afc(
-                    lc, media_dir, progress_callback=self._progress_cb,
-                    diff=False,
+                    lc, media_dir, udid=udid,
+                    progress_callback=self._progress_cb, diff=False,
                     prompt_choice=self.prompt_user_choice,
                     unlock_prompt=(
                         QCoreApplication.tr("Device stayed locked"),
@@ -615,7 +614,7 @@ class DeviceMonitorThread(QThread):
     async def _watch(self):
         import logging
 
-        from pymobiledevice3 import usbmux
+        from simpleidevice import usbmux
 
         log = logging.getLogger("GoldenNugget.device_monitor")
         while not self._stop_event.is_set():

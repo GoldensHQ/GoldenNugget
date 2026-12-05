@@ -50,7 +50,7 @@ def manifest_probe():
 
 
 def media_probe():
-    from src.restore.afc_media import _write_media_state, media_store_verified
+    from src.restore.media_store import media_inventory, media_store_belongs_to
 
     results = []
     for count in (1000, 3000):
@@ -58,33 +58,16 @@ def media_probe():
             root = Path(directory)
             folder = root / "DCIM" / "100APPLE"
             folder.mkdir(parents=True)
-            entries = {}
             for n in range(count):
-                name = f"DCIM/100APPLE/IMG_{n:06}.JPG"
-                (root / name).write_bytes(b"x")
-                entries[name] = 1
-            _write_media_state(directory, count, count, 0, entries=entries)
+                (root / f"DCIM/100APPLE/IMG_{n:06}.JPG").write_bytes(b"x")
 
-            def verify():
-                if not media_store_verified(directory):
-                    raise RuntimeError("Synthetic media store failed verification")
+            def scan():
+                if len(media_inventory(directory)) != count:
+                    raise RuntimeError("Synthetic media store inventory is short")
+                if not media_store_belongs_to(directory, str(root)):
+                    raise RuntimeError("Media store UDID binding failed")
 
-            timing = measure(verify)
-            calls = {"stat": 0, "lstat": 0}
-            original_stat, original_lstat = os.stat, os.lstat
-
-            def counted_stat(*args, **kwargs):
-                calls["stat"] += 1
-                return original_stat(*args, **kwargs)
-
-            def counted_lstat(*args, **kwargs):
-                calls["lstat"] += 1
-                return original_lstat(*args, **kwargs)
-
-            with patch.object(os, "stat", counted_stat), patch.object(os, "lstat", counted_lstat):
-                verify()
-            results.append({"files": count, **timing,
-                            "python_os_metadata_calls_per_verify": calls})
+            results.append({"files": count, **measure(scan)})
     return results
 
 

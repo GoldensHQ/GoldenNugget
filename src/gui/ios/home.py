@@ -68,8 +68,8 @@ class _StorageThread(QThread):
         import asyncio
         import logging
 
-        from pymobiledevice3.services.afc import AfcService
-        from pymobiledevice3.services.diagnostics import DiagnosticsService
+        from simpleidevice.services.afc import AfcService
+        from simpleidevice.services.diagnostics import DiagnosticsService
 
         from src.devicemanagement.session import lockdown_session
 
@@ -670,7 +670,7 @@ class IOSHomePage(QWidget):
         self.update_passcode_support()
 
     def _device_picker_label(self, device):
-        from pymobiledevice3.irecv_devices import IRECV_DEVICES
+        from simpleidevice.irecv_devices import IRECV_DEVICES
         model = getattr(device, "model", "")
         model_name = next((item.display_name for item in IRECV_DEVICES
                            if item.product_type == model), model)

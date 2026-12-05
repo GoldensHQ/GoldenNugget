@@ -82,7 +82,7 @@ class InstalledAppSuggestionsBlacklist(BasicPlistTweak):
             return
         if not udid:
             raise ValueError('Select a connected device before collecting its apps.')
-        from pymobiledevice3.services.installation_proxy import InstallationProxyService
+        from simpleidevice.services.installation_proxy import InstallationProxyService
 
         from src.devicemanagement.session import lockdown_session
         async def fetch():

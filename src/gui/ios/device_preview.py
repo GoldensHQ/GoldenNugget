@@ -58,7 +58,7 @@ class PreviewWorker(QThread):
             self._task = None
 
     async def _fetch(self):
-        from pymobiledevice3.services.springboard import SpringBoardServicesService
+        from simpleidevice.services.springboard import SpringBoardServicesService
 
         from src.devicemanagement.session import lockdown_session
         async with lockdown_session(self.udid, autopair=False, connection_type="USB") as lockdown:
@@ -72,7 +72,7 @@ class PreviewWorker(QThread):
         return await self._fetch_legacy()
 
     async def _fetch_legacy(self):
-        from pymobiledevice3.services.springboard import SpringBoardServicesService
+        from simpleidevice.services.springboard import SpringBoardServicesService
 
         from src.devicemanagement.session import lockdown_session
         async with lockdown_session(self.udid, autopair=False, connection_type="USB") as lockdown:

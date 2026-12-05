@@ -30,9 +30,9 @@ import corpus  # noqa: E402  (corpus 自己 import FileToRestore)
 def stub_device_stack():
     """pymobiledevice3 只被用来拿一个加密标记 —— 打桩，保证可离线跑。"""
     enc = os.environ.get("GN_STUB_ENCRYPTED") == "1"
-    p = types.ModuleType("pymobiledevice3")
-    services = types.ModuleType("pymobiledevice3.services")
-    mb2 = types.ModuleType("pymobiledevice3.services.mobilebackup2")
+    p = types.ModuleType("simpleidevice")
+    services = types.ModuleType("simpleidevice.services")
+    mb2 = types.ModuleType("simpleidevice.services.mobilebackup2")
 
     class Mobilebackup2Service:
         @staticmethod
@@ -42,9 +42,9 @@ def stub_device_stack():
     mb2.Mobilebackup2Service = Mobilebackup2Service
     services.mobilebackup2 = mb2
     p.services = services
-    sys.modules["pymobiledevice3"] = p
-    sys.modules["pymobiledevice3.services"] = services
-    sys.modules["pymobiledevice3.services.mobilebackup2"] = mb2
+    sys.modules["simpleidevice"] = p
+    sys.modules["simpleidevice.services"] = services
+    sys.modules["simpleidevice.services.mobilebackup2"] = mb2
 
 
 def load_module(path, name):

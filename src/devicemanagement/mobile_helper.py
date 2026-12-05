@@ -40,9 +40,9 @@ import shutil
 import sys
 from pathlib import Path
 
-from pymobiledevice3.exceptions import AppNotInstalledError
-from pymobiledevice3.services.house_arrest import HouseArrestService
-from pymobiledevice3.services.installation_proxy import InstallationProxyService
+from simpleidevice.exceptions import AppNotInstalledError
+from simpleidevice.services.house_arrest import HouseArrestService
+from simpleidevice.services.installation_proxy import InstallationProxyService
 
 from src.devicemanagement.session import lockdown_session
 from src.exceptions.nugget_exception import NuggetException
@@ -319,8 +319,8 @@ async def export_remote_pairing_file(
     # Imported here: the pairing stack pulls in cryptography, and the
     # lockdown-only helpers above must stay importable even where that optional
     # stack is incomplete.
-    from pymobiledevice3.exceptions import RemotePairingCompletedError
-    from pymobiledevice3.remote.tunnel_service import RemotePairingLockdownService
+    from simpleidevice.exceptions import RemotePairingCompletedError
+    from simpleidevice.remote.tunnel_service import RemotePairingLockdownService
 
     async with lockdown_session(udid, connection_type=connection_type) as ld:
         service = await RemotePairingLockdownService.create(ld)

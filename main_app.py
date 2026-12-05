@@ -28,6 +28,9 @@ if sys.platform == 'win32':
 
 # Add src/qt to path so resources_rc can be found
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "src", "qt"))
+# simpleidevice ships as a submodule under src/simpleidevice; its Python
+# package lives in python/simpleidevice, so expose it without a symlink.
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "src", "simpleidevice", "python"))
 
 # 1. SILENCE WARNINGS
 warnings.filterwarnings("ignore")
