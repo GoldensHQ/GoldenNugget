@@ -285,11 +285,8 @@ elif os.name == 'nt':
         args.append('--add-binary')
         args.append(f"{package_path}/*;pytun_pmd3")
     except ImportError:
-        print("[!] ERROR: Could not import pytun_pmd3. Ensure it is installed with pip.")
-        import site
-        site_packages_path = site.getsitepackages()[1]
-        args.append('--add-binary')
-        args.append(f"{site_packages_path}/pytun_pmd3/*;pytun_pmd3")
+        print("[!] pytun_pmd3 not installed; skipping (remote tunnels use "
+              "simpleidevice now).")
 
     if os.path.isdir("ffmpeg/bin"):
         args.append('--add-data=ffmpeg/bin;ffmpeg/bin')
