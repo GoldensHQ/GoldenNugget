@@ -164,12 +164,25 @@ fi
 py="${PYTHON:-python}"
 if command -v "$py" >/dev/null 2>&1; then
   echo "[+] verifying the engine loads"
+  # Run the import check from a directory that does not contain a
+  # ``simpleidevice`` package: the repository root carries a ``simpleidevice``
+  # entry (a symlink on POSIX, and a real copy/junction on Windows) that
+  # shadows the src/simpleidevice/python copy and makes Python see two module
+  # objects for the same name, which is what produced the
+  # "partially initialized module" circular import on Windows.  Only the src
+  # tree (PYTHONPATH) must be on sys.path here.
   SIMPLEIDEVICE_LIBRARY="$output/$(basename "$main_lib")" \
   SIMPLEIDEVICE_PLIST_LIBRARY="$plist_dll" \
   PYTHONPATH="$sid_src/python" \
+  bash -c 'cd "$1" && shift && exec "$@"' _ "$build_root" \
   "$py" - <<'PY'
 import os
+import sys
 from pathlib import Path
+
+# Drop the (possibly simpleidevice-shadowing) current working directory from
+# sys.path so the engine is imported solely from src/simpleidevice/python.
+sys.path = [p for p in sys.path if p not in ("", ".")]
 
 # ctypes loads the engine by full path, but its own imports (libplist,
 # libusbmuxd, ...) are looked up next; add the bundle to the DLL search path so

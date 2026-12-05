@@ -319,7 +319,7 @@ jobs:
           $env:PYTHONPATH = (Resolve-Path 'src\simpleidevice\python').Path
           # The engine imports its sibling DLLs (libplist/libusbmuxd/ssl/crypto)
           # by name; add the bundle to the DLL search path before ctypes loads it.
-          .build-env\Scripts\python.exe -c "import os; os.add_dll_directory(os.path.dirname(os.environ['SIMPLEIDEVICE_LIBRARY'])); from simpleidevice._api import lib; lib().sid_backup2_run; from simpleidevice._library import library_path; print('engine OK:', library_path())"
+          .build-env\Scripts\python.exe -c "import os,sys; os.add_dll_directory(os.path.dirname(os.environ['SIMPLEIDEVICE_LIBRARY'])); sys.path=[p for p in sys.path if p not in ('','.','','.')]; from simpleidevice._api import lib; lib().sid_backup2_run; from simpleidevice._library import library_path; print('engine OK:', library_path())"
 
       - name: Build Windows
         run: .build-env\Scripts\python.exe compile.py
@@ -440,7 +440,7 @@ jobs:
           SIMPLEIDEVICE_LIBRARY="$PWD/$main" \
           SIMPLEIDEVICE_PLIST_LIBRARY="$PWD/idevice/libplist-2.0.so" \
           PYTHONPATH="$PWD/src/simpleidevice/python" \
-          .build-env/bin/python -c "from simpleidevice._api import lib; lib().sid_backup2_run; from simpleidevice._library import library_path; print('engine OK:', library_path())"
+          .build-env/bin/python -c "import sys; sys.path=[p for p in sys.path if p not in ('','.','','.')]; from simpleidevice._api import lib; lib().sid_backup2_run; from simpleidevice._library import library_path; print('engine OK:', library_path())"
 
       - name: Build Linux
         run: python compile.py
@@ -584,7 +584,7 @@ jobs:
           SIMPLEIDEVICE_LIBRARY="$PWD/$main" \
           SIMPLEIDEVICE_PLIST_LIBRARY="$PWD/idevice/libplist-2.0.so" \
           PYTHONPATH="$PWD/src/simpleidevice/python" \
-          .build-env/bin/python -c "from simpleidevice._api import lib; lib().sid_backup2_run; from simpleidevice._library import library_path; print('engine OK:', library_path())"
+          .build-env/bin/python -c "import sys; sys.path=[p for p in sys.path if p not in ('','.','','.')]; from simpleidevice._api import lib; lib().sid_backup2_run; from simpleidevice._library import library_path; print('engine OK:', library_path())"
 
       - name: Build Linux ARM
         run: .build-env/bin/python compile.py

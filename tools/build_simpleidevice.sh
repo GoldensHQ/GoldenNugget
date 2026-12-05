@@ -451,8 +451,15 @@ fi
 SIMPLEIDEVICE_LIBRARY="$output/$main_name" \
 SIMPLEIDEVICE_PLIST_LIBRARY="$output/$( [ "$host" = darwin ] && echo "$plist_name" || echo "$plist_soname" )" \
 PYTHONPATH="$sid_src/python" \
+bash -c 'cd "$1" && shift && exec "$@"' _ "${TMPDIR:-/tmp}" \
 "$py" - <<'PY'
+import sys
 from pathlib import Path
+
+# Keep the engine importable solely from src/simpleidevice/python: the repo root
+# carries a ``simpleidevice`` entry that shadows that copy and can make Python
+# see two module objects for the same name.
+sys.path = [p for p in sys.path if p not in ("", ".")]
 
 from simpleidevice._api import lib
 from simpleidevice._library import library_path
