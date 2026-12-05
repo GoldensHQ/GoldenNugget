@@ -18,9 +18,13 @@ def _configure_device_engine() -> None:
     frozen app does not run inside MSYS2.
     """
     meipass = getattr(_sys, "_MEIPASS", None)
-    if not meipass:
-        return
-    engine_dir = _os.path.join(meipass, "idevice")
+    if meipass:
+        engine_dir = _os.path.join(meipass, "idevice")
+    else:
+        # Dev checkout: the prebuilt engine ships at <project root>/idevice.
+        engine_dir = _os.path.join(
+            _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))), "idevice"
+        )
     if not _os.path.isdir(engine_dir):
         return
 
