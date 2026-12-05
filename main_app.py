@@ -5,13 +5,38 @@ __lazy_modules__ = (
     "traceback",
 )
 
+import faulthandler
 import logging
 import multiprocessing
 import os
 import runpy
+import signal
 import sys
 import traceback
 import warnings
+
+# Enable faulthandler so a crash (or an external trigger) dumps every thread's
+# Python stack. Far more useful than the session log when diagnosing a hang.
+faulthandler.enable()
+
+# User-signal registration is UNIX-ONLY: ``faulthandler.register()`` is
+# documented as "Not available on Windows" (same for ``unregister()``). Windows
+# DOES define ``signal.SIGBREAK``, so a hasattr(signal, ...) check is not a
+# guard at all: it called into a missing attribute and the resulting
+# ``AttributeError`` (not a ValueError/OSError) escaped at import time, killing
+# every frozen Windows build before the CLI dispatcher or the GUI could start:
+#    AttributeError: module 'faulthandler' has no attribute 'register'
+# Probe the module itself, never the signal table.
+_register_user_signal = getattr(faulthandler, "register", None)
+if _register_user_signal is not None:
+    for _signal_name in ("SIGUSR1", "SIGBREAK"):
+        _user_signal = getattr(signal, _signal_name, None)
+        if _user_signal is None:
+            continue
+        try:
+            _register_user_signal(_user_signal, chain=False)
+        except (ValueError, OSError):
+            pass
 
 # PySide6 provides no OpenSSL DLLs on Windows; its qopenssl backend resolves
 # libssl-3-x64.dll from PATH instead. On dev machines with an unrelated
