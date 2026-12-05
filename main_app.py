@@ -18,13 +18,25 @@ import warnings
 # Enable faulthandler so a crash (or an external trigger) dumps every thread's
 # Python stack. Far more useful than the session log when diagnosing a hang.
 faulthandler.enable()
-try:
-    if hasattr(signal, "SIGUSR1"):
-        faulthandler.register(signal.SIGUSR1, chain=False)
-    if hasattr(signal, "SIGBREAK"):
-        faulthandler.register(signal.SIGBREAK, chain=False)
-except (ValueError, OSError):
-    pass
+
+# User-signal registration is UNIX-ONLY: ``faulthandler.register()`` is
+# documented as "Not available on Windows" (same for ``unregister()``). Windows
+# DOES define ``signal.SIGBREAK``, so a hasattr(signal, ...) check is not a
+# guard at all: it called into a missing attribute and the resulting
+# ``AttributeError`` (not a ValueError/OSError) escaped at import time, killing
+# every frozen Windows build before the CLI dispatcher or the GUI could start:
+#    AttributeError: module 'faulthandler' has no attribute 'register'
+# Probe the module itself, never the signal table.
+_register_user_signal = getattr(faulthandler, "register", None)
+if _register_user_signal is not None:
+    for _signal_name in ("SIGUSR1", "SIGBREAK"):
+        _user_signal = getattr(signal, _signal_name, None)
+        if _user_signal is None:
+            continue
+        try:
+            _register_user_signal(_user_signal, chain=False)
+        except (ValueError, OSError):
+            pass
 
 # Add src/qt to path so resources_rc can be found
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "src", "qt"))
