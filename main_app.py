@@ -48,6 +48,16 @@ from src.gui.logger import get_logger, setup_logging
 install_crash_handler()
 print("[init] CrashHandler installed")
 
+# Native device stack gate: the app cannot function without the
+# simpleidevice + idevice_bindings submodules, so block startup with a
+# clear message instead of crashing deep in the device manager.
+from src.gui.os_gate import warn_and_exit as _warn_and_exit
+try:
+    import simpleidevice  # noqa: F401
+    import idevice_bindings  # noqa: F401
+except Exception as _exc:
+    _warn_and_exit(f"Missing device engine modules (simpleidevice / idevice_bindings): {_exc}")
+
 # Win: start background thread IMMEDIATELY to kill "Entry Point Not Found"
 # dialog that appears during DLL load (before Qt event loop spins).
 if sys.platform == 'win32':
