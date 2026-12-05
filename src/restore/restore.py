@@ -214,24 +214,20 @@ async def _handoff_to_async_client(ld, udid: str):
     is a fresh session over the same UDID and is owned by the caller
     (``await ld.close()``), exactly like ``lockdown_session()``'s.
     """
-    from idevice_bindings.compat.golden_nugget import LockdownAdapter, _backend_name
+    from src.devicemanagement.session import LockdownAdapter
 
-    if _backend_name() != "libimobiledevice":
-        return ld
-    from idevice_bindings.backends.libimobiledevice import LibIMobileDevice
-
+    # ``ld`` is a synchronous simpleidevice device coming out of
+    # ``create_using_usbmux``; wrap it so later phases can ``await`` its
+    # service calls. If it is already an adapter, pass it through.
     try:
-        device = await asyncio.to_thread(
-            LibIMobileDevice, udid, connection_type="USB")
+        if isinstance(ld, LockdownAdapter):
+            return ld
+        adapter = LockdownAdapter(ld)
+        return adapter
     except Exception as error:
-        log_warn(f"Could not open the async session after the reconnect "
+        log_warn(f"Could not wrap the async session after the reconnect "
                  f"({error}); continuing on the native one")
         return ld
-    try:
-        ld.close()
-    except Exception:
-        pass
-    return LockdownAdapter(device)
 
 
 async def _wait_for_device(udid: str, progress_callback,

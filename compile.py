@@ -114,12 +114,6 @@ args = [
     '--noconfirm',
     '--collect-all=pillow_heif',
     '--collect-all=PIL',
-    # Device bindings live in the src/idevice_bindings git submodule and are
-    # imported as a top-level package. The build runs from the repository root,
-    # so expose the submodule root to PyInstaller's analysis and collect every
-    # facade, backend and compat submodule (some are imported lazily).
-    '--paths=src/idevice_bindings',
-    '--collect-all=idevice_bindings',
     # The simpleidevice Python package lives in the submodule's python/ tree and
     # is exposed at the repository root by a symlink, so PyInstaller analyses
     # the real package. Collect every lazily-imported service as well.
@@ -306,8 +300,7 @@ elif os.name == 'nt':
 # The fork's shared library (and the shared libplist that hands plist handles
 # to the Python layer) is prebuilt into ./idevice by
 # tools/build_simpleidevice*.sh. It must ride in sys._MEIPASS/idevice:
-# simpleidevice/_library.py probes that path, and src/__init__.py pins
-# idevice_bindings' loader to the same files.
+# simpleidevice/_library.py probes that path.
 #
 # Add the files one at a time instead of the whole directory. A directory added
 # with --add-data is classified as DATA, so on macOS it lands in

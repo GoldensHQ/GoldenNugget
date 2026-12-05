@@ -9,7 +9,3 @@
 	path = src/simpleidevice
 	url = https://github.com/GoldensHQ/simpleidevice.git
 	branch = main
-[submodule "src/idevice_bindings"]
-	path = src/idevice_bindings
-	url = https://github.com/GoldensHQ/idevice-bindings.git
-	branch = main

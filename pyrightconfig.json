@@ -4,8 +4,8 @@
 {
   "include": ["src", "awesomeui"],
   "exclude": [".venv", "**/__pycache__"],
-  // src/idevice_bindings is a git submodule imported as a top-level package.
-  "extraPaths": ["src/idevice_bindings"],
+  // simpleidevice is imported from src/simpleidevice/python.
+  "extraPaths": ["src/simpleidevice/python"],
   "venvPath": ".",
   "venv": ".venv",
   "pythonVersion": "3.15",

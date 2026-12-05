@@ -78,11 +78,9 @@ _NOT_READY_TEXT = ("invalid host id", "no device found", "could not connect",
 
 def _is_not_ready_device_error(exc: BaseException) -> bool:
     """True for the native backend's "device is still booting" handshake errors."""
-    try:
-        from idevice_bindings.errors import IDeviceError
-    except Exception:  # bindings are always importable in this tree
-        IDeviceError = None  # type: ignore[assignment]
-    if IDeviceError is not None and isinstance(exc, IDeviceError) \
+    # idevice_bindings removed; no IDeviceError class to check against.
+    IDeviceError = None  # type: ignore[assignment]
+    if False and IDeviceError is not None and isinstance(exc, IDeviceError) \
             and exc.code in _NOT_READY_CODES:
         return True
     text = str(exc).casefold()

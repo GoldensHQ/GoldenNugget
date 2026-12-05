@@ -19,17 +19,7 @@ import sys
 import traceback
 from typing import Optional
 
-try:
-    import idevice_bindings  # noqa: F401
-except ImportError:  # pragma: no cover - src/__init__ normally handles this
-    import os
-    import sys
-    _bindings_root = os.path.abspath(os.path.join(
-        os.path.dirname(__file__), "..", "idevice_bindings"))
-    if _bindings_root not in sys.path:
-        sys.path.append(_bindings_root)
-    import idevice_bindings  # noqa: F401
-from idevice_bindings import usbmux  # migrated: was pymobiledevice3.usbmux
+from simpleidevice.device import list_devices as _sid_list_devices
 
 try:
     import simpleidevice.service_connection as _sc  # noqa: F401
@@ -270,7 +260,7 @@ class DeviceManager:
         # handle errors when failing to get connected devices
         try:
             connected_devices = [
-                device for device in await usbmux.list_devices() if device.is_usb
+                device for device in await asyncio.to_thread(_sid_list_devices) if device.is_usb
             ]
         except Exception:
             sysmsg = QCoreApplication.tr("If you are on Linux, make sure you have usbmuxd and libimobiledevice installed.")
