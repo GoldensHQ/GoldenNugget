@@ -101,9 +101,15 @@ echo "[+] building simpleidevice engine (Windows UCRT64)"
   fi
   ./configure --prefix="$prefix" --enable-shared --disable-static \
     --disable-dependency-tracking --without-cython --without-readline
-  make -C 3rd_party -j "$jobs"
-  make -C common -j "$jobs"
-  make -C src -j "$jobs"
+  # -fvisibility=hidden (added by configure's GLOBAL_CFLAGS) hides every symbol
+  # that is not explicitly annotated, which on MinGW leaves the sid_* API
+  # (and libimobiledevice's) unexported even though the headers annotate them
+  # with __declspec(dllexport): the attribute does not reliably propagate to
+  # the definition under MinGW. Drop the flag so the DLL exports its public API.
+  _gcflags="-Wall -Wextra -Wmissing-declarations -Wredundant-decls -Wshadow -Wpointer-arith -Wwrite-strings -Wswitch-default -Wno-unused-parameter -fsigned-char"
+  make -C 3rd_party -j "$jobs" GLOBAL_CFLAGS="$_gcflags"
+  make -C common -j "$jobs" GLOBAL_CFLAGS="$_gcflags"
+  make -C src -j "$jobs" GLOBAL_CFLAGS="$_gcflags"
 )
 
 main_lib="$(for f in "$sid_src"/src/.libs/libimobiledevice-1.0*.dll; do
@@ -171,10 +177,13 @@ from pathlib import Path
 if hasattr(os, "add_dll_directory"):
     os.add_dll_directory(str(Path(os.environ["SIMPLEIDEVICE_LIBRARY"]).parent))
 
-from simpleidevice._api import lib
-from simpleidevice._library import library_path
+from simpleidevice._library import library, library_path
 
-lib().sid_backup2_run
+try:
+    lib = library()
+except Exception as exc:
+    raise SystemExit(f"[!] could not load engine: {exc}")
+lib.sid_backup2_run
 path = Path(library_path())
 print(f"[+] simpleidevice engine OK: {path} ({path.stat().st_size} bytes)")
 PY
