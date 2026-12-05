@@ -126,8 +126,6 @@ args = [
     '--paths=src/simpleidevice/python',
     '--collect-all=simpleidevice',
     '--add-data=files/:files',
-    '--copy-metadata=pyimg4',
-    '--hidden-import=pyimg4',
     '--hidden-import=src.qt.resources_rc',
     '--add-data=src/qt:src/qt',
     # Liquid glass panel icons are loaded at RUNTIME from the installed
