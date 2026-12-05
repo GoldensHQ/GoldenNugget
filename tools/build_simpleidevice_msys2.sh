@@ -75,6 +75,13 @@ PC
 
 export PKG_CONFIG_PATH="$prefix/lib/pkgconfig:/ucrt64/lib/pkgconfig:${PKG_CONFIG_PATH:-}"
 
+# The shipped configure/aclocal.m4/Makefile.in were generated with a specific
+# automake (aclocal-1.20). MSYS2 may ship a different version, and make would
+# otherwise try to regenerate them and fail with "aclocal-1.20: not found".
+# Touch the maintainer files so make never considers them out of date.
+touch "$sid_src"/aclocal.m4 "$sid_src"/configure
+find "$sid_src" -name 'Makefile.in' -exec touch {} +
+
 echo "[+] building simpleidevice engine (Windows UCRT64)"
 (
   export CFLAGS="-O2"

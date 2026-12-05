@@ -275,17 +275,30 @@ build_component libusbmuxd 2.1.1 \
   --enable-static --disable-shared
 
 # libimobiledevice 1.4.0's configure requires libtatsu even though the engine
-# (src/) never links it; building it static satisfies the check without adding
-# libcurl to the bundle.
-build_component libtatsu 1.0.5 \
-  "https://github.com/libimobiledevice/libtatsu/releases/download/1.0.5/libtatsu-1.0.5.tar.bz2" \
-  "536fa228b14f156258e801a7f4d25a3a9dd91bb936bf6344e23171403c57e440" \
-  --enable-static --disable-shared
+# (src/) never links it. Build a stub .pc (as the Windows path does) instead of
+# the real library, which would pull in libcurl and a runtime dependency on it.
+mkdir -p "$prefix/lib/pkgconfig"
+cat > "$prefix/lib/pkgconfig/libtatsu-1.0.pc" <<'PC'
+prefix=/nonexistent
+exec_prefix=${prefix}
+libdir=${exec_prefix}/lib
+includedir=${prefix}/include
+
+Name: libtatsu
+Description: build-time-only stub (the simpleidevice engine does not link libtatsu)
+Version: 1.0.5
+Libs:
+Cflags:
+PC
 
 # ------------------------------------------------------- simpleidevice engine
 # The fork adds the sid_* in-process API on top of libimobiledevice. Only its
 # shared library is built (--disable-static); the static dependency archives
 # installed above are linked into it.
+# Prevent autotools from regenerating maintainer files with a version that may
+# not be installed on the build host.
+touch "$sid_src"/aclocal.m4 "$sid_src"/configure
+find "$sid_src" -name 'Makefile.in' -exec touch {} +
 echo "[+] building simpleidevice engine (${arch_flags:-native})"
 (
   export CFLAGS="$cflags"

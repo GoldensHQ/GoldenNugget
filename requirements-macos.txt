@@ -4,5 +4,8 @@
 cryptography==50.0.0
 # Use the portable universal wheel, without Intel-only optional AES modules.
 pycryptodome==4.0.0
+# cffi is cryptography's runtime dependency; it ships a native extension that
+# prepare_macos_universal.py universalizes from the per-arch wheels.
+cffi==2.1.1
 # PyYAML is installed from requirements.txt; the Universal2 build drops its
 # arch-specific optional _yaml extension and uses the pure-Python fallback.
