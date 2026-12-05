@@ -120,7 +120,7 @@ else
 fi
 
 mkdir -p "$build_root" "$prefix" "$output"
-export PKG_CONFIG_PATH="$prefix/lib/pkgconfig:$openssl_prefix/lib/pkgconfig"
+export PKG_CONFIG_PATH="$prefix/lib/pkgconfig:$openssl_prefix/lib/pkgconfig:/opt/local/lib/pkgconfig"
 
 check_sha() { # file sha256
   if command -v sha256sum >/dev/null 2>&1; then
