@@ -74,6 +74,18 @@ def _rcc_tool_binaries():
 
 
 rcc = shutil.which("pyside6-rcc")
+# The build steps invoke compile.py with the venv interpreter directly
+# (e.g. `.build-env\Scripts\python.exe compile.py` on Windows) without
+# putting the venv's bin/Scripts directory on PATH, so shutil.which misses
+# the pyside6-rcc wrapper even though it ships next to the interpreter.
+# Fall back to the sibling of sys.executable so rcc can still launch.
+if not rcc:
+    _sibling = os.path.join(
+        os.path.dirname(sys.executable),
+        "pyside6-rcc" + (".exe" if os.name == "nt" else ""),
+    )
+    if os.path.isfile(_sibling):
+        rcc = _sibling
 if rcc and not _rcc_tool_binaries():
     rcc = None
 try:
