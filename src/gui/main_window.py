@@ -387,7 +387,7 @@ class MainWindow(QtWidgets.QMainWindow, DeviceBarMixin, SettingsMixin,
 
         # The initial themed global stylesheet is applied earlier (before the
         # pages are built) so the tree is polished once, not twice.
-        from src.gui.liquid.experience import LiquidExperience
+        from src.gui.experience import LiquidExperience
         self.liquid = LiquidExperience(self)
         self._control_prewarm = QtCore.QTimer(self)
         self._control_prewarm.setSingleShot(True)
