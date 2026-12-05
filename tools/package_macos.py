@@ -34,6 +34,10 @@ def main():
         set_dylib_dependency_paths(str(target), '@loader_path')
         sign_binary(str(target), None, None)
     # Read application version without importing the application.
+    # ``src/version.py`` imports ``src.beta_channel``, so the repo root must be
+    # importable when it is exec'd (the script's own dir is ``tools/``).
+    if str(ROOT) not in sys.path:
+        sys.path.insert(0, str(ROOT))
     namespace = {}
     exec((ROOT / 'src/version.py').read_text(), namespace)
     plist = APP / 'Contents/Info.plist'
