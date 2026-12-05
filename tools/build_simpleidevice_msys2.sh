@@ -162,6 +162,11 @@ fi
 # Prove the freshly built engine loads and exposes the sid_* API (same gate as
 # the app's `engine_status`). ``python`` is the build environment's interpreter.
 py="${PYTHON:-python}"
+# Resolve a relative interpreter path against the repo root before we cd into
+# the build directory below.
+if [[ "$py" != /* && "$py" != *:* && -x "$REPO_ROOT/$py" ]]; then
+  py="$REPO_ROOT/$py"
+fi
 if command -v "$py" >/dev/null 2>&1; then
   echo "[+] verifying the engine loads"
   # Run the import check from a directory that does not contain a

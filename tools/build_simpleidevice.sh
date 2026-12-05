@@ -444,6 +444,12 @@ copy_license "$build_root/openssl-$openssl_version/LICENSE.txt" openssl-Apache-2
 # ``engine_status`` is the exact gate the app and the CI smoke test use.
 echo "[+] verifying the engine loads"
 py="${PYTHON:-python}"
+# Resolve a relative interpreter path against the repo root BEFORE we cd into
+# the build directory below; otherwise the verify step looks for the venv under
+# the build tree and fails with "No such file or directory".
+if [[ "$py" != /* && "$py" != *:* && -x "$REPO_ROOT/$py" ]]; then
+  py="$REPO_ROOT/$py"
+fi
 if ! command -v "$py" >/dev/null 2>&1; then
   echo "error: no python interpreter found (set PYTHON=/path/to/python)" >&2
   exit 1
