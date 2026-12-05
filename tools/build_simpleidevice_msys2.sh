@@ -25,7 +25,15 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$REPO_ROOT"
 output="$REPO_ROOT/idevice"
-build_root="${RUNNER_TEMP:-${TMPDIR:-/tmp}}/goldennugget-simpleidevice-win"
+# RUNNER_TEMP arrives as a Windows path (e.g. D:\a\_temp) inside the MSYS2
+# shell, which libtool rejects ("argument to -rpath is not absolute") because
+# the backslashes are consumed as escapes. Normalize it to a POSIX path.
+if [ -n "${RUNNER_TEMP:-}" ] && command -v cygpath >/dev/null 2>&1; then
+  _runner_temp="$(cygpath -u "$RUNNER_TEMP")"
+else
+  _runner_temp="${RUNNER_TEMP:-${TMPDIR:-/tmp}}"
+fi
+build_root="${_runner_temp}/goldennugget-simpleidevice-win"
 prefix="$build_root/prefix"
 sid_src="$REPO_ROOT/src/simpleidevice"
 

@@ -364,10 +364,13 @@ if [ "$host" = darwin ]; then
   # machine (the very failure mode that made the old release unportable).
   install_name_tool -id "@loader_path/$plist_name" "$output/$plist_name"
   install_name_tool -id "@loader_path/$main_name" "$output/$main_name"
-  old_plist="$(otool -L "$output/$main_name" | awk 'NR>1 {print $1}' | grep 'libplist' || true)"
-  if [ -n "$old_plist" ]; then
+  # The engine may reference libplist by its build-tree install name (a full
+  # path into $prefix/lib). Rewrite every such reference (universal binaries
+  # print one per architecture) so the bundle resolves its sibling copy.
+  while IFS= read -r old_plist; do
+    [ -z "$old_plist" ] && continue
     install_name_tool -change "$old_plist" "@loader_path/$plist_name" "$output/$main_name"
-  fi
+  done < <(otool -L "$output/$main_name" | grep -oE '[^ ]*libplist[^ ]*\.dylib' | sort -u)
   # Ad-hoc signing is required for dyld to load rewritten libraries on Apple
   # silicon (an invalid page hash aborts the process).
   for lib in "$output"/*.dylib; do
