@@ -40,7 +40,15 @@ import traceback
 from typing import Callable, Optional
 from urllib.parse import quote
 
-from simpleidevice.exceptions import NotEnoughDiskSpaceError
+# The native device engine is optional for *reporting*. A partial bundle (the
+# 10.0 Windows beta shipped without the simpleidevice submodules) or a CLI-only
+# install must still be able to classify and print an error: importing the
+# class unconditionally raised ModuleNotFoundError at import time and killed the
+# app before it could write a log or show the crash dialog.
+try:
+    from simpleidevice.exceptions import NotEnoughDiskSpaceError
+except Exception:  # noqa: BLE001 - any import failure means "engine absent"
+    NotEnoughDiskSpaceError = None  # type: ignore[assignment]
 
 from src.controllers.nugget_logger import get_log_path, get_log_tail
 from src.exceptions.device_errors import is_connection_error, is_device_locked_error
@@ -48,6 +56,12 @@ from src.exceptions.nugget_exception import BackupDiskSpaceError
 from src.utils.i18n import QT_TRANSLATE_NOOP
 
 logger = logging.getLogger("GoldenNugget.crash")
+
+#: Failures that deserve the "not enough disk space" text. The engine's class is
+#: only part of the tuple when it actually imported.
+_DISK_SPACE_ERRORS = (BackupDiskSpaceError,) + (
+    (NotEnoughDiskSpaceError,) if isinstance(NotEnoughDiskSpaceError, type) else ()
+)
 
 ISSUES_URL = "https://github.com/GoldensHQ/GoldenNugget/issues/new"
 
@@ -135,7 +149,7 @@ def _classify(exc_type, exc_value) -> dict:
     if is_device_locked_error(exc_value):
         severity, fault, friendly = QT_TRANSLATE_NOOP("Nugget", "Moderate"), QT_TRANSLATE_NOOP("Nugget", "Your device"), \
             QT_TRANSLATE_NOOP("Nugget", "Your device is locked. Unlock it and keep it awake, then try again.")
-    elif issubclass(exc_type, (BackupDiskSpaceError, NotEnoughDiskSpaceError)):
+    elif issubclass(exc_type, _DISK_SPACE_ERRORS):
         severity, fault, friendly = QT_TRANSLATE_NOOP("Nugget", "Moderate"), QT_TRANSLATE_NOOP("Nugget", "Your computer's storage"), \
             (msg or QT_TRANSLATE_NOOP("Nugget", "The backup drive does not have enough free disk space. "
              "Free space or choose another backup location in Settings."))

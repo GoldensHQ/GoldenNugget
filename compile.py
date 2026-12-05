@@ -131,6 +131,24 @@ args = [
     # the real package. Collect every lazily-imported service as well.
     '--paths=src/simpleidevice/python',
     '--collect-all=simpleidevice',
+    # --collect-all degrades to the bare package when importing a submodule
+    # raises during collection, and PyInstaller only warns. The 10.0 Windows
+    # beta shipped exactly that (one `simpleidevice` entry, no submodules) and
+    # the app died at import of `simpleidevice.exceptions`. Pin the submodules
+    # the app imports as well, so a missing one is a visible build problem.
+    '--collect-submodules=simpleidevice',
+    '--hidden-import=simpleidevice.exceptions',
+    '--hidden-import=simpleidevice.lockdown',
+    '--hidden-import=simpleidevice.service_connection',
+    '--hidden-import=simpleidevice.ca',
+    '--hidden-import=simpleidevice.usbmux',
+    '--hidden-import=simpleidevice.irecv_devices',
+    '--hidden-import=simpleidevice.services.afc',
+    '--hidden-import=simpleidevice.services.diagnostics',
+    '--hidden-import=simpleidevice.services.installation_proxy',
+    '--hidden-import=simpleidevice.services.mobile_config',
+    '--hidden-import=simpleidevice.services.mobilebackup2',
+    '--hidden-import=simpleidevice.services.springboard',
     '--add-data=files/:files',
     '--hidden-import=src.qt.resources_rc',
     '--add-data=src/qt:src/qt',
@@ -333,7 +351,66 @@ _idevice_licenses = os.path.join(_idevice_dir, "licenses")
 if os.path.isdir(_idevice_licenses):
     args.append(f"--add-data={_idevice_licenses}{os.pathsep}idevice/licenses")
 
-PyInstaller.__main__.run(args)
+
+# --- Build-time engine env (PyInstaller imports what it analyses) ----------
+# PyInstaller imports each package it collects or hidden-imports. The engine's
+# ctypes layer needs a loadable libimobiledevice/libplist, so point the loaders
+# at ./idevice exactly like src/__init__.py does at runtime. Without this the
+# simpleidevice submodules can fail to import during collection and be dropped
+# from the bundle with only a warning.
+def _engine_image(prefix):
+    for _name in sorted(os.listdir(_idevice_dir)):
+        _low = _name.lower()
+        if _low.startswith(prefix) and (_low.endswith((".dll", ".dylib")) or ".so" in _low):
+            return os.path.join(_idevice_dir, _name)
+    return None
+
+
+_build_engine_lib = _engine_image("libimobiledevice-1.0")
+_build_engine_plist = _engine_image("libplist-2.0")
+if _build_engine_lib:
+    os.environ.setdefault("SIMPLEIDEVICE_LIBRARY", _build_engine_lib)
+if _build_engine_plist:
+    os.environ.setdefault("SIMPLEIDEVICE_PLIST_LIBRARY", _build_engine_plist)
+_idevice_dll_handle = None
+if os.name == "nt" and hasattr(os, "add_dll_directory"):
+    try:
+        # The engine's DLLs import each other by name; keep the handle alive.
+        _idevice_dll_handle = os.add_dll_directory(_idevice_dir)
+    except OSError:
+        pass
+
+
+# --- src/gui/liquid: materialise the submodule symlink for analysis --------
+# src/gui/liquid is a symlink into the awesomeui submodule. A checkout without
+# symlink support (Windows, a source ZIP) materialises it as a text file, so
+# PyInstaller sees no package there and the frozen app ships without ANY liquid
+# module: the 10.0 Windows beta died at import of src/gui/widgets.py
+# (`from src.gui.liquid.controls import ...`) and never reached its log. Copy
+# the real tree in for the build, then put the checkout back.
+_repo_root = os.path.dirname(os.path.abspath(__file__))
+_liquid_link = os.path.join(_repo_root, "src", "gui", "liquid")
+_liquid_real = os.path.join(_repo_root, "awesomeui", "liquid")
+_liquid_saved = None
+_liquid_copied = False
+if not os.path.isdir(_liquid_link) and os.path.isdir(_liquid_real):
+    if os.path.exists(_liquid_link):
+        with open(_liquid_link, "rb") as _fh:
+            _liquid_saved = _fh.read()
+        os.remove(_liquid_link)
+    shutil.copytree(_liquid_real, _liquid_link)
+    _liquid_copied = True
+    print(f"[+] Materialised src/gui/liquid from {_liquid_real} for the build")
+
+try:
+    PyInstaller.__main__.run(args)
+finally:
+    if _liquid_copied:
+        shutil.rmtree(_liquid_link, ignore_errors=True)
+        if _liquid_saved is not None:
+            with open(_liquid_link, "wb") as _fh:
+                _fh.write(_liquid_saved)
+        print("[+] Restored the src/gui/liquid checkout entry")
 
 # The loaders look in sys._MEIPASS/idevice, which is Contents/Frameworks/idevice
 # inside a macOS .app and _internal/idevice in a onedir bundle elsewhere.
@@ -362,6 +439,55 @@ if not _engine_lib:
         "launch but fail on the first device operation."
     )
 print(f"[+] Verified simpleidevice engine in bundle: {_engine_lib}")
+
+
+# --- Verify the frozen app carries the modules it imports at startup -------
+# A bundle that silently loses package subtrees still "builds". The 10.0
+# Windows beta shipped with only the bare `simpleidevice` package (no
+# submodules) and no src.gui.liquid at all, then exited at import with
+# `ModuleNotFoundError: No module named 'simpleidevice.exceptions'` - before the
+# crash handler or the session log existed, so the user saw nothing at all.
+_REQUIRED_BUNDLED_MODULES = (
+    "simpleidevice",
+    "simpleidevice.exceptions",
+    "src.gui.liquid",
+    "src.gui.liquid.controls",
+)
+
+
+def _bundled_pyz_modules(exe_path):
+    from PyInstaller.archive.readers import CArchiveReader
+
+    archive = CArchiveReader(exe_path)
+    inner = next((name for name in archive.toc
+                  if name.upper().startswith("PYZ")), None)
+    if inner is None:
+        return set()
+    return set(archive.open_embedded_archive(inner).toc.keys())
+
+
+_exe_candidates = (
+    os.path.join("dist", "GoldenNugget.app", "Contents", "MacOS", "GoldenNugget"),
+    os.path.join("dist", "GoldenNugget", "GoldenNugget.exe"),
+    os.path.join("dist", "GoldenNugget", "GoldenNugget"),
+)
+_exe_path = next((p for p in _exe_candidates if os.path.isfile(p)), None)
+if _exe_path is None:
+    raise SystemExit(
+        "[!] could not find the frozen executable to verify its modules "
+        "(checked: " + ", ".join(_exe_candidates) + ")"
+    )
+_bundled_modules = _bundled_pyz_modules(_exe_path)
+_missing_modules = [m for m in _REQUIRED_BUNDLED_MODULES if m not in _bundled_modules]
+if _missing_modules:
+    raise SystemExit(
+        "[!] the frozen bundle is missing modules the app imports at startup: "
+        + ", ".join(_missing_modules)
+        + "\n    Check the PyInstaller analysis warnings; a source tree without the "
+          "awesomeui/simpleidevice submodules cannot produce a usable bundle."
+    )
+print(f"[+] Verified startup modules in the bundled PYZ: "
+      f"{', '.join(_REQUIRED_BUNDLED_MODULES)}")
 
 if os.name == 'nt' and python3t_dll:
     bundled_paths = [

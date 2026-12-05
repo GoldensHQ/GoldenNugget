@@ -12,7 +12,29 @@ except ImportError:
     _sid = os.path.join(_root, "src", "simpleidevice", "python")
     if _sid not in sys.path:
         sys.path.insert(0, _sid)
-    import simpleidevice.exceptions as pm3_exc
+    try:
+        import simpleidevice.exceptions as pm3_exc
+    except ImportError:
+        # The engine can be missing entirely (a partial bundle, a CLI-only
+        # install). This module sits on the startup path through
+        # src.exceptions.crash_handler, so a hard failure here would kill the
+        # app before it could report anything: classify without it instead.
+        pm3_exc = None  # type: ignore[assignment]
+
+
+class _MissingEngineError(Exception):
+    """Never raised: stands in for engine errors that cannot exist without it."""
+
+
+if pm3_exc is None:
+    class _EngineErrorsStub:
+        ConnectionTerminatedError = _MissingEngineError
+        MuxException = _MissingEngineError
+        DeviceNotFoundError = _MissingEngineError
+        ConnectionFailedError = _MissingEngineError
+        IncorrectModeError = _MissingEngineError
+
+    pm3_exc = _EngineErrorsStub()  # type: ignore[assignment]
 
 
 def is_find_my_error(exc: BaseException | None) -> bool:
