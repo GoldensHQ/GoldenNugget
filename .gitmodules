@@ -5,3 +5,7 @@
 	path = awesomeui
 	url = https://github.com/GoldensHQ/awesomeUI.git
 	branch = main
+[submodule "simpleidevice"]
+	path = src/simpleidevice
+	url = https://github.com/GoldensHQ/simpleidevice.git
+	branch = main

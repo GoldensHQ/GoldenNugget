@@ -47,6 +47,7 @@ from simpleidevice.exceptions import NotEnoughDiskSpaceError
 from simpleidevice.lockdown import LockdownClient
 
 from src.devicemanagement.progress_status import BackupStatus
+from src.exceptions.device_errors import is_connection_error
 from src.exceptions.nugget_exception import (
     BackupDiskSpaceError,
     BackupStorageError,

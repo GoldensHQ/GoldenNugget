@@ -19,7 +19,6 @@ import sys
 import traceback
 from typing import Optional
 
-import simpleidevice.service_connection as _sc
 try:
     import idevice_bindings  # noqa: F401
 except ImportError:  # pragma: no cover
@@ -29,6 +28,15 @@ except ImportError:  # pragma: no cover
         sys.path.insert(0, _root)
     import idevice_bindings  # noqa: F401
 from idevice_bindings import usbmux  # migrated: was pymobiledevice3.usbmux
+try:
+    import simpleidevice.service_connection as _sc  # noqa: F401
+except ImportError:
+    import os, sys
+    _root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
+    _sid = os.path.join(_root, "src", "simpleidevice", "python")
+    if _sid not in sys.path:
+        sys.path.insert(0, _sid)
+    import simpleidevice.service_connection as _sc  # noqa: F401
 from simpleidevice.exceptions import (
     AccessDeniedError,
     ConnectionTerminatedError,

@@ -3,7 +3,15 @@ import asyncio
 import plistlib
 import re
 
-import simpleidevice.exceptions as pm3_exc
+try:
+    import simpleidevice.exceptions as pm3_exc
+except ImportError:
+    import os, sys
+    _root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+    _sid = os.path.join(_root, "src", "simpleidevice", "python")
+    if _sid not in sys.path:
+        sys.path.insert(0, _sid)
+    import simpleidevice.exceptions as pm3_exc
 
 
 def is_find_my_error(exc: BaseException | None) -> bool:
