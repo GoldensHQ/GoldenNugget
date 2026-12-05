@@ -21,17 +21,21 @@ from typing import Optional
 
 try:
     import idevice_bindings  # noqa: F401
-except ImportError:  # pragma: no cover
-    import os, sys
-    _root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
-    if _root not in sys.path:
-        sys.path.insert(0, _root)
+except ImportError:  # pragma: no cover - src/__init__ normally handles this
+    import os
+    import sys
+    _bindings_root = os.path.abspath(os.path.join(
+        os.path.dirname(__file__), "..", "idevice_bindings"))
+    if _bindings_root not in sys.path:
+        sys.path.append(_bindings_root)
     import idevice_bindings  # noqa: F401
 from idevice_bindings import usbmux  # migrated: was pymobiledevice3.usbmux
+
 try:
     import simpleidevice.service_connection as _sc  # noqa: F401
 except ImportError:
-    import os, sys
+    import os
+    import sys
     _root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
     _sid = os.path.join(_root, "src", "simpleidevice", "python")
     if _sid not in sys.path:

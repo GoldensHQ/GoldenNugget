@@ -15,16 +15,19 @@ from typing import Optional
 # Make the standalone bindings importable when running from the worktree root.
 try:
     import idevice_bindings  # noqa: F401
-except ImportError:  # pragma: no cover - fallback for frozen/packaged layouts
-    import os, sys
+except ImportError:  # pragma: no cover - src/__init__ normally handles this
+    import os
+    import sys
     _here = os.path.dirname(os.path.abspath(__file__))
-    # worktree root is four levels up from src/devicemanagement
-    _root = os.path.abspath(os.path.join(_here, "..", "..", ".."))
-    if _root not in sys.path:
-        sys.path.insert(0, _root)
+    # the bindings submodule lives next to this package's parent: src/
+    _bindings_root = os.path.abspath(os.path.join(_here, "..", "idevice_bindings"))
+    if _bindings_root not in sys.path:
+        sys.path.append(_bindings_root)
     import idevice_bindings  # noqa: F401
 
-from idevice_bindings.compat.golden_nugget import lockdown_session as _compat_lockdown_session
+from idevice_bindings.compat.golden_nugget import (
+    lockdown_session as _compat_lockdown_session,
+)
 
 
 @asynccontextmanager
