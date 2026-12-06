@@ -413,6 +413,11 @@ if os.path.isdir(_sid_python):
     else:
         _shadow_kind = "absent"
     print(f"[i] repository-root simpleidevice entry: {_shadow_kind}")
+    # --collect-all can only work when the submodules are enumerable here.
+    import pkgutil
+    _sid_subs = sorted(m.name for m in pkgutil.iter_modules(_sid_pkg.__path__))
+    print(f"[i] pkgutil sees {len(_sid_subs)} submodules under "
+          f"{_sid_pkg.__path__[0]}: {', '.join(_sid_subs[:6]) or 'none'}")
 else:
     print(f"[!] simpleidevice python tree not found: {_sid_python}")
 
@@ -454,9 +459,35 @@ if not os.path.isdir(_liquid_link) and os.path.isdir(_liquid_real):
     _liquid_copied = True
     print(f"[+] Materialised src/gui/liquid from {_liquid_real} for the build")
 
+# --- Keep the repository-root simpleidevice entry out of the analysis ------
+# The checkout carries `simpleidevice` at the repository root as a symlink to
+# the submodule's python tree (a junction, or a plain file where symlinks are
+# unavailable). PyInstaller searches the script's directory first, so the
+# package was analysed through that entry and, on the Windows runner, none of
+# its submodules could be resolved: every hidden import and --collect-all
+# collection came back empty, and the bundle shipped without the engine.
+# --paths already exposes the real tree, so move the shadow aside and restore
+# it once the build is done.
+_sid_shadow = os.path.join(_repo_root, "simpleidevice")
+_sid_shadow_backup = _sid_shadow + ".build-shadow"
+_sid_shadow_moved = False
+if os.path.lexists(_sid_shadow) and os.path.isdir(_sid_python):
+    try:
+        os.replace(_sid_shadow, _sid_shadow_backup)
+        _sid_shadow_moved = True
+        print("[+] Moved the repository-root simpleidevice entry aside for the build")
+    except OSError as exc:
+        print(f"[!] could not move {_sid_shadow} aside: {exc}")
+
 try:
     PyInstaller.__main__.run(args)
 finally:
+    if _sid_shadow_moved:
+        try:
+            os.replace(_sid_shadow_backup, _sid_shadow)
+            print("[+] Restored the repository-root simpleidevice entry")
+        except OSError as exc:
+            print(f"[!] could not restore {_sid_shadow}: {exc}")
     if _liquid_copied:
         shutil.rmtree(_liquid_link, ignore_errors=True)
         if _liquid_saved is not None:
@@ -537,6 +568,14 @@ if _exe_path is None:
 _bundled_modules = _bundled_pyz_modules(_exe_path)
 _missing_modules = [m for m in _REQUIRED_BUNDLED_MODULES if m not in _bundled_modules]
 if _missing_modules:
+    # The analysis warnings name every import PyInstaller could not resolve.
+    _warn_txt = os.path.join("build", "GoldenNugget", "warn-GoldenNugget.txt")
+    if os.path.isfile(_warn_txt):
+        with open(_warn_txt, encoding="utf-8", errors="replace") as _fh:
+            _warn_lines = [ln for ln in _fh
+                           if "simpleidevice" in ln or "liquid" in ln]
+        print("[i] analysis warnings for the affected packages:")
+        print("".join(_warn_lines[:40]) or "(none)")
     raise SystemExit(
         "[!] the frozen bundle is missing modules the app imports at startup: "
         + ", ".join(_missing_modules)
