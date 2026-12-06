@@ -381,8 +381,43 @@ if os.name == "nt" and hasattr(os, "add_dll_directory"):
         pass
 
 
-# --- src/gui/liquid: materialise the submodule symlink for analysis --------
-# src/gui/liquid is a symlink into the awesomeui submodule. A checkout without
+# --- Prove the engine package is importable before PyInstaller sees it ------
+# PyInstaller resolves hidden imports and --collect-all by importing the parent
+# package first: if that import raises, every submodule is reported as "not
+# found" and the analysis quietly produces a bundle with no engine (the 10.0
+# Windows beta). Fail here with the real reason instead of a vague gate message.
+_sid_python = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                           "src", "simpleidevice", "python")
+if os.path.isdir(_sid_python):
+    if _sid_python not in sys.path:
+        sys.path.insert(0, _sid_python)
+    try:
+        import simpleidevice as _sid_pkg
+    except Exception as exc:  # noqa: BLE001 - report whatever the import raised
+        import traceback
+        traceback.print_exc()
+        raise SystemExit(
+            "[!] simpleidevice is not importable in this build environment "
+            f"({_sid_python}): {exc!r}. PyInstaller cannot collect it, so the "
+            "bundle would ship without the device engine.") from exc
+    print(f"[+] simpleidevice importable: {_sid_pkg.__file__}")
+    # A checkout that cannot create the repository-root symlink (Windows) puts
+    # something else there; name it so a shadowing copy is visible in the log.
+    _sid_shadow = os.path.join(os.path.dirname(os.path.abspath(__file__)), "simpleidevice")
+    if os.path.islink(_sid_shadow):
+        _shadow_kind = "symlink -> " + os.readlink(_sid_shadow)
+    elif os.path.isdir(_sid_shadow):
+        _shadow_kind = "directory (shadow copy)"
+    elif os.path.exists(_sid_shadow):
+        _shadow_kind = "plain file"
+    else:
+        _shadow_kind = "absent"
+    print(f"[i] repository-root simpleidevice entry: {_shadow_kind}")
+else:
+    print(f"[!] simpleidevice python tree not found: {_sid_python}")
+
+
+# --- src/gui/liquid: materialise the submodule symlink for analysis --------# src/gui/liquid is a symlink into the awesomeui submodule. A checkout without
 # symlink support (Windows, a source ZIP) materialises it as a text file, so
 # PyInstaller sees no package there and the frozen app ships without ANY liquid
 # module: the 10.0 Windows beta died at import of src/gui/widgets.py
