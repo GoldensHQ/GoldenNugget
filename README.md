@@ -249,13 +249,15 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for contributions and [FORKING.md](FORKIN
 - [iTechExpert][iTechExpertTwitter] for various Springboard/Internal Options
 - [Mikasa-san][Mikasa-sanGitHub] for [Quiet Daemon][QuietDaemonGitHub]
 - [MiniVoidyy][MiniVoidyyGitHub] for the additional system and analytics daemon lists.
-- [doronz88][doronz88GitHub] for pymobiledevice3's restoring and device algorithms.
+- [libimobiledevice][libimobiledevice] and [simpleidevice][simpleidevice] for backup/restore library
 - [Qt Company][QtGitHub] for the PySide6 GUI library.
 - [FFmpeg contributors][FFmpegGitHub] and [Karl Kroening][kkroeningGitHub] for video processing and the ffmpeg-python bindings.
 - [OpenCV contributors][OpenCVGitHub] for image and video decoding.
 - [pillow-heif contributors][pillowHeifGitHub] for HEIF image decoding on Linux.
 - [mattisklein][mattiskleinGitHub] for the Siri AI eligibility archives from Project Linwood.
 
+[simpleidevice]: https://github.com/GoldensHQ/simpleidevice
+[libimobiledevice]: https://github.com/libimobiledevice
 [Prognosticate-X]: https://github.com/Prognosticate-X/
 [sbr]: https://github.com/Prognosticate-X/ios27-carrier-lockscreen-research
 [caplayground]: https://caplayground.vercel.app/wallpapers
