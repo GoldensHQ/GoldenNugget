@@ -151,6 +151,8 @@ args = [
     '--hidden-import=simpleidevice.services.springboard',
     '--add-data=files/:files',
     '--hidden-import=src.qt.resources_rc',
+    '--hidden-import=_cffi_backend',
+    '--collect-all=cffi',
     '--add-data=src/qt:src/qt',
     # Liquid glass panel icons are loaded at RUNTIME from the installed
     # package directory (Path(__file__).parent/'assets') by dock.py,

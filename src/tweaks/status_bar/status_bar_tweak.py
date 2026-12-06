@@ -1,12 +1,8 @@
-from cffi import FFI
-
 from src.utils.file_to_restore import FileToRestore
 
 from ..tweak_classes import Tweak
-from .status_setter import Setter, StatusBarItem
+from .status_setter import Setter, StatusBarItem, ffi
 from .statusbar_archive import ARCHIVE_DOMAIN, ARCHIVE_PATH, build_archive
-
-ffi = FFI()
 
 class StatusBarTweak(Tweak):
     def __init__(self):
