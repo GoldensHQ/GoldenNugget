@@ -391,13 +391,30 @@ if os.name == "nt" and hasattr(os, "add_dll_directory"):
 _repo_root = os.path.dirname(os.path.abspath(__file__))
 _liquid_link = os.path.join(_repo_root, "src", "gui", "liquid")
 _liquid_real = os.path.join(_repo_root, "awesomeui", "liquid")
+# The entry can be a real symlink (Unix checkout), a plain text file holding
+# the link target (checkout without symlink support) or a symlink that does not
+# resolve to that directory (a Windows runner link to the submodule). exists()
+# follows links and reports False for the unresolvable case while the entry is
+# still there, so probe with lexists() and remove whatever is actually present.
 _liquid_saved = None
+_liquid_saved_link = None
 _liquid_copied = False
 if not os.path.isdir(_liquid_link) and os.path.isdir(_liquid_real):
-    if os.path.exists(_liquid_link):
-        with open(_liquid_link, "rb") as _fh:
-            _liquid_saved = _fh.read()
-        os.remove(_liquid_link)
+    if os.path.lexists(_liquid_link):
+        if os.path.islink(_liquid_link):
+            try:
+                _liquid_saved_link = os.readlink(_liquid_link)
+            except OSError:
+                _liquid_saved_link = None
+        else:
+            with open(_liquid_link, "rb") as _fh:
+                _liquid_saved = _fh.read()
+        try:
+            os.unlink(_liquid_link)
+        except OSError:
+            shutil.rmtree(_liquid_link, ignore_errors=True)
+        if os.path.lexists(_liquid_link):
+            raise SystemExit(f"[!] Cannot clear {_liquid_link} to materialise the liquid UI")
     shutil.copytree(_liquid_real, _liquid_link)
     _liquid_copied = True
     print(f"[+] Materialised src/gui/liquid from {_liquid_real} for the build")
@@ -410,6 +427,11 @@ finally:
         if _liquid_saved is not None:
             with open(_liquid_link, "wb") as _fh:
                 _fh.write(_liquid_saved)
+        elif _liquid_saved_link is not None:
+            try:
+                os.symlink(_liquid_saved_link, _liquid_link)
+            except OSError:
+                pass
         print("[+] Restored the src/gui/liquid checkout entry")
 
 # The loaders look in sys._MEIPASS/idevice, which is Contents/Frameworks/idevice
