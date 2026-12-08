@@ -63,6 +63,10 @@ class IconThemesTweak(Tweak):
     def __init__(self):
         super().__init__(key=None)
         self.themes: list[IconTheme] = []
+        # WebClip folder restore paths that a reset must remove from the
+        # device. Populated by the GUI reset flow so an apply with no themes
+        # can still wipe the themed WebClips created earlier.
+        self.reset_webclip_folders: list[str] = []
 
     def uses_domains(self):
         # WebClip folders all live under HomeDomain.
@@ -240,7 +244,26 @@ class IconThemesTweak(Tweak):
     def apply_tweak(self, files_to_restore: list[FileToRestore],
                     output_dir: str = None,
                     update_label=lambda x: None):
-        if self.is_empty():
+        if self.is_empty() and not self.reset_webclip_folders:
+            return
+        # Reset path: wipe every themed WebClip folder we created earlier so
+        # the device's home screen returns to the stock icons.
+        if self.reset_webclip_folders:
+            update_label(QCoreApplication.tr("Resetting icon themes..."))
+            for folder in self.reset_webclip_folders:
+                files_to_restore.append(FileToRestore(
+                    contents=b"",
+                    restore_path=folder,
+                    domain="HomeDomain"
+                ))
+            self.reset_webclip_folders = []
+            # Drop the marker note as well.
+            files_to_restore.append(FileToRestore(
+                contents=b"",
+                restore_path="Library/WebClips/note",
+                domain="HomeDomain"
+            ))
+            update_label(QCoreApplication.tr("Adding icon themes..."))
             return
         update_label(QCoreApplication.tr("Generating icon themes..."))
         skipped = []
@@ -272,6 +295,16 @@ class IconThemesTweak(Tweak):
             files_to_restore.append(FileToRestore(
                 contents=data,
                 restore_path=f"{folder}/icon.png",
+                domain="HomeDomain"
+            ))
+        # Leave a note in WebClips recording which icons were themed, so the
+        # user can reset the themed icons later.
+        themed_ids = [t.bundle_id for t in self.themes
+                      if valid_bundle_identifier(t.bundle_id)]
+        if themed_ids:
+            files_to_restore.append(FileToRestore(
+                contents=("\n".join(themed_ids) + "\n").encode(),
+                restore_path="Library/WebClips/note",
                 domain="HomeDomain"
             ))
         if skipped:

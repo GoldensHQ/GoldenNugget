@@ -61,6 +61,8 @@ class _StorageThread(QThread):
         self.udid = udid
 
     def run(self):
+        from src.utils.thread_affinity import pin_backend_thread
+        pin_backend_thread()
         import asyncio
         asyncio.run(self._query())
 
@@ -1143,8 +1145,7 @@ class IOSHomePage(QWidget):
         card_layout.setAlignment(Qt.AlignHCenter)
 
         icon_res = FEATURE_ICONS.get(title, ":/icon/compass.svg")
-        from awesomeui.liquid.controls import MagnifyingArtwork
-        icon_lbl = MagnifyingArtwork(card)
+        icon_lbl = QLabel(card)
         icon_lbl.setFixedSize(140, 128)
         icon_lbl.setAlignment(Qt.AlignCenter)
         card._home_artwork_motion=icon_lbl

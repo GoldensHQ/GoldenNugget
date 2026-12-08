@@ -747,14 +747,20 @@ class NavigationMixin(_WindowBase):
         path = FEATURE_PAGE_ICONS.get(index, f":/icon/{icon}.svg" if icon else None)
         self.ios_nav.set_icon(path)
         page = self.page_at(index)
-        categories = []
-        seen = set()
-        for label, _ in self._page_section_targets(page) if page is not None else ():
-            if label in seen:
-                continue
-            seen.add(label)
-            categories.append((label, lambda p=page, name=label:
-                               self._jump_to_page_section(p, name)))
+        provider = getattr(page, "nav_categories", None) if page is not None else None
+        if callable(provider):
+            # Pages whose rows carry no section widgets (the QML-drawn Tweaks
+            # list) name their categories themselves.
+            categories = list(provider())
+        else:
+            categories = []
+            seen = set()
+            for label, _ in self._page_section_targets(page) if page is not None else ():
+                if label in seen:
+                    continue
+                seen.add(label)
+                categories.append((label, lambda p=page, name=label:
+                                   self._jump_to_page_section(p, name)))
         self.ios_nav.set_categories(categories)
         right = self._nav_right_actions.get(index)
         if right:

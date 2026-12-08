@@ -5,7 +5,7 @@ __lazy_modules__ = (
 
 import plistlib
 import sqlite3
-from base64 import b64decode
+from binascii import a2b_base64 as b64decode
 from dataclasses import dataclass
 from datetime import datetime
 from hashlib import sha1

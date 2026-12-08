@@ -1,13 +1,9 @@
-"""Wallpaper downloader dialog for the PosterBoard page.
+"""Wallpaper downloader dialog for the PosterBoard page (QML version).
 
-Lets the user browse and download wallpapers from Cowabunga and
-CaPlayground. Clicking a wallpaper downloads the ``.tendies`` file and
-imports it into the PosterBoard tweak immediately, so it shows up on the
-Tendies tab ready for Apply.
-
-Everything (catalog fetch, preview images, and the .tendies download) runs
-through ``QNetworkAccessManager`` so the UI stays responsive and there are
-no background ``QThread`` lifetime issues.
+Renders ``src/gui/qml/wallpaper_downloader.qml`` through a ``QQuickWidget``
+hosted in a ``QDialog``, with a Python ``QObject`` controller and a
+``QAbstractListModel`` providing the catalog. All catalog/preview/download
+logic lives here; the QML file is only the view.
 """
 
 import collections
@@ -18,406 +14,259 @@ import uuid
 
 from PySide6.QtCore import (
     QByteArray,
+    QAbstractListModel,
     QCoreApplication,
+    QModelIndex,
+    QObject,
     QSize,
     Qt,
     QTimer,
     QUrl,
+    Property,
+    Signal,
+    Slot,
 )
-from PySide6.QtGui import QMovie, QPixmap
+from PySide6.QtGui import QColor
 from PySide6.QtNetwork import QNetworkAccessManager, QNetworkReply, QNetworkRequest
-from PySide6.QtWidgets import (
-    QDialog,
-    QFrame,
-    QGridLayout,
-    QHBoxLayout,
-    QLabel,
-    QMessageBox,
-    QProgressBar,
-    QPushButton,
-    QScrollArea,
-    QVBoxLayout,
-    QWidget,
-)
+from PySide6.QtQml import QQmlContext
+from PySide6.QtQuickWidgets import QQuickWidget
+from PySide6.QtWidgets import QDialog, QVBoxLayout
 
-from awesomeui.liquid.choice_editor import GlassComboBox as QComboBox
-from src.gui.theme import ColorThemeManager, t
-from src.gui.widgets import IOSSearchField
+from src.gui.theme import ColorThemeManager
 from src.tweaks.tweaks import TweakID, tweaks
 from src.utils.paths import app_data_dir
 
 CARD_W = 150
 CARD_H = 300
 PREVIEW_H = 200
-
 CATALOG_TTL = 15 * 60
-
-# max concurrent preview downloads; everything past this waits in a queue so
-# fast long scrolls can't pile up hundreds of background image requests
 PREVIEW_CONCURRENCY = 10
 
 
-class _WallpaperCard(QFrame):
-    """A single wallpaper entry: preview + name + author, click to download."""
+class _WallpaperModel(QAbstractListModel):
+    PreviewPathRole = Qt.UserRole + 1
+    NameRole = Qt.UserRole + 2
+    AuthorRole = Qt.UserRole + 3
 
-    def __init__(self, wallpaper, on_click, parent=None):
+    def __init__(self, parent=None):
         super().__init__(parent)
-        ColorThemeManager.instance().theme_changed.connect(self._retheme)
-        self.wallpaper = wallpaper
-        self._on_click_cb = on_click
-        self.setCursor(Qt.PointingHandCursor)
-        self.setObjectName("wallpaperCard")
-        self._retheme()
-        self.setFixedSize(CARD_W, CARD_H)
+        self._items = []  # list of dicts: name, author, preview_path
 
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(8, 8, 8, 8)
-        layout.setSpacing(4)
+    def rowCount(self, parent=QModelIndex()):
+        return 0 if parent.isValid() else len(self._items)
 
-        self.preview_lbl = QLabel(self)
-        self.preview_lbl.setObjectName("wpPreview")
-        self.preview_lbl.setAlignment(Qt.AlignCenter)
-        self.preview_lbl.setFixedHeight(PREVIEW_H)
-        layout.addWidget(self.preview_lbl)
-        self._set_loading()
-        self._preview_movie = None
-        self._preview_path = None
-        self.preview_state = "none"
-        self._playback_suppressed = False
+    def data(self, index, role=Qt.DisplayRole):
+        if not index.isValid() or index.row() >= len(self._items):
+            return None
+        item = self._items[index.row()]
+        if role == self.PreviewPathRole:
+            return item.get("preview_path", "")
+        if role == self.NameRole:
+            return item.get("name", "")
+        if role == self.AuthorRole:
+            return item.get("author", "")
+        return None
 
-        name = QLabel(wallpaper.name, self)
-        name.setObjectName("wpName")
-        name.setWordWrap(True)
-        name.setAlignment(Qt.AlignCenter)
-        name.setMaximumHeight(36)
-        layout.addWidget(name)
+    def roleNames(self):
+        return {
+            self.PreviewPathRole: b"previewPath",
+            self.NameRole: b"name",
+            self.AuthorRole: b"author",
+        }
 
-        author = QLabel(wallpaper.author or " ", self)
-        author.setObjectName("wpAuthor")
-        author.setAlignment(Qt.AlignCenter)
-        author.setWordWrap(True)
-        author.setMaximumHeight(28)
-        layout.addWidget(author)
+    def set_items(self, items):
+        self.beginResetModel()
+        self._items = list(items)
+        self.endResetModel()
 
-        layout.addStretch()
-
-    def _retheme(self):
-        c = ColorThemeManager.instance().colors
-        self.setStyleSheet(f"""
-            QFrame#wallpaperCard {{
-                background-color: {c.bg_secondary};
-                border-radius: 12px;
-                border: none;
-            }}
-            QFrame#wallpaperCard:hover {{ background-color: {c.surface_hover}; }}
-            QLabel#wpName {{ color: {c.text_primary}; font-size: 13px; font-weight: 600; }}
-            QLabel#wpAuthor {{ color: {c.text_secondary}; font-size: 11px; }}
-            QLabel#wpPreview {{ background-color: {c.bg_tertiary}; border-radius: 8px; }}
-        """)
-
-    def _set_loading(self):
-        c = ColorThemeManager.instance().colors
-        self.preview_lbl.setText(QCoreApplication.translate("Nugget", "Loading..."))
-        self.preview_lbl.setStyleSheet(
-            f"background-color: {c.bg_tertiary}; border-radius: 8px;"
-            f"font-size: 13px; color: {c.text_disabled};"
-        )
-
-    def _set_placeholder(self):
-        c = ColorThemeManager.instance().colors
-        self.preview_lbl.setText("\U0001F5BC\ufe0f")
-        self.preview_lbl.setStyleSheet(
-            f"background-color: {c.bg_tertiary}; border-radius: 8px;"
-            f"font-size: 34px; color: {c.border};"
-        )
-
-    def set_preview_file(self, path):
-        """Show a cached preview from disk. Animated GIFs run via ``QMovie``
-        from the file (no raw bytes kept around); playback is suppressed
-        while the dialog is busy downloading, e.g. a .tendies."""
-        if not path or self.preview_state in ("ready", "failed"):
-            return
-        movie = QMovie(path, QByteArray())
-        if movie.isValid():
-            self.preview_state = "ready"
-            self._preview_movie = movie
-            self._preview_path = path
-            box = QSize(CARD_W - 16, PREVIEW_H)
-
-            def _fit_first_frame(*_):
-                size = movie.frameRect().size()
-                if not size.isEmpty():
-                    try:
-                        movie.setScaledSize(size.scaled(box, Qt.KeepAspectRatio))
-                        movie.frameChanged.disconnect(_fit_first_frame)
-                    except Exception:
-                        pass
-
-            movie.frameChanged.connect(_fit_first_frame)
-            self.preview_lbl.setMovie(movie)
-            if self.preview_lbl.isVisible():
-                self.start_playback()
-            return
-        pixmap = QPixmap(path)
-        if not pixmap.isNull():
-            self.preview_state = "ready"
-            self._preview_path = path
-            self.preview_lbl.setPixmap(pixmap.scaled(
-                CARD_W - 16, PREVIEW_H, Qt.KeepAspectRatio, Qt.SmoothTransformation))
-            return
-        self.preview_state = "failed"
-        self._set_placeholder()
-
-    def start_playback(self):
-        if self._playback_suppressed:
-            return
-        movie = self._preview_movie
-        if movie is not None:
-            try:
-                movie.jumpToFrame(0)  # QMovie won't resume from a stopped EOF
-            except Exception:
-                pass
-            movie.start()
-
-    def stop_playback(self):
-        movie = self._preview_movie
-        if movie is not None:
-            movie.stop()
-
-    def showEvent(self, event):
-        super().showEvent(event)
-        self.start_playback()
-
-    def hideEvent(self, event):
-        super().hideEvent(event)
-        self.stop_playback()
-
-    def mousePressEvent(self, event):
-        if self._on_click_cb:
-            self._on_click_cb(self.wallpaper)
-        super().mousePressEvent(event)
+    def update_preview_path(self, row, path):
+        if 0 <= row < len(self._items):
+            self._items[row]["preview_path"] = path
+            idx = self.index(row, 0)
+            self.dataChanged.emit(idx, idx, [self.PreviewPathRole])
 
 
-class WallpaperDownloaderDialog(QDialog):
-    """Browse + download wallpapers and import them into PosterBoard."""
+class _WallpaperController(QObject):
+    statusTextChanged = Signal(str)
+    progressVisibleChanged = Signal(bool)
+    progressChanged = Signal(float)
+    busyChanged = Signal(bool)
 
-    def __init__(self, window, parent=None):
+    def __init__(self, dialog, parent=None):
         super().__init__(parent)
-        ColorThemeManager.instance().theme_changed.connect(self._retheme)
-        self.window = window
-        self.setWindowTitle(QCoreApplication.translate("Nugget", "Download Wallpapers"))
-        self.setModal(True)
-        self.setFixedSize(760, 780)
-        self._retheme()
-
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(16, 16, 16, 16)
-        layout.setSpacing(12)
-
-        # Top row: source picker + category + search
-        top = QHBoxLayout()
-        top.setSpacing(10)
-
-        self.source_drp = QComboBox()
-        self.source_drp.addItem(QCoreApplication.translate("Nugget", "All"), "all")
-        self.source_drp.addItem(QCoreApplication.translate("Nugget", "Cowabunga"), "cowabunga")
-        self.source_drp.addItem(QCoreApplication.translate("Nugget", "CaPlayground"), "caplayground")
-        self.source_drp.currentIndexChanged.connect(self._on_source_changed)
-        top.addWidget(self.source_drp)
-
-        self.category_drp = QComboBox()
-        self.category_drp.currentTextChanged.connect(self._on_category_changed)
-        top.addWidget(self.category_drp)
-
-        self.search_box = IOSSearchField()
-        self.search_box.setPlaceholderText(QCoreApplication.translate("Nugget", "Search wallpapers..."))
-        self.search_box.textChanged.connect(self._apply_search)
-        top.addWidget(self.search_box, 1)
-
-        layout.addLayout(top)
-
-        # Status / progress area
-        c = ColorThemeManager.instance().colors
-        self.status_lbl = QLabel(QCoreApplication.translate("Nugget", "Loading..."))
-        self.status_lbl.setStyleSheet(f"color: {c.text_secondary}; font-size: 13px; background-color: transparent;")
-        layout.addWidget(self.status_lbl)
-
-        self.progress = QProgressBar()
-        self.progress.setRange(0, 0)
-        self.progress.setVisible(False)
-        layout.addWidget(self.progress)
-
-        # Grid scroll area
-        self.scroll = QScrollArea()
-        self.scroll.setWidgetResizable(True)
-        self._grid_host = QWidget()
-        self.grid = QGridLayout(self._grid_host)
-        self.grid.setContentsMargins(4, 4, 4, 4)
-        self.grid.setSpacing(12)
-        self.grid.setAlignment(Qt.AlignTop)
-        self.scroll.setWidget(self._grid_host)
-        self.scroll.verticalScrollBar().valueChanged.connect(
-            lambda *_: self._schedule_window_update())
-        layout.addWidget(self.scroll, 1)
-
-        # Bottom close button
-        close_btn = QPushButton(QCoreApplication.translate("Nugget", "Close"))
-        close_btn.setCursor(Qt.PointingHandCursor)
-        close_btn.setStyleSheet(t("primary_button"))
-        close_btn.clicked.connect(self.accept)
-        layout.addWidget(close_btn)
+        self._dialog = dialog
+        self._window = dialog.window
+        self._status_text = QCoreApplication.translate("Nugget", "Loading...")
+        self._progress_visible = True
+        self._progress = -1
+        self._busy = False
 
         self._all_wallpapers = []
         self._visible_wallpapers = []
-        self._cards = {}
-        self._grid_cols = 1
+        self._cards_state = {}  # row -> preview state
+        self._preview_replies = []
+        self._preview_queue = collections.deque()
         self._catalog_replies = []
         self._catalog_sources = set()
         self._merge_results = {}
         self._catalog_failed = {}
         self._fetch_gen = 0
-        self._preview_replies = []
-        # deque: the queue is drained from the front while the user scrolls a
-        # list that can hold hundreds of cards; list.pop(0) was O(n) per item.
-        self._preview_queue = collections.deque()
         self._download_reply = None
         self._download_wallpaper = None
-        self._busy = False
-        self._window_state = None
-        self._window_timer = None
-        self._virtualized = True
-        self._grid_total_rows = 0
-        # one manager per dialog; alive as long as the dialog is
+
         self._nam = QNetworkAccessManager(self)
 
         from src.controllers.wallpaper_api import (
             CaPlaygroundSource,
             CowabungaSource,
+            cached_preview_path,
+            wallpaper_cache_root,
         )
+        self._cache_root = wallpaper_cache_root()
         self._sources = {
             "cowabunga": CowabungaSource(),
             "caplayground": CaPlaygroundSource(),
         }
+        self._cached_preview_path = cached_preview_path
 
-        self._cache_root = self._init_cache()
+        self._model = _WallpaperModel(self)
+        self._source_id = "all"
+        self._category = ""
 
-        self._populate_categories()
-        self._fetch_wallpapers()
+        # kick off
+        QTimer.singleShot(0, self.fetch)
 
-    def _retheme(self):
-        c = ColorThemeManager.instance().colors
-        self.setStyleSheet(f"""
-            QDialog {{ background-color: {c.bg_elevated}; }}
-            QLabel {{ color: {c.text_primary}; }}
-            QComboBox {{
-                background-color: {c.bg_secondary};
-                border: none;
-                border-radius: 10px;
-                color: {c.text_primary};
-                font-size: 10.5pt;
-                padding: 8px 12px;
-                min-height: 24px;
-            }}
-            QComboBox::drop-down {{ border: none; width: 24px; }}
-            QComboBox QAbstractItemView {{
-                background-color: {c.surface_hover};
-                border: 1px solid {c.border};
-                border-radius: 10px;
-                color: {c.text_primary};
-                selection-background-color: {c.accent};
-            }}
-            QLineEdit {{
-                background-color: {c.bg_secondary};
-                border: none;
-                border-radius: 10px;
-                color: {c.text_primary};
-                font-size: 14px;
-                padding: 8px 12px;
-            }}
-            QScrollArea {{ background: transparent; border: none; }}
-            QProgressBar {{
-                background-color: {c.bg_secondary};
-                border-radius: 4px;
-                border: none;
-                height: 7px;
-                text-align: center;
-            }}
-            QProgressBar::chunk {{ background-color: {c.accent}; border-radius: 4px; }}
-        """)
+    # --- properties ---
+    def get_status_text(self):
+        return self._status_text
 
-    # --- source / category handling ---
+    def set_status_text(self, v):
+        if v != self._status_text:
+            self._status_text = v
+            self.statusTextChanged.emit(v)
 
-    def _populate_categories(self):
-        self.category_drp.blockSignals(True)
-        self.category_drp.clear()
-        if self.source_drp.currentData() == "cowabunga":
-            for cat in ("Custom", "Apple"):
-                self.category_drp.addItem(QCoreApplication.translate("Nugget", cat))
-        self.category_drp.setEnabled(self.source_drp.currentData() == "cowabunga")
-        self.category_drp.blockSignals(False)
+    statusText = Property(str, get_status_text, set_status_text, notify=statusTextChanged)
 
-    def _on_source_changed(self, *_):
-        self._populate_categories()
-        self._fetch_wallpapers()
+    def get_progress_visible(self):
+        return self._progress_visible
 
-    def _on_category_changed(self, *_):
-        self._fetch_wallpapers()
+    def set_progress_visible(self, v):
+        if v != self._progress_visible:
+            self._progress_visible = v
+            self.progressVisibleChanged.emit(v)
 
-    # --- local cache ---
+    progressVisible = Property(bool, get_progress_visible, set_progress_visible, notify=progressVisibleChanged)
 
-    def _init_cache(self):
-        from src.controllers.wallpaper_api import wallpaper_cache_root
-        return wallpaper_cache_root()
+    def get_progress(self):
+        return self._progress
 
-    def _hash_key(self, text):
-        return hashlib.md5(text.encode("utf-8")).hexdigest()
+    def set_progress(self, v):
+        if v != self._progress:
+            self._progress = v
+            self.progressChanged.emit(v)
 
-    def _catalog_cache_path(self, source_id, category):
-        return os.path.join(
-            self._cache_root, "catalog",
-            f"{source_id}_{self._hash_key(category or '')}.json")
+    progress = Property(float, get_progress, set_progress, notify=progressChanged)
 
-    def _read_catalog_cache(self, source_id, category):
-        path = self._catalog_cache_path(source_id, category)
-        try:
-            if time.time() - os.path.getmtime(path) > CATALOG_TTL:
-                return None
-            with open(path, "r", encoding="utf-8") as f:
-                return self._sources[source_id].parse(f.read())
-        except Exception:
-            return None
+    def get_busy(self):
+        return self._busy
 
-    def _write_catalog_cache(self, source_id, category, raw):
-        try:
-            with open(self._catalog_cache_path(source_id, category), "w",
-                      encoding="utf-8") as f:
-                f.write(raw)
-        except OSError:
-            pass
+    def set_busy(self, v):
+        if v != self._busy:
+            self._busy = v
+            self.busyChanged.emit(v)
 
-    def _preview_cache_path(self, url):
-        from src.controllers.wallpaper_api import cached_preview_path
-        return cached_preview_path(url)
+    busy = Property(bool, get_busy, set_busy, notify=busyChanged)
 
-    # --- catalog fetching (async via QNetworkAccessManager) ---
+    def model(self):
+        return self._model
 
-    def _fetch_wallpapers(self):
+    # --- slots ---
+    @Slot(int)
+    def onSourceChanged(self, index):
+        if index == 0:
+            self._source_id = "all"
+        elif index == 1:
+            self._source_id = "cowabunga"
+        else:
+            self._source_id = "caplayground"
+        self.fetch()
+
+    @Slot(str)
+    def onCategoryChanged(self, text):
+        self._category = text
+        self.fetch()
+
+    @Slot(str)
+    def applySearch(self, text):
+        term = text.strip().lower()
+        if not term:
+            self._visible_wallpapers = list(self._all_wallpapers)
+        else:
+            self._visible_wallpapers = [
+                w for w in self._all_wallpapers
+                if term in w.name.lower() or term in w.author.lower()]
+        self._rebuild_model()
+
+    @Slot(int)
+    def cardClicked(self, index):
+        if self._busy:
+            return
+        if index < 0 or index >= len(self._visible_wallpapers):
+            return
+        wp = self._visible_wallpapers[index]
+        self.set_busy(True)
+        self.set_status_text(QCoreApplication.translate("Nugget", "Downloading {}...").format(wp.name))
+        self.set_progress_visible(True)
+        self.set_progress(-1)
+        self._download_wallpaper = wp
+        self._download_reply = self._nam.get(QNetworkRequest(QUrl(wp.download_url)))
+        self._download_reply.downloadProgress.connect(self._on_download_progress)
+        self._download_reply.finished.connect(self._on_download_finished)
+
+    @Slot(int)
+    def requestPreview(self, index):
+        # map visible index -> row in model (same order)
+        if index < 0 or index >= len(self._visible_wallpapers):
+            return
+        # find model row
+        # model rows correspond to _visible_wallpapers order
+        if index in self._cards_state and self._cards_state[index] != "none":
+            return
+        path = self._cached_preview_path(self._visible_wallpapers[index].preview_url)
+        if os.path.exists(path):
+            self._model.update_preview_path(index, path)
+            self._cards_state[index] = "ready"
+            return
+        if len(self._preview_replies) >= PREVIEW_CONCURRENCY:
+            self._cards_state[index] = "queued"
+            self._preview_queue.append(index)
+            return
+        self._cards_state[index] = "loading"
+        reply = self._nam.get(QNetworkRequest(QUrl(self._visible_wallpapers[index].preview_url)))
+        self._preview_replies.append((reply, index, path))
+        reply.finished.connect(lambda r=reply, i=index, p=path: self._on_preview_reply(r, i, p))
+
+    @Slot()
+    def closeDialog(self):
+        self._dialog.accept()
+
+    @Slot()
+    def fetch(self):
         self._abort_inflight()
         self._fetch_gen += 1
         gen = self._fetch_gen
-        source_id = self.source_drp.currentData()
-        category = self.category_drp.currentText() if source_id == "cowabunga" else ""
+        source_id = self._source_id
+        category = self._category if source_id == "cowabunga" else ""
 
-        self.status_lbl.setText(QCoreApplication.translate("Nugget", "Loading wallpapers..."))
-        self.progress.setVisible(True)
-        self._clear_cards()
+        self.set_status_text(QCoreApplication.translate("Nugget", "Loading wallpapers..."))
+        self.set_progress_visible(True)
+        self.set_progress(-1)
         self._merge_results = {}
         self._catalog_failed = {}
         self._catalog_sources = set()
 
         targets = []
         if source_id == "all":
-            # Dedup prefers cowabunga (already sorted by that name below).
             for sid in ("cowabunga", "caplayground"):
                 targets.append((sid, "Custom" if sid == "cowabunga" else ""))
         elif source_id in self._sources:
@@ -440,24 +289,51 @@ class WallpaperDownloaderDialog(QDialog):
         if self._catalog_sources and not self._catalog_replies:
             self._finish_catalog_load()
         elif not self._catalog_sources and not self._catalog_replies:
-            self._on_load_failed(
-                "; ".join(str(v) for v in self._catalog_failed.values())
-                or "unknown")
+            self._on_load_failed("; ".join(str(v) for v in self._catalog_failed.values()) or "unknown")
+
+    # --- internals ---
+    def _abort_inflight(self):
+        self._fetch_gen += 1
+        for reply, _ in self._catalog_replies:
+            reply.abort()
+        self._catalog_replies = []
+        self._catalog_sources = set()
+        for reply, _, _ in self._preview_replies:
+            reply.abort()
+        self._preview_replies = []
+        self._preview_queue = collections.deque()
+
+    def _read_catalog_cache(self, source_id, category):
+        path = os.path.join(self._cache_root, "catalog", f"{source_id}_{self._hash_key(category or '')}.json")
+        try:
+            if time.time() - os.path.getmtime(path) > CATALOG_TTL:
+                return None
+            with open(path, "r", encoding="utf-8") as f:
+                return self._sources[source_id].parse(f.read())
+        except Exception:
+            return None
+
+    def _write_catalog_cache(self, source_id, category, raw):
+        path = os.path.join(self._cache_root, "catalog", f"{source_id}_{self._hash_key(category or '')}.json")
+        try:
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(raw)
+        except OSError:
+            pass
+
+    def _hash_key(self, text):
+        return hashlib.md5(text.encode("utf-8")).hexdigest()
 
     def _request_catalog(self, url, source_id, category, gen):
         reply = self._nam.get(QNetworkRequest(QUrl(url)))
         self._catalog_replies.append((reply, source_id))
-        reply.finished.connect(
-            lambda r=reply, s=source_id, c=category, g=gen:
-                self._on_catalog_reply(r, s, c, g))
+        reply.finished.connect(lambda r=reply, s=source_id, c=category, g=gen: self._on_catalog_reply(r, s, c, g))
 
     def _on_catalog_reply(self, reply, source_id, category, gen):
         if gen != self._fetch_gen:
             reply.deleteLater()
             return
-        if reply in [r for r, _ in self._catalog_replies]:
-            self._catalog_replies = [
-                (r, s) for (r, s) in self._catalog_replies if r is not reply]
+        self._catalog_replies = [(r, s) for (r, s) in self._catalog_replies if r is not reply]
         data = bytes(reply.readAll())
         reply.deleteLater()
         if reply.error() != QNetworkReply.NetworkError.NoError:
@@ -474,31 +350,26 @@ class WallpaperDownloaderDialog(QDialog):
         if self._catalog_sources:
             self._finish_catalog_load()
         else:
-            self._on_load_failed(
-                "; ".join(str(v) for v in self._catalog_failed.values())
-                or "unknown")
+            self._on_load_failed("; ".join(str(v) for v in self._catalog_failed.values()) or "unknown")
 
     def _finish_catalog_load(self):
-        self.progress.setVisible(False)
+        self.set_progress_visible(False)
         if not self._merge_results:
-            self._on_load_failed(
-                "; ".join(str(v) for v in self._catalog_failed.values())
-                or "unknown")
+            self._on_load_failed("; ".join(str(v) for v in self._catalog_failed.values()) or "unknown")
             return
-        if self.source_drp.currentData() == "all":
+        if self._source_id == "all":
             wallpapers = self._merge_dedupe()
         else:
             wallpapers = next(iter(self._merge_results.values()))
-        self.status_lbl.setText(
+        self.set_status_text(
             QCoreApplication.translate("Nugget", "{} wallpapers").format(len(wallpapers))
-            if wallpapers else QCoreApplication.translate("Nugget", "No wallpapers found")
-        )
-        self._populate_grid(wallpapers)
+            if wallpapers else QCoreApplication.translate("Nugget", "No wallpapers found"))
+        self._all_wallpapers = list(wallpapers)
+        self._visible_wallpapers = list(wallpapers)
+        self._cards_state = {}
+        self._rebuild_model()
 
-    def _merge_dedupe(self) -> list:
-        """Merge the all-source catalogs, dropping duplicate names.
-        Cowabunga is merged first so it wins when both sources expose the
-        same wallpaper (it is faster to serve and already localized)."""
+    def _merge_dedupe(self):
         seen = set()
         merged = []
         for sid in ("cowabunga", "caplayground"):
@@ -510,303 +381,21 @@ class WallpaperDownloaderDialog(QDialog):
         return merged
 
     def _on_load_failed(self, message):
-        self.progress.setVisible(False)
-        self.status_lbl.setText(QCoreApplication.translate("Nugget", "Failed to load wallpapers"))
-        self._show_error(
-            QCoreApplication.translate("Nugget", "Failed to load wallpapers"), message)
+        self.set_progress_visible(False)
+        self.set_status_text(QCoreApplication.translate("Nugget", "Failed to load wallpapers"))
+        from PySide6.QtWidgets import QMessageBox
+        QMessageBox.warning(self._dialog, QCoreApplication.translate("Nugget", "Failed to load wallpapers"), message)
 
-    # --- grid (virtualized) ---
-
-    def _clear_cards(self):
-        for reply, card, path in self._preview_replies:
-            reply.abort()
-        self._preview_replies = []
-        self._preview_queue = collections.deque()
-        for card in self._cards.values():
-            self.grid.removeWidget(card)
-            card.deleteLater()
-        self._cards = {}
-        self._all_wallpapers = []
-        self._visible_wallpapers = []
-        self._window_state = None
-        self._grid_total_rows = 0
-        self._virtualized = True
-
-    def _populate_grid(self, wallpapers):
-        """Adopt a new catalog. Cards spawn progressively as they enter the
-        viewport (+1 buffer row) but then stay materialized forever; only the
-        *playback* of the previews is gated to the viewport window."""
-        self._clear_cards()
-        self._all_wallpapers = list(wallpapers)
-        self._apply_search(self.search_box.text())
-
-    def _apply_search(self, text):
-        term = text.strip().lower()
-        if not term:
-            self._visible_wallpapers = list(self._all_wallpapers)
-        else:
-            self._visible_wallpapers = [
-                w for w in self._all_wallpapers
-                if term in w.name.lower() or term in w.author.lower()]
-        self._rebuild_window()
-
-    def _rebuild_window(self):
-        self._virtualized = True
-        self._window_state = None
-        self._grid_total_rows = 0
-        for card in self._cards.values():
-            self.grid.removeWidget(card)
-            card.deleteLater()
-        self._cards = {}
-        self._update_visible_window()
-        self._sync_playback()
-
-    # --- scroll throttling ---
-
-    def _schedule_window_update(self):
-        """Coalesce the flurry of ``valueChanged`` signals from a fast scroll
-        or glide into a single update once the scrolling settles."""
-        if self._window_timer is None:
-            self._window_timer = QTimer(self)
-            self._window_timer.setSingleShot(True)
-            self._window_timer.setInterval(60)
-            self._window_timer.timeout.connect(self._on_window_update_timer)
-        self._window_timer.start()
-
-    def _on_window_update_timer(self):
-        self._update_visible_window()
-        self._sync_playback()
-
-    def _update_visible_window(self):
-        """Spawn the cards inside the viewport rows plus one spare row above
-        and below. Cards are never torn down afterwards — they stay in place
-        while scrolling through the catalog. Skips work when the row window
-        has not actually moved."""
-        if not self._virtualized:
-            return
-        wallpapers = self._visible_wallpapers
-        if not wallpapers:
-            self._grid_host.setMinimumHeight(0)
-            self._window_state = None
-            self._grid_total_rows = 0
-            return
-        total = len(wallpapers)
-        cols = max(1, self.width() // (CARD_W + 16))
-        self._grid_cols = cols
-        row_h = CARD_H + self.grid.spacing()
-        total_rows = (total + cols - 1) // cols
-
-        # Pin the scrollable height up-front so the scrollbar range never
-        # jumps while rows materialize during a scroll.
-        host_h = total_rows * row_h + 4
-        if self._grid_host.minimumHeight() != host_h:
-            self._grid_host.setMinimumHeight(host_h)
-
-        # Give every row a fixed height regardless of whether its cards are
-        # materialized yet — otherwise the empty rows collapse and the grid
-        # shows gaps/misaligned cards while scrolling.
-        if self._grid_total_rows != total_rows:
-            for r in range(self._grid_total_rows, total_rows):
-                self.grid.setRowMinimumHeight(r, row_h)
-            for r in range(total_rows, self._grid_total_rows):
-                self.grid.setRowMinimumHeight(r, 0)
-            self._grid_total_rows = total_rows
-
-        vbar = self.scroll.verticalScrollBar()
-        value = vbar.value()
-        view_h = max(1, self.scroll.viewport().height())
-        # The scrollbar may still hold a stale high value right after the
-        # content shrank (search/reset); clamp it before computing the window.
-        maximum = max(0, host_h - view_h)
-        if value > maximum:
-            value = maximum
-        top_row = max(0, value // row_h - 1)
-        bottom_row = min(total_rows - 1, (value + view_h) // row_h + 1)
-        if top_row > bottom_row:
-            top_row = bottom_row
-
-        state = (top_row, bottom_row)
-        if state == self._window_state:
-            return
-        self._window_state = state
-
-        try:
-            for row in range(top_row, bottom_row + 1):
-                for col in range(cols):
-                    idx = row * cols + col
-                    if idx >= total:
-                        break
-                    if idx in self._cards:
-                        continue
-                    card = _WallpaperCard(wallpapers[idx],
-                                          self._on_card_clicked, self._grid_host)
-                    self.grid.addWidget(card, row, col)
-                    self._cards[idx] = card
-        except Exception:
-            # Never let a transient layout error freeze the grid: degrade to
-            # the classic full materialization so the dialog keeps working.
-            self._fallback_full_grid()
-
-    def _fallback_full_grid(self):
-        self._virtualized = False
-        for card in self._cards.values():
-            self.grid.removeWidget(card)
-            card.deleteLater()
-        self._cards = {}
-        cols = max(1, self._grid_cols)
-        for i, wp in enumerate(self._visible_wallpapers):
-            card = _WallpaperCard(wp, self._on_card_clicked, self._grid_host)
-            self.grid.addWidget(card, i // cols, i % cols)
-            self._cards[i] = card
-
-    def _sync_playback(self):
-        """Start/stop animation solely from the viewport: only the visible
-        rows plus one spare row above and below play their preview; every
-        card past that is fully stopped the moment it leaves the window.
-        Cards stay materialized — only playback is gated."""
-        wallpapers = self._visible_wallpapers
-        if not wallpapers:
-            return
-        cols = self._grid_cols
-        if cols <= 0:
-            cols = max(1, self.width() // (CARD_W + 16))
-        row_h = CARD_H + self.grid.spacing()
-        total_rows = (len(wallpapers) + cols - 1) // cols
-        vbar = self.scroll.verticalScrollBar()
-        view_h = max(1, self.scroll.viewport().height())
-        maximum = max(0, total_rows * row_h - view_h)
-        value = min(vbar.value(), maximum)
-        top = max(0, value // row_h - 1)
-        bottom = min(total_rows - 1, (value + view_h) // row_h + 1)
-        for idx, card in list(self._cards.items()):
-            row = idx // cols
-            if top <= row <= bottom:
-                card._playback_suppressed = self._busy
-                card.start_playback()
-                self._request_preview(card)
-            else:
-                card.stop_playback()
-
-    # --- previews (async via the same manager) ---
-
-    def _request_preview(self, card):
-        if card.preview_state != "none":
-            return
-        if not self._card_is_valid(card):
-            return
-        path = self._preview_cache_path(card.wallpaper.preview_url)
-        if os.path.exists(path):
-            card.set_preview_file(path)
-            return
-        if len(self._preview_replies) >= PREVIEW_CONCURRENCY:
-            card.preview_state = "queued"
-            self._preview_queue.append(card)
-            return
-        card.preview_state = "loading"
-        reply = self._nam.get(QNetworkRequest(QUrl(card.wallpaper.preview_url)))
-        self._preview_replies.append((reply, card, path))
-        reply.finished.connect(
-            lambda r=reply, c=card, p=path: self._on_preview_reply(r, c, p))
-
-    def _kick_preview_queue(self):
-        """Start queued preview downloads as soon as a slot frees up."""
-        while self._preview_queue and len(self._preview_replies) < PREVIEW_CONCURRENCY:
-            card = self._preview_queue.popleft()
-            if not self._card_is_valid(card):
-                continue
-            if card.preview_state != "queued":
-                continue
-            path = self._preview_cache_path(card.wallpaper.preview_url)
-            if os.path.exists(path):
-                card.set_preview_file(path)
-                continue
-            card.preview_state = "loading"
-            reply = self._nam.get(QNetworkRequest(QUrl(card.wallpaper.preview_url)))
-            self._preview_replies.append((reply, card, path))
-            reply.finished.connect(
-                lambda r=reply, c=card, p=path: self._on_preview_reply(r, c, p))
-
-    def _on_preview_reply(self, reply, card, path):
-        if any(r is reply for r, _, _ in self._preview_replies):
-            self._preview_replies = [
-                (r, c, p) for (r, c, p) in self._preview_replies if r is not reply]
-        data = bytes(reply.readAll())
-        reply.deleteLater()
-        if reply.error() == QNetworkReply.NetworkError.OperationCanceledError:
-            # we aborted it because the card scrolled out of view; reset to
-            # "none" so scrolling back in retries cleanly instead of showing
-            # a permanent "failed" placeholder
-            if self._card_is_valid(card) and card.preview_state == "loading":
-                card.preview_state = "none"
-            self._kick_preview_queue()
-            return
-        if reply.error() != QNetworkReply.NetworkError.NoError or not data:
-            if self._card_is_valid(card):
-                card.preview_state = "failed"
-                card._set_placeholder()
-            self._kick_preview_queue()
-            return
-        # card could have been removed (deleteLater processed) during a refetch
-        if not self._card_is_valid(card):
-            self._kick_preview_queue()
-            return
-        try:
-            with open(path, "wb") as f:
-                f.write(data)
-        except OSError:
-            card.preview_state = "failed"
-            card._set_placeholder()
-            self._kick_preview_queue()
-            return
-        card.set_preview_file(path)
-        # A reply can land after the card already scrolled out of the window;
-        # re-enforce the playback gate so it does not keep animating off-screen.
-        self._sync_playback()
-        self._kick_preview_queue()
-
-    def _pause_previews(self):
-        for card in self._cards.values():
-            card._playback_suppressed = True
-            card.stop_playback()
-
-    def _resume_previews(self):
-        for card in self._cards.values():
-            card._playback_suppressed = False
-        self._sync_playback()
-
-    def _card_is_valid(self, card) -> bool:
-        import shiboken6
-        if not shiboken6.isValid(card):
-            return False
-        try:
-            return shiboken6.isValid(card.preview_lbl)
-        except RuntimeError:
-            return False
-
-    # --- download + import (async via the same manager) ---
-
-    def _on_card_clicked(self, wallpaper):
-        if self._busy:
-            return
-        self._busy = True
-        # Free CPU for the transfer: stop the animated previews while the
-        # .tendies downloads so the dialog (and the whole app) stays smooth.
-        self._pause_previews()
-        self.status_lbl.setText(QCoreApplication.translate(
-            "Nugget", "Downloading {}...").format(wallpaper.name))
-        self.progress.setRange(0, 0)
-        self.progress.setVisible(True)
-        self._download_wallpaper = wallpaper
-        self._download_reply = self._nam.get(QNetworkRequest(QUrl(wallpaper.download_url)))
-        self._download_reply.downloadProgress.connect(self._on_download_progress)
-        self._download_reply.finished.connect(self._on_download_finished)
+    def _rebuild_model(self):
+        items = [{"name": w.name, "author": w.author or " ", "preview_path": ""} for w in self._visible_wallpapers]
+        self._model.set_items(items)
+        self._cards_state = {}
 
     def _on_download_progress(self, done, total):
         if total > 0:
-            self.progress.setRange(0, total)
-            self.progress.setValue(done)
+            self.set_progress(done / total)
         else:
-            self.progress.setRange(0, 0)
+            self.set_progress(-1.0)
 
     def _on_download_finished(self):
         reply = self._download_reply
@@ -816,103 +405,150 @@ class WallpaperDownloaderDialog(QDialog):
         data = bytes(reply.readAll())
         reply.deleteLater()
 
-        self._busy = False
-        self.progress.setVisible(False)
+        self.set_busy(False)
+        self.set_progress_visible(False)
         self._resume_previews()
 
         if reply.error() != QNetworkReply.NetworkError.NoError:
-            self.status_lbl.setText(QCoreApplication.translate("Nugget", "Download failed"))
-            self._show_error(
-                QCoreApplication.translate("Nugget", "Download failed"),
-                reply.errorString())
+            self.set_status_text(QCoreApplication.translate("Nugget", "Download failed"))
+            from PySide6.QtWidgets import QMessageBox
+            QMessageBox.warning(self._dialog, QCoreApplication.translate("Nugget", "Download failed"), reply.errorString())
             return
 
         path = self._save_tendie(data, self._download_wallpaper.name)
         if path is None:
-            self.status_lbl.setText(QCoreApplication.translate("Nugget", "Import failed"))
+            self.set_status_text(QCoreApplication.translate("Nugget", "Import failed"))
             return
 
         pb = tweaks[TweakID.PosterBoard]
         try:
             if not pb.add_tendie(path, self._device_version()):
+                from PySide6.QtWidgets import QMessageBox
                 QMessageBox.warning(
-                    self,
+                    self._dialog,
                     QCoreApplication.translate("Nugget", "Import Failed"),
-                    QCoreApplication.translate(
-                        "Nugget",
-                        "Could not import wallpaper: you have reached the "
-                        "maximum of 10 descriptors."),
+                    QCoreApplication.translate("Nugget", "Could not import wallpaper: you have reached the maximum of 10 descriptors."),
                 )
-                self.status_lbl.setText(QCoreApplication.translate(
-                    "Nugget", "Import skipped (limit reached)"))
+                self.set_status_text(QCoreApplication.translate("Nugget", "Import skipped (limit reached)"))
                 return
         except Exception as e:
+            from PySide6.QtWidgets import QMessageBox
             QMessageBox.warning(
-                self,
+                self._dialog,
                 QCoreApplication.translate("Nugget", "Import Failed"),
-                QCoreApplication.translate(
-                    "Nugget", "Failed to import wallpaper") + f"\n\n{e}",
+                QCoreApplication.translate("Nugget", "Failed to import wallpaper") + f"\n\n{e}",
             )
-            self.status_lbl.setText(QCoreApplication.translate(
-                "Nugget", "Import failed"))
+            self.set_status_text(QCoreApplication.translate("Nugget", "Import failed"))
             return
 
-        pb_page = getattr(self.window, "ios_posterboard", None)
+        pb_page = getattr(self._window, "ios_posterboard", None)
         if pb_page is not None:
             pb_page.refresh_tendies()
 
-        self.status_lbl.setText(QCoreApplication.translate(
-            "Nugget", "Imported {}!").format(self._download_wallpaper.name))
+        self.set_status_text(QCoreApplication.translate("Nugget", "Imported {}!").format(self._download_wallpaper.name))
 
-    def _device_version(self):
-        """Connected device's iOS version, or None when there is no device."""
-        try:
-            return self.window.device_manager.get_current_device_version()
-        except Exception:
-            return None
-
-    def _save_tendie(self, data: bytes, name: str):
+    def _save_tendie(self, data, name):
         dest_dir = os.path.join(str(app_data_dir()), "downloaded_wallpapers")
         os.makedirs(dest_dir, exist_ok=True)
-        safe_name = "".join(
-            c for c in name if c.isalnum() or c in (" ", "-", "_")
-        ).strip().replace(" ", "_")
+        safe_name = "".join(c for c in name if c.isalnum() or c in (" ", "-", "_")).strip().replace(" ", "_")
         dest = os.path.join(dest_dir, f"{safe_name or 'wallpaper'}_{uuid.uuid4().hex[:8]}.tendies")
         try:
             with open(dest, "wb") as f:
                 f.write(data)
             return dest
         except OSError as e:
-            self._show_error(
-                QCoreApplication.translate("Nugget", "Save Failed"), str(e))
+            from PySide6.QtWidgets import QMessageBox
+            QMessageBox.warning(self._dialog, QCoreApplication.translate("Nugget", "Save Failed"), str(e))
             return None
 
-    # --- cleanup ---
+    def _device_version(self):
+        try:
+            return self._window.device_manager.get_current_device_version()
+        except Exception:
+            return None
 
-    def _abort_inflight(self):
-        self._fetch_gen += 1
-        for reply, _ in self._catalog_replies:
-            reply.abort()
-        self._catalog_replies = []
-        self._catalog_sources = set()
-        for reply, _, _ in self._preview_replies:
-            reply.abort()
-        self._preview_replies = []
+    def _resume_previews(self):
+        pass
 
-    def _show_error(self, title, message):
-        QMessageBox.warning(self, title, message)
+    def _on_preview_reply(self, reply, index, path):
+        self._preview_replies = [(r, i, p) for (r, i, p) in self._preview_replies if r is not reply]
+        data = bytes(reply.readAll())
+        reply.deleteLater()
+        if reply.error() == QNetworkReply.NetworkError.OperationCanceledError:
+            if index < len(self._visible_wallpapers):
+                self._cards_state[index] = "none"
+            self._kick_preview_queue()
+            return
+        if reply.error() != QNetworkReply.NetworkError.NoError or not data:
+            self._cards_state[index] = "failed"
+            self._kick_preview_queue()
+            return
+        try:
+            with open(path, "wb") as f:
+                f.write(data)
+        except OSError:
+            self._cards_state[index] = "failed"
+            self._kick_preview_queue()
+            return
+        if index < len(self._visible_wallpapers):
+            self._model.update_preview_path(index, path)
+            self._cards_state[index] = "ready"
+        self._kick_preview_queue()
 
-    def resizeEvent(self, event):
-        super().resizeEvent(event)
-        if self._all_wallpapers:
-            # re-derive column count / window for the new size
-            self._apply_search(self.search_box.text())
+    def _kick_preview_queue(self):
+        while self._preview_queue and len(self._preview_replies) < PREVIEW_CONCURRENCY:
+            index = self._preview_queue.popleft()
+            if self._cards_state.get(index) != "queued":
+                continue
+            if index >= len(self._visible_wallpapers):
+                continue
+            path = self._cached_preview_path(self._visible_wallpapers[index].preview_url)
+            if os.path.exists(path):
+                self._model.update_preview_path(index, path)
+                self._cards_state[index] = "ready"
+                continue
+            self._cards_state[index] = "loading"
+            reply = self._nam.get(QNetworkRequest(QUrl(self._visible_wallpapers[index].preview_url)))
+            self._preview_replies.append((reply, index, path))
+            reply.finished.connect(lambda r=reply, i=index, p=path: self._on_preview_reply(r, i, p))
 
-    def closeEvent(self, event):
-        if self._window_timer is not None:
-            self._window_timer.stop()
-        self._abort_inflight()
-        if self._download_reply is not None:
-            self._download_reply.abort()
-            self._download_reply = None
-        super().closeEvent(event)
+
+class WallpaperDownloaderDialog(QDialog):
+    def __init__(self, window, parent=None):
+        super().__init__(parent)
+        self.window = window
+        self.setWindowTitle(QCoreApplication.translate("Nugget", "Download Wallpapers"))
+        self.setModal(True)
+        self.resize(760, 780)
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+
+        self._quick = QQuickWidget(self)
+        self._quick.setResizeMode(QQuickWidget.SizeRootObjectToView)
+        layout.addWidget(self._quick)
+
+        self._controller = _WallpaperController(self, self)
+        self._model = self._controller.model()
+
+        ctx = self._quick.rootContext()
+        c = ColorThemeManager.instance().colors
+        ctx.setContextProperty("themeBgElevated", c.bg_elevated)
+        ctx.setContextProperty("themeTextSecondary", c.text_secondary)
+        ctx.setContextProperty("themeBgSecondary", c.bg_secondary)
+        ctx.setContextProperty("themeTextPrimary", c.text_primary)
+        ctx.setContextProperty("controller", self._controller)
+        ctx.setContextProperty("wallpaperModel", self._model)
+
+        qml_path = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "qml", "wallpaper_downloader.qml"))
+        self._quick.setSource(QUrl.fromLocalFile(qml_path))
+
+        ColorThemeManager.instance().theme_changed.connect(self._retheme)
+
+    def _retheme(self):
+        c = ColorThemeManager.instance().colors
+        ctx = self._quick.rootContext()
+        ctx.setContextProperty("themeBgElevated", c.bg_elevated)
+        ctx.setContextProperty("themeTextSecondary", c.text_secondary)
+        ctx.setContextProperty("themeBgSecondary", c.bg_secondary)
+        ctx.setContextProperty("themeTextPrimary", c.text_primary)

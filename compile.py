@@ -169,6 +169,10 @@ args = [
     # What's New screenshots/GIFs, discovered at runtime from the package
     # directory (Path(__file__).parent/'whats_new') — see the README there.
     '--add-data=' + os.pathsep.join(('src/gui/whats_new', 'src/gui/whats_new')),
+    '--add-data=' + os.pathsep.join(('src/gui/qml', 'src/gui/qml')),
+    # awesomeui ships its own QML assets (QML-backed liquid controls) under
+    # src/gui/liquid/qml once the submodule is materialised into src/gui/liquid.
+    '--add-data=' + os.pathsep.join(('src/gui/liquid/qml', 'src/gui/liquid/qml')),
     # Bundle the helper tool modules (imported lazily by the CLI wrapper).
     '--hidden-import=apply_wallpaper',
     '--hidden-import=restore_cache',

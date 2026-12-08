@@ -389,6 +389,9 @@ class MainWindow(QtWidgets.QMainWindow, DeviceBarMixin, SettingsMixin,
         # pages are built) so the tree is polished once, not twice.
         from src.gui.experience import LiquidExperience
         self.liquid = LiquidExperience(self)
+        # The loading screen waits for this flag: the first pages are built
+        # after the window is up, and until then the app is not yet idle.
+        self._startup_prewarm_done = False
         self._control_prewarm = QtCore.QTimer(self)
         self._control_prewarm.setSingleShot(True)
         self._control_prewarm.timeout.connect(self._prewarm_control_pages)
@@ -401,8 +404,13 @@ class MainWindow(QtWidgets.QMainWindow, DeviceBarMixin, SettingsMixin,
         self._prewarm_control_page("ios_tweaks")
         self._daemon_prewarm = QtCore.QTimer(self)
         self._daemon_prewarm.setSingleShot(True)
-        self._daemon_prewarm.timeout.connect(lambda: self._prewarm_control_page("ios_daemons"))
+        self._daemon_prewarm.timeout.connect(self._prewarm_daemons)
         self._daemon_prewarm.start(800)
+
+    def _prewarm_daemons(self):
+        """Build the Daemons page, then let the loading screen go."""
+        self._prewarm_control_page("ios_daemons")
+        self._startup_prewarm_done = True
 
     def _prewarm_control_page(self, name):
         if name not in self._lazy_pages or name in self._pending_page_builds:

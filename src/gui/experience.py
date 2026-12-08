@@ -16,9 +16,9 @@ from src.gui.liquid.controls import (
     GlassPanel,
     LiquidButton,
     LiquidDangerButton,
-    PulseOverlay,
     paint_dock_glass,
 )
+from awesomeui.liquid.pulse_overlay import show_pulse_overlay as PulseOverlay
 from src.gui.liquid.motion import animate
 from src.gui.liquid.panels import DeviceDrawer, RestoreDrawer
 from src.gui.liquid.reveal import DevicePeek, PageReveal

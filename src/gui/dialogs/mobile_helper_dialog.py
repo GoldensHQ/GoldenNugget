@@ -74,6 +74,8 @@ from src.gui.dialogs.confirmation import ask_confirmation
 from src.gui.theme import ColorThemeManager, t
 from src.utils.paths import app_data_dir
 
+from src.utils.thread_affinity import pin_backend_thread
+
 
 class _MobileHelperThread(QThread):
     """One device action per thread: ``install``, ``remote_pair``, ``send`` or
@@ -94,6 +96,7 @@ class _MobileHelperThread(QThread):
         self.payload = payload
 
     def run(self):
+        pin_backend_thread()
         loop = asyncio.new_event_loop()
         asyncio.set_event_loop(loop)
         try:

@@ -1,6 +1,8 @@
 """Background count for the home page's community-catalog badge."""
 from PySide6.QtCore import QThread, Signal
 
+from src.utils.thread_affinity import pin_backend_thread
+
 
 class CatalogBadgeThread(QThread):
     """Counts catalog updates for installed presets and templates.
@@ -15,6 +17,7 @@ class CatalogBadgeThread(QThread):
     counted = Signal(int)
 
     def run(self):
+        pin_backend_thread()
         try:
             count = _count_updates()
         except Exception:

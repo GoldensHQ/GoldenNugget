@@ -23,6 +23,7 @@ from src.restore.find_my_wait import (
 # Qt-free shared type (kept here for backwards-compatible import paths forwards
 # to the same class the backend uses).
 from src.utils.alerts import AlertIcon, ApplyAlertMessage
+from src.utils.thread_affinity import pin_backend_thread
 
 
 class _SudoState:
@@ -80,6 +81,8 @@ class ApplyThread(PromptRelayMixin, QThread):
         self.pause_control = RestorePauseControl(on_resume=self.manager._restore_eta.reset)
 
     def run(self):
+        # Backend/device work runs on core 1; UI stays on core 0.
+        pin_backend_thread()
         # Never let Python's cyclic GC destroy a Qt widget from this thread —
         # see src/gui/thread_workers/gc_guard.py for the crash it causes.
         with worker_gc_guard():
@@ -220,6 +223,8 @@ class RestoreCacheThread(PromptRelayMixin, QThread):
         self.progress.emit(txt)
 
     def run(self):
+        # Backend/device work runs on core 1; UI stays on core 0.
+        pin_backend_thread()
         # Same guard as ApplyThread: no widget may be freed from this thread.
         with worker_gc_guard():
             self._run_restore()
@@ -476,6 +481,8 @@ class CacheUpdateThread(QThread):
         self.progress.emit(txt)
 
     def run(self):
+        # Backend/device work runs on core 1; UI stays on core 0.
+        pin_backend_thread()
         # Same guard as ApplyThread: no widget may be freed from this thread.
         with worker_gc_guard():
             self._run_cache_update()
@@ -517,6 +524,8 @@ class RefreshDevicesThread(QThread):
         self.alert.emit(msg)
 
     def run(self):
+        # Backend/device work runs on core 1; UI stays on core 0.
+        pin_backend_thread()
         # Same guard as ApplyThread: this worker runs device I/O, and a
         # collection here would free a stale dialog wrapper off the GUI thread.
         with worker_gc_guard():
@@ -561,6 +570,8 @@ class DeviceMonitorThread(QThread):
         )
 
     def run(self):
+        # Backend/device work runs on core 1; UI stays on core 0.
+        pin_backend_thread()
         try:
             asyncio.run(self._watch())
         except Exception:
@@ -626,6 +637,8 @@ class ResetPairingThread(QThread):
         self.manager = manager
 
     def run(self):
+        # Backend/device work runs on core 1; UI stays on core 0.
+        pin_backend_thread()
         # Same guard as ApplyThread: no widget may be freed from this thread.
         with worker_gc_guard():
             self._run_pairing()

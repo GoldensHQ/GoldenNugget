@@ -3,6 +3,8 @@ import logging
 
 from PySide6.QtCore import QThread, Signal
 
+from src.utils.thread_affinity import pin_backend_thread
+
 
 class PosterBoardSelectionWorker(QThread):
     ready = Signal(str, object, str)
@@ -12,6 +14,7 @@ class PosterBoardSelectionWorker(QThread):
         self.udid = udid
 
     def run(self):
+        pin_backend_thread()
         try:
             from src.tweaks.posterboard.pb_config_manager import PBConfigManager
             snapshot = PBConfigManager()

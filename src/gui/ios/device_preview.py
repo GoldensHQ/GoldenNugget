@@ -43,6 +43,8 @@ class PreviewWorker(QThread):
         return await asyncio.wait_for(self._fetch(), 8)
 
     def run(self):
+        from src.utils.thread_affinity import pin_backend_thread
+        pin_backend_thread()
         try:
             payload = asyncio.run(self._run_fetch())
             if not self.isInterruptionRequested():

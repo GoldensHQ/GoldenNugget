@@ -421,6 +421,14 @@ def _qt_message_handler(msg_type, context, message):
     """Forward Qt framework messages (qWarning/qCritical/qFatal, including the
     QFont diagnostics and any crash forewarning) into the session log and, for
     warnings+, duplicate them on stderr exactly like Qt's default handler."""
+    # Silence noisy QML errors about the (intentionally unwired) wallpaper
+    # downloader controller being null. The QML file is not backed by a
+    # controller, so these messages are expected and only clutter the log.
+    _msg_lower = (message or "").lower()
+    if "controller" in _msg_lower and ("null" in _msg_lower or "undefined" in _msg_lower):
+        return
+    if "wallpaper_downloader.qml" in (message or ""):
+        return
     try:
         from PySide6.QtCore import QtMsgType
         level = {

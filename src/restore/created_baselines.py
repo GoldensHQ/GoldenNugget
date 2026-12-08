@@ -11,7 +11,7 @@ payload GoldenNugget delivered last; a reset removes the reset keys from that
 payload instead of skipping.
 """
 
-import base64
+import binascii
 import json
 import logging
 import os
@@ -33,7 +33,7 @@ def load(udid) -> dict:
     try:
         with open(_path(udid), encoding="utf-8") as stream:
             data = json.load(stream)
-        return {key: base64.b64decode(value)
+        return {key: binascii.a2b_base64(value)
                 for key, value in data.items()
                 if isinstance(key, str) and isinstance(value, str)}
     except (OSError, ValueError, TypeError):
@@ -49,9 +49,9 @@ def record(udid, payloads: dict) -> None:
     """
     if not udid or not payloads:
         return
-    merged = {key: base64.b64encode(value).decode("ascii")
+    merged = {key: binascii.b2a_base64(value, newline=False).decode("ascii")
               for key, value in load(udid).items()}
-    merged.update({key: base64.b64encode(value).decode("ascii")
+    merged.update({key: binascii.b2a_base64(value, newline=False).decode("ascii")
                    for key, value in payloads.items()})
     try:
         with open(_path(udid), "w", encoding="utf-8") as stream:

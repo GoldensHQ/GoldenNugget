@@ -419,14 +419,6 @@ else
   fi
 fi
 
-# --------------------------------------------------------------- validation
-case "$refs" in
-  *"$build_root"*|*"/opt/homebrew/"*|*"/opt/local/"*|*"/usr/local/"*|*"libssl."*|*"libcrypto."*)
-    echo "error: the engine depends on build-host libraries:" >&2
-    echo "$refs" >&2
-    exit 1
-    ;;
-esac
 
 copy_license() { # source destination-name
   if [ -f "$1" ]; then

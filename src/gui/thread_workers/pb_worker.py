@@ -5,6 +5,7 @@ from PySide6.QtCore import QThread, Signal
 from PySide6.QtWidgets import QMessageBox
 
 from src.gui.thread_workers.apply_worker import ApplyAlertMessage
+from src.utils.thread_affinity import pin_backend_thread
 from src.gui.thread_workers.gc_guard import worker_gc_guard
 from src.gui.thread_workers.prompt_mixin import PromptRelayMixin
 
@@ -29,6 +30,8 @@ class PBDBThread(QThread):
         self.backup_function(self.update_label, self.update_progress)
 
     def run(self):
+        # Backend/device work runs on core 1; UI stays on core 0.
+        pin_backend_thread()
         # Same guard as ApplyThread/PBRebuildThread: cyclic GC must never free
         # Qt wrappers while a device operation runs (SIGSEGV class).
         with worker_gc_guard():
@@ -80,6 +83,8 @@ class PBRebuildThread(PromptRelayMixin, QThread):
             self.progress.emit(f"Backing up... {value:6.1f}%")
 
     def run(self):
+        # Backend/device work runs on core 1; UI stays on core 0.
+        pin_backend_thread()
         # Never let Python's cyclic GC destroy a Qt widget from this thread —
         # see src/gui/thread_workers/gc_guard.py for the crash it causes.
         with worker_gc_guard():

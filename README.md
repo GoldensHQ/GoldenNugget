@@ -249,7 +249,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for contributions and [FORKING.md](FORKIN
 - [iTechExpert][iTechExpertTwitter] for various Springboard/Internal Options
 - [Mikasa-san][Mikasa-sanGitHub] for [Quiet Daemon][QuietDaemonGitHub]
 - [MiniVoidyy][MiniVoidyyGitHub] for the additional system and analytics daemon lists.
-- [libimobiledevice][libimobiledevice] and [simpleidevice][simpleidevice] for backup/restore library
+- [libimobiledevice][libimobiledevice] for backup/restore library
 - [Qt Company][QtGitHub] for the PySide6 GUI library.
 - [FFmpeg contributors][FFmpegGitHub] and [Karl Kroening][kkroeningGitHub] for video processing and the ffmpeg-python bindings.
 - [OpenCV contributors][OpenCVGitHub] for image and video decoding.

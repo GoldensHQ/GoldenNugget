@@ -1,6 +1,6 @@
 import os
 
-from PySide6.QtCore import QCoreApplication, QSize, Qt, QUrl
+from PySide6.QtCore import QCoreApplication, QSize, Qt, QTimer, QUrl
 from PySide6.QtGui import QIcon, QImageReader, QPixmap
 from PySide6.QtNetwork import QNetworkAccessManager, QNetworkReply, QNetworkRequest
 from PySide6.QtWidgets import (
@@ -345,7 +345,7 @@ class IOSPosterboardPage(QWidget):
         card = LiquidCard()
         card.setCursor(Qt.PointingHandCursor)
         card.setMinimumHeight(88)
-        card.mousePressEvent = lambda e: self.open_wallpaper_downloader()
+        card.mousePressEvent = lambda e: QTimer.singleShot(0, self.open_wallpaper_downloader)
 
         inner = QHBoxLayout(card)
         inner.setContentsMargins(16, 12, 16, 12)

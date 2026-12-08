@@ -6,6 +6,7 @@ __lazy_modules__ = (
 )
 
 import base64
+import binascii
 import copy
 import os
 import shutil
@@ -431,7 +432,7 @@ class PresetManager:
         elif isinstance(tweak, StatusBarTweak):
             data["enabled"] = tweak.enabled
             data["silly_mode"] = tweak.setter.silly_mode
-            data["override_data"] = base64.b64encode(status_ffi.buffer(tweak.setter.current_overrides)).decode("ascii")
+            data["override_data"] = binascii.b2a_base64(status_ffi.buffer(tweak.setter.current_overrides), newline=False).decode("ascii")
         elif isinstance(tweak, IconThemesTweak):
             # Icons live in the persistent IconThemes store (see
             # icon_themes_tweak.store_icon), so paths are stable across loads.

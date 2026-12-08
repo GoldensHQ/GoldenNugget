@@ -31,6 +31,9 @@ the header through ``LiquidNavBar.set_leading_inset``.
 """
 
 import math
+import os
+import platform
+import sys
 import time
 
 from PySide6.QtCore import (
@@ -58,6 +61,7 @@ from PySide6.QtWidgets import (
     QAbstractItemView,
     QAbstractSlider,
     QApplication,
+    QStyle,
     QComboBox,
     QHBoxLayout,
     QLabel,
@@ -73,8 +77,58 @@ from src.gui import native_corners
 from src.gui.theme import ColorThemeManager, t, theme_icon
 from src.version import display_version
 
+def _style_metric(metric, default):
+    """Read a pixel metric from the active Qt style (the system's), with a fallback."""
+    app = QApplication.instance()
+    if app is None:
+        return default
+    try:
+        return int(app.style().pixelMetric(metric))
+    except Exception:
+        return default
+
+
+def _macos_corner_radius_override() -> int | None:
+    """Read the user's global corner-radius override (NSConvolutionOverride1)."""
+    try:
+        import subprocess
+        out = subprocess.check_output(
+            ["defaults", "read", "-g", "NSConvolutionOverride1"],
+            stderr=subprocess.DEVNULL, text=True, timeout=2,
+        ).strip()
+        return int(round(float(out)))
+    except Exception:
+        return None
+
+
+def _macos_major_version() -> int:
+    try:
+        ver = platform.mac_ver()[0]
+        return int(ver.split(".")[0]) if ver else 0
+    except Exception:
+        return 0
+
+
+def system_corner_radius() -> int:
+    """Corner radius taken from the OS instead of a hardcoded constant."""
+    if sys.platform == "darwin":
+        override = _macos_corner_radius_override()
+        if override is not None:
+            return override
+        # macOS 26 (Tahoe) ships a larger radius for plain windows.
+        return 16 if _macos_major_version() >= 26 else 10
+    if sys.platform == "win32":
+        try:
+            build = int(platform.version().split(".")[2])
+        except (ValueError, IndexError, AttributeError):
+            build = 0
+        # Windows 11 rounds window corners (8px); Windows 10 does not.
+        return 8 if build >= 22000 else 0
+    return 10
+
+
 #: Radius of the window's corners (masked out of the rectangle).
-CORNER_RADIUS = 10
+CORNER_RADIUS = system_corner_radius()
 
 #: Points per corner in the mask. ``QPainterPath.toFillPolygon`` flattens a
 #: 10px arc to four vertices, which reads as a chamfer; sampling the arc
@@ -90,8 +144,7 @@ RESIZE_MARGIN = 5
 #: puts close in the top-right corner.
 CHROME_STYLE = ("mac" if QGuiApplication.platformName() == "cocoa" else "flat")
 
-#: Flat style (the OS caption buttons): each is a rectangle the size the
-#: Windows 11 title bar uses, packed with no gap at the window's right edge.
+#: Flat style (the OS caption buttons): Windows 11 title-bar metrics.
 FLAT_BUTTON_W = 44
 FLAT_BUTTON_H = 32
 FLAT_GAP = 0
@@ -104,8 +157,12 @@ _CLOSE_HOVER_COLOR = "#e81123"
 #: Traffic-light buttons (mac style): diameter, gap and where the group starts.
 #: The buttons sit high in the header's reserved band, not centred in it; the
 #: header's own content begins at ``TOP_MARGIN`` (44px), well below them.
-BUTTON_SIZE = 14
-BUTTON_GAP = 8
+if sys.platform == "darwin" and _macos_major_version() >= 26:
+    BUTTON_SIZE = 14  # macOS 26 (Tahoe) traffic-light diameter
+    BUTTON_GAP = 9    # Tahoe center-to-center spacing
+else:
+    BUTTON_SIZE = 12  # pre-Tahoe traffic-light diameter
+    BUTTON_GAP = 8
 CONTROLS_LEFT = 12
 CONTROLS_TOP = 6
 
@@ -677,6 +734,15 @@ class WindowChrome(QObject):
             elif etype in (QEvent.Type.Resize, QEvent.Type.Show,
                            QEvent.Type.WindowStateChange):
                 self._relayout()
+            elif etype in (QEvent.Type.ActivationChange,
+                           QEvent.Type.WindowActivate,
+                           QEvent.Type.WindowDeactivate):
+                # The frameless chrome (traffic lights / caption buttons) derives
+                # its colour from isActiveWindow(); repaint immediately on an
+                # activation change instead of waiting for a hover-triggered
+                # repaint, so the accent greys out right away.
+                self.controls.update()
+                self._window.update()
             return False
         if not isinstance(watched, QWidget):
             return False

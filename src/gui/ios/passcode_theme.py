@@ -44,6 +44,8 @@ from src.devicemanagement.passcode_support import (
 )
 from src.gui.theme import ColorThemeManager, t
 
+from src.utils.thread_affinity import pin_backend_thread
+
 # NOTE: ``src.airlift`` and ``src.devicemanagement.session`` are imported lazily
 # inside PasscodeThemeWriteThread.run(). Together they pull the whole
 # pymobiledevice3 lockdown stack (plus IPython/questionary) — ~400 ms — and this
@@ -101,6 +103,8 @@ class PasscodeThemeWriteThread(QThread):
         return None
 
     def run(self):
+        # Backend/device work runs on core 1; UI stays on core 0.
+        pin_backend_thread()
         # Heavy stack, imported only when a theme is actually written (see the
         # module header). Kept as function-locals so the nested coroutine and
         # the except clauses below see them.

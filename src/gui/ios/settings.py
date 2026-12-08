@@ -37,7 +37,6 @@ from src.controllers.video_handler import set_ignore_frame_limit
 from src.devicemanagement.device_capabilities import device_os_name
 from src.exceptions.nugget_exception import NuggetException
 from src.gui.dialogs.confirmation import ask_confirmation
-from src.gui.liquid.appearance import GlassSlider
 from src.gui.pages.main.settings import available_languages
 from src.gui.theme import AccentPicker, ColorThemeManager, t, theme_icon
 from src.gui.thread_workers.apply_worker import ResetPairingThread
@@ -206,19 +205,6 @@ class IOSSettingsPage(QWidget):
         mobile_helper_btn.clicked.connect(self._on_mobile_helper_clicked)
         self.content_layout.addWidget(mobile_helper_btn)
 
-        # Supervision belongs with the device options, even though it only
-        # takes effect when Skip Setup is enabled below.
-        self.supervision_switch = self._make_switch(
-            QCoreApplication.translate("Nugget", "Enable Supervision * (requires Skip Setup)"),
-            pref.supervised,
-            self._make_setting_handler("supervised"),
-        )
-
-        self.organization_card = self._make_text_row(
-            QCoreApplication.translate("Nugget", "Enter Organization Name"),
-            pref.organization_name,
-            self._on_org_name_edited,
-        )
 
         standard_layout = self.content_layout
         self.advanced_section = IOSCollapsibleSection(
@@ -326,16 +312,10 @@ class IOSSettingsPage(QWidget):
 
         self.content_layout.addStretch()
 
-        self._sync_setting_dependencies()
         self._index_search_rows()
         self.search.connect_filter(self._filter_settings)
 
         self._retheme()
-
-    def _sync_setting_dependencies(self):
-        pref = self.window.device_manager.pref_manager
-        self.supervision_switch.parentWidget().setEnabled(pref.skip_setup)
-        self.organization_card.setEnabled(pref.skip_setup and pref.supervised)
 
     def showEvent(self, event):
         super().showEvent(event)
@@ -343,7 +323,6 @@ class IOSSettingsPage(QWidget):
         self.incompatible_tweaks_switch.setChecked(
             self.window.settings.value("enable_incompatible_tweaks", False, type=bool))
         self.incompatible_tweaks_switch.blockSignals(False)
-        self._sync_setting_dependencies()
         if self._first_show:
             self._first_show = False
             self.setFocus(Qt.OtherFocusReason)
@@ -510,6 +489,11 @@ class IOSSettingsPage(QWidget):
         for content in self.window.findChildren(IOSSectionContent):
             if content._inner is not None:
                 content.rebuild()
+        # The main Tweaks page renders through QML, not IOSSectionContent.
+        built_page = getattr(self.window, "built_page", None)
+        tweaks_page = built_page("ios_tweaks") if built_page is not None else None
+        if tweaks_page is not None:
+            tweaks_page.rebuild()
 
     def _make_switch(self, title: str, checked: bool, on_toggled) -> LiquidSwitch:
         card = LiquidCard()
@@ -914,105 +898,15 @@ class IOSSettingsPage(QWidget):
     # -- interface (merged from the liquid "App Settings" drawer) ----------- #
 
     def _make_interface_rows(self):
+        # Only the experimental Simple Glass switch is left: the other
+        # interface rows (card layout, opacity, dock placement, auto-collapse,
+        # device drawer, reduce motion) were removed as clutter.
         self._dropdowns = []
-
-        def combo_row(title, options, current, on_activate):
-            card = LiquidCard()
-            row = QHBoxLayout(card)
-            row.setContentsMargins(16, 12, 16, 12)
-            row.setSpacing(12)
-            label = QLabel(title)
-            self._style_label(label, 'row_title')
-            row.addWidget(label, 1)
-            combo = QComboBox()
-            combo.setAccessibleName(title)
-            for text, data in options:
-                combo.addItem(text, data)
-            combo.setCurrentIndex(max(0, combo.findData(current)))
-            combo.activated.connect(lambda index, c=combo: on_activate(c.itemData(index)))
-            row.addWidget(combo)
-            self._dropdowns.append(combo)
-            self.content_layout.addWidget(card)
-
-        combo_row(
-            QCoreApplication.translate("Nugget", "Card Layout"),
-            [(QCoreApplication.translate("Nugget", "Compact"), "compact"),
-             (QCoreApplication.translate("Nugget", "Comfortable"), "comfortable")],
-            self.window.settings.value("liquid/card_density", "comfortable"),
-            self._set_card_density)
-
-        slider = GlassSlider(Qt.Horizontal)
-        slider.setRange(75, 100)
-        slider.setValue(int(self.window.settings.value("liquid/opacity", 100)))
-        slider.valueChanged.connect(self._set_window_opacity)
-        self._make_control_row(QCoreApplication.translate("Nugget", "Window Opacity"), slider)
-
-        combo_row(
-            QCoreApplication.translate("Nugget", "Dock Placement"),
-            [(edge.title(), edge) for edge in ("top", "bottom", "left", "right")],
-            self.window.bottom_navigation.edge,
-            self._set_dock_edge)
-
-        self._make_switch(
-            QCoreApplication.translate("Nugget", "Auto-collapse Dock"),
-            self.window.settings.value("liquid/collapse_idle", True, type=bool),
-            self._on_collapse_idle_toggled)
-
-        combo_row(
-            QCoreApplication.translate("Nugget", "Device Drawer"),
-            [(QCoreApplication.translate("Nugget", "Left"), "left"),
-             (QCoreApplication.translate("Nugget", "Right"), "right")],
-            self.window.settings.value("liquid/device_edge", "left"),
-            self._set_device_drawer_side)
-
-        self._make_switch(
-            QCoreApplication.translate("Nugget", "Reduce Motion"),
-            self.window.settings.value("liquid/reduce_motion", False, type=bool),
-            self._on_reduce_motion_toggled)
 
         self._make_switch(
             QCoreApplication.translate("Nugget", "Simple Glass (Experimental)"),
             self.window.settings.value("liquid/simple_glass", False, type=bool),
             self._on_simple_glass_toggled)
-
-    def _make_control_row(self, title, control):
-        card = LiquidCard()
-        row = QHBoxLayout(card)
-        row.setContentsMargins(16, 12, 16, 12)
-        row.setSpacing(12)
-        label = QLabel(title)
-        self._style_label(label, 'row_title')
-        label.setWordWrap(True)
-        row.addWidget(label, 1)
-        row.addWidget(control)
-        self.content_layout.addWidget(card)
-
-    def _set_card_density(self, value):
-        self.window.settings.setValue("liquid/card_density", value)
-        self.window.liquid.set_card_density(value)
-
-    def _set_window_opacity(self, value):
-        self.window.setWindowOpacity(value / 100)
-        self.window.settings.setValue("liquid/opacity", value)
-
-    def _set_dock_edge(self, edge):
-        self.window.bottom_navigation.set_edge(edge)
-
-    def _set_device_drawer_side(self, side):
-        self.window.settings.setValue("liquid/device_edge", side)
-
-    def _on_collapse_idle_toggled(self, checked):
-        dock = self.window.bottom_navigation
-        self.window.settings.setValue("liquid/collapse_idle", checked)
-        if checked:
-            dock._collapse_timer.start()
-        else:
-            dock._collapse_timer.stop()
-            dock.set_expanded(True)
-
-    def _on_reduce_motion_toggled(self, checked):
-        self.window.settings.setValue("liquid/reduce_motion", checked)
-        QApplication.instance().setProperty("liquid_reduce_motion", checked)
 
     def _on_simple_glass_toggled(self, checked):
         self.window.settings.setValue("liquid/simple_glass", checked)

@@ -15,6 +15,8 @@ from PySide6.QtWidgets import (
 from src.controllers.wallpaper_validation import validate_wallpaper, validation_text
 from src.gui.theme import ColorThemeManager, t
 
+from src.utils.thread_affinity import pin_backend_thread
+
 
 class _InspectionThread(QThread):
     def __init__(self, path, version, parent):
@@ -22,6 +24,7 @@ class _InspectionThread(QThread):
         self.path, self.version, self.report = path, version, None
 
     def run(self):
+        pin_backend_thread()
         try:
             self.report = validate_wallpaper(self.path, self.version)
         except Exception as exc:

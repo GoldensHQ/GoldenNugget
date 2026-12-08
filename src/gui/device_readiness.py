@@ -2,6 +2,8 @@ import asyncio
 
 from PySide6.QtCore import QThread, Signal
 
+from src.utils.thread_affinity import pin_backend_thread
+
 _running_checks=set()
 
 
@@ -39,6 +41,7 @@ class DeviceReadiness(QThread):
             return 'ready','Device connected. Keep it unlocked when you confirm.'
 
     def run(self):
+        pin_backend_thread()
         from simpleidevice.exceptions import NotPairedError
 
         from src.exceptions.device_errors import (

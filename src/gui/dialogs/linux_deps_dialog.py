@@ -22,6 +22,8 @@ from PySide6.QtWidgets import (
 )
 
 from src.devicemanagement import linux_deps
+
+from src.utils.thread_affinity import pin_backend_thread
 from src.gui.theme import t
 
 log = logging.getLogger("GoldenNugget.linux_deps")
@@ -38,6 +40,7 @@ class _InstallThread(QThread):
         self._password = password
 
     def run(self):
+        pin_backend_thread()
         try:
             result = linux_deps.run_install(
                 self._status, password=self._password, on_output=self.line.emit)

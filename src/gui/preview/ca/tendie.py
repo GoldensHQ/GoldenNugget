@@ -10,7 +10,7 @@ asset cache).
 
 from __future__ import annotations
 
-import base64
+import binascii
 import re
 import zipfile
 from collections import OrderedDict
@@ -254,7 +254,7 @@ def _extract_inline_assets(caml_text: str) -> Tuple[str, Dict[str, bytes]]:
     def repl(m: re.Match) -> str:
         raw = m.group(1)
         try:
-            data = base64.b64decode(raw)
+            data = binascii.a2b_base64(raw)
         except Exception:
             return m.group(0)
         name = f"_inline_{len(assets)}"

@@ -1,7 +1,6 @@
 import os
 
-from PySide6.QtCore import QCoreApplication, QSize, Qt
-from PySide6.QtGui import QPixmap
+from PySide6.QtCore import QCoreApplication, Qt
 from PySide6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
@@ -11,18 +10,17 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QMessageBox,
     QPushButton,
-    QScrollArea,
-    QToolButton,
     QVBoxLayout,
     QWidget,
 )
 
-from awesomeui.liquid.controls import PAGE_BOTTOM_INSET, LiquidCard
 from src.gui.dialogs.app_list_dialog import AppListExportDialog
 from src.gui.dialogs.confirmation import ask_confirmation
 from src.gui.dialogs.icon_pack_downloader import IconPackDownloaderDialog
-from src.gui.theme import ColorThemeManager, t, theme_icon
+from src.gui.ios.icon_themes_qml import IconThemeListModel, IconThemeListView
+from src.gui.theme import ColorThemeManager, t
 from src.tweaks.icon_themes.icon_theme import IconTheme
+from src.tweaks.preference_validation import valid_bundle_identifier
 from src.tweaks.tweaks import TweakID, tweaks
 
 
@@ -38,16 +36,9 @@ class IOSIconThemesPage(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
 
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        self._scroll = scroll
-        content = QWidget()
-        scroll.setWidget(content)
-        layout.addWidget(scroll)
-
-        self.content_layout = QVBoxLayout(content)
-        self.content_layout.setContentsMargins(16, 16, 16, PAGE_BOTTOM_INSET)
-        self.content_layout.setSpacing(8)
+        top = QVBoxLayout()
+        top.setContentsMargins(16, 16, 16, 8)
+        top.setSpacing(10)
 
         hint = QLabel(QCoreApplication.translate(
             "Nugget",
@@ -58,7 +49,7 @@ class IOSIconThemesPage(QWidget):
             "themes to avoid collisions."))
         hint.setWordWrap(True)
         self._hint = hint
-        self.content_layout.addWidget(hint)
+        top.addWidget(hint)
 
         download_btn = QPushButton(QCoreApplication.translate(
             "Nugget", "Download Icon Packs"))
@@ -82,27 +73,24 @@ class IOSIconThemesPage(QWidget):
             button.setFixedHeight(42)
             actions.addWidget(button)
         actions.addStretch(1)
-        self.content_layout.addLayout(actions)
+        top.addLayout(actions)
+        layout.addLayout(top)
 
-        self.themes_placeholder = QLabel(QCoreApplication.translate(
-            "Nugget", "No icon themes yet. Choose Add Icon or download a pack."))
-        self.themes_placeholder.setAlignment(Qt.AlignCenter)
-        self.content_layout.addWidget(self.themes_placeholder)
-
-        self._themes_box = QVBoxLayout()
-        self._themes_box.setSpacing(8)
-        self.content_layout.addLayout(self._themes_box)
-
-        self.content_layout.addStretch()
+        # The cards are drawn by QML (icon_theme_list.qml) with recycled
+        # delegates, so only the rows on screen exist.
+        self.model = IconThemeListModel(self)
+        self.view = IconThemeListView(self.model, self)
+        layout.addWidget(self.view, 1)
 
         self._themes_dirty = True
-        self._cards_theme_revision = -1
+        self.view.set_empty_hint(QCoreApplication.translate(
+            "Nugget", "No icon themes yet. Choose Add Icon or download a pack."))
         self._retheme()
 
     def showEvent(self, event):
         super().showEvent(event)
         if self._themes_dirty:
-            self._build_theme_cards()
+            self._fill_list()
 
     def _reset_themes(self):
         reply = ask_confirmation(self.window,
@@ -110,12 +98,19 @@ class IOSIconThemesPage(QWidget):
             QCoreApplication.translate(
                 "Nugget",
                 "Remove all icon themes from GoldenNugget? The themed "
-                "home-screen icons already on the device are not touched."),
+                "home-screen icons will be reset on the next apply."),
             confirm_text=QCoreApplication.translate("Nugget", "Reset Themes"),
             destructive=True)
         if not reply:
             return
         tweak = tweaks[TweakID.IconThemes]
+        # Record the WebClip folders we created so the next apply can wipe
+        # them from the device (resetting the icons).
+        tweak.reset_webclip_folders = [
+            f"Library/WebClips/Cowabunga_{t.bundle_id},{tweak.sanitize_display_name(t.display_name)}.webclip"
+            for t in tweak.themes
+            if valid_bundle_identifier(t.bundle_id)
+        ]
         tweak.themes = []
         tweak.set_enabled(False)
         self.refresh_themes()
@@ -124,96 +119,22 @@ class IOSIconThemesPage(QWidget):
         c = ColorThemeManager.instance().colors
         self._c = c
         self._add_btn.setStyleSheet(t("primary_button"))
-        self._scroll.setStyleSheet(
-            f"background-color: {c.bg_primary}; border: none;")
         self._hint.setStyleSheet(f"color: {c.text_secondary}; font-size: 13px; background-color: transparent;")
         self._download_btn.setStyleSheet(t("secondary_button"))
         self._apps_btn.setStyleSheet(t("secondary_button"))
-        self.themes_placeholder.setStyleSheet(
-            f"color: {c.text_secondary}; font-size: 15px; padding: 24px 0;")
-        # Rebuild the theme cards so their hardcoded label colors follow the
-        # current palette too.
-        if (hasattr(self, "_themes_box")
-                and self._cards_theme_revision != ColorThemeManager.instance().revision):
-            self.refresh_themes()
+        # The QML list repaints itself from the palette it is handed here.
+        self.view.apply_theme()
 
     def refresh_themes(self):
         self._themes_dirty = True
         if self.isVisible():
-            self._build_theme_cards()
+            self._fill_list()
 
-    def _build_theme_cards(self):
+    def _fill_list(self):
         self._themes_dirty = False
-        self._cards_theme_revision = ColorThemeManager.instance().revision
         tweak = tweaks[TweakID.IconThemes]
-        themes = tweak.themes
-        self.themes_placeholder.setVisible(not themes)
-        # clear the box
-        while self._themes_box.count():
-            item = self._themes_box.takeAt(0)
-            w = item.widget()
-            if w is not None:
-                w.deleteLater()
-        if not themes:
-            return
-        for theme in themes:
-            self._themes_box.addWidget(self._create_theme_card(theme))
-
-    def _create_theme_card(self, theme: IconTheme) -> QWidget:
-        c = self._c
-        card = LiquidCard()
-        row = QHBoxLayout(card)
-        row.setContentsMargins(12, 12, 12, 12)
-        row.setSpacing(12)
-
-        icon_lbl = QLabel()
-        icon_lbl.setFixedSize(56, 56)
-        icon_lbl.setAlignment(Qt.AlignCenter)
-        icon_lbl.setStyleSheet(
-            f"background-color: {c.bg_secondary}; border-radius: 12px;")
-        pixmap = None
-        data = theme.get_icon_data()
-        if data:
-            pixmap = QPixmap()
-            pixmap.loadFromData(data)
-        elif theme.icon_path and os.path.isfile(theme.icon_path):
-            try:
-                pixmap = QPixmap(theme.icon_path)
-            except Exception:
-                pixmap = None
-        if pixmap is None or pixmap.isNull():
-            icon_lbl.setText(QCoreApplication.translate("Nugget", "?"))
-        else:
-            icon_lbl.setPixmap(pixmap.scaled(
-                52, 52, Qt.KeepAspectRatio, Qt.SmoothTransformation))
-        row.addWidget(icon_lbl)
-
-        text_col = QVBoxLayout()
-        text_col.setSpacing(2)
-        bundle_lbl = QLabel(theme.bundle_id)
-        bundle_lbl.setStyleSheet(f"font-size: 14px; font-weight: 600; color: {c.text_primary};")
-        bundle_lbl.setWordWrap(True)
-        text_col.addWidget(bundle_lbl)
-        name_text = theme.display_name if theme.display_name else QCoreApplication.translate("Nugget", "Hide label")
-        name_lbl = QLabel(name_text)
-        name_lbl.setStyleSheet(f"font-size: 12px; color: {c.text_secondary};")
-        name_lbl.setWordWrap(True)
-        text_col.addWidget(name_lbl)
-        row.addLayout(text_col, 1)
-
-        del_btn = QToolButton()
-        del_btn.setIconSize(QSize(18, 18))
-        del_btn.setIcon(theme_icon(":/icon/trash.svg", c.text_secondary))
-        del_btn.setCursor(Qt.PointingHandCursor)
-        del_btn.setStyleSheet(
-            f"QToolButton {{ background-color: {c.surface_hover}; color: {c.error}; "
-            f"border: 1px solid {c.border}; border-radius: 12px; padding: 7px; }}"
-            f"QToolButton:hover {{ background-color: {c.error}; color: {c.text_inverse}; }}"
-        )
-        del_btn.clicked.connect(lambda: self._remove_theme(theme.bundle_id))
-        row.addWidget(del_btn)
-
-        return card
+        self.model.set_themes(tweak.themes)
+        self.view.bump_icons()
 
     def _remove_theme(self, bundle_id: str):
         tweak = tweaks[TweakID.IconThemes]

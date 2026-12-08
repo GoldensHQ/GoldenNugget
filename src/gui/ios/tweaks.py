@@ -835,6 +835,8 @@ class IOSSectionContent(QWidget):
 
 
 class IOSTweaksPage(QWidget):
+    """Main Tweaks page. Its rows are drawn by QML (see tweaks_qml)."""
+
     def __init__(self, window, parent=None):
         super().__init__(parent)
         self.window = window
@@ -844,25 +846,21 @@ class IOSTweaksPage(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
 
-        scroll = QScrollArea(self)
-        scroll.setWidgetResizable(True)
-        self._scroll = scroll
-        self.content = IOSSectionContent(window, [section for section in Section if section != Section.POSTERBOARD], self)
-        scroll.setWidget(self.content)
-        layout.addWidget(scroll)
+        from src.gui.ios.tweaks_qml import QmlTweaksContent
+        self.content = QmlTweaksContent(
+            window, [section for section in Section if section != Section.POSTERBOARD], self)
+        layout.addWidget(self.content)
 
         self._retheme()
 
     def prepare_content(self, *, finish=True):
-        if self.content._inner is None and not getattr(self.content, '_building', False):
-            self.content.rebuild()
-        builder = getattr(self.content, '_builder', None)
-        if builder is not None and finish:
-            builder.finish()
+        self.content.prepare_content(finish=finish)
+
+    def nav_categories(self):
+        """Category pills for the shared header (rows are drawn by QML)."""
+        return self.content.nav_categories()
 
     def _retheme(self):
-        c = ColorThemeManager.instance().colors
-        self._scroll.setStyleSheet(f"background-color: {c.bg_primary}; border: none;")
         self.content._retheme()
 
     def set_force_solarium_fallback_visible(self, visible: bool):

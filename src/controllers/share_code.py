@@ -13,7 +13,7 @@ imported preset file. Importing stores a preset; it never applies anything.
 """
 from __future__ import annotations
 
-import base64
+import binascii
 import json
 import zlib
 from typing import TYPE_CHECKING
@@ -50,7 +50,9 @@ def encode(tweaks_data: dict, name: str = "", description: str = "", ios_version
         if value:
             payload[field] = str(value)[:200]
     raw = json.dumps(payload, ensure_ascii=False, separators=(",", ":"), sort_keys=True).encode("utf-8")
-    code = PREFIX + base64.urlsafe_b64encode(zlib.compress(raw, 9)).decode("ascii").rstrip("=")
+    code = PREFIX + (binascii.b2a_base64(zlib.compress(raw, 9), newline=False)
+                     .translate(bytes.maketrans(b"+/", b"-_"))
+                     .rstrip(b"=").decode("ascii"))
     if len(code) > MAX_CODE_CHARS:
         raise ShareCodeError(QT_TRANSLATE_NOOP("ShareCode", "This preset is too large to share as a code."))
     return code
@@ -77,7 +79,8 @@ def decode(text: str, validate=None) -> dict:
         raise ShareCodeError(QT_TRANSLATE_NOOP("ShareCode", "The share code is too long."))
     body = code[len(PREFIX):]
     try:
-        compressed = base64.urlsafe_b64decode(body + "=" * (-len(body) % 4))
+        compressed = binascii.a2b_base64(
+            (body + "=" * (-len(body) % 4)).translate(str.maketrans("-_", "+/")))
         inflater = zlib.decompressobj()
         raw = inflater.decompress(compressed, MAX_JSON_BYTES)
         if inflater.unconsumed_tail:

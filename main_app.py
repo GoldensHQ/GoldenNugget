@@ -209,6 +209,13 @@ def main() -> int:
     # 3. GUI STARTUP
     print("Starting GoldenNugget...")
 
+    # Keep Qt's QML disk cache (qmlcache) out of the legacy GoldenNugget
+    # folder: Qt resolves it through QStandardPaths using the pre-rename app
+    # name, which would otherwise recreate the old tree and re-trigger the data
+    # migration on every run.
+    from src.utils.paths import cache_dir, ensure_dir
+    os.environ.setdefault("QML_DISK_CACHE_PATH", str(ensure_dir(cache_dir() / "qmlcache")))
+
     # Host OS support gate — before PySide6 loads, so an unsupported host gets
     # a plain tkinter message instead of a crash inside the Qt platform plugin.
     from src.gui.os_gate import unsupported_reason, warn_and_exit
@@ -250,6 +257,15 @@ def main() -> int:
         from src.gui.dialogs.data_migration import maybe_prompt_migration
         if maybe_prompt_migration(app.activeWindow()):
             print("[init] User data moved into the new folder")
+
+    # Loading screen: put it on screen before the settings store, the device
+    # manager and the window are built. The first frames after show() are busy
+    # too, so it stays up for a moment after the window appears (see
+    # ``LoadingScreen.finish``).
+    from src.gui.loading_screen import show_loading_screen
+    splash = show_loading_screen(
+        app, QCoreApplication.translate("Nugget", "Starting up…"))
+    print("[init] Loading screen shown", flush=True)
 
     QCoreApplication.setOrganizationDomain("com.leemin")
     QCoreApplication.setApplicationName("GoldenNugget")
@@ -319,7 +335,7 @@ def main() -> int:
     if "--test-mode" in sys.argv:
         from src.devicemanagement.constants import Device
         mock_device = Device(
-            udid=0x1234567890ABCDEF,
+            udid="00008110-001234567890ABCD",
             usb=True,
             name="Test iPhone 15 Pro",
             version="27.0",
@@ -330,7 +346,7 @@ def main() -> int:
             locale="en_US"
         )
         mock_device_2 = Device(
-            udid=0x1122334455667788,
+            udid="00008120-0011223344556677",
             usb=True,
             name="Test iPhone 16",
             version="26.6",
@@ -352,16 +368,32 @@ def main() -> int:
     kill = _hotload_kill_or_none(dm, hotload)
     if kill:
         logger.warning("GoldenNugget disabled by HotLoad rules: %s", kill.get("reason"))
+        splash.close()
         _show_kill_message(kill)
         return 0
     print("[init] HotLoad ok")
 
-    widget = MainWindow(device_manager=dm, translator=translator)
+    splash.set_stage(QCoreApplication.translate("Nugget", "Loading the interface…"))
+    try:
+        widget = MainWindow(device_manager=dm, translator=translator)
+    except BaseException:
+        # Never leave the loading screen covering the crash dialog.
+        splash.close()
+        raise
     # Open a little roomier than the 1000x600 minimum when the screen allows.
     avail = widget.screen().availableGeometry()
     widget.resize(max(1000, min(1100, avail.width() - 80)),
                   max(600, min(760, avail.height() - 80)))
     widget.show()
+    # Sit exactly on top of the window from now on: the first paint, the
+    # lazy page builds and the device check all happen behind it.
+    splash.cover(widget)
+    # The loading screen waits for the window to settle: first paint, the
+    # device check and the first page builds all run with it on top, so the
+    # user does not watch a half-built interface. It also closes at once if a
+    # startup dialog opens, and never later than its own hard cap.
+    splash.finish_when_ready(
+        widget, lambda: getattr(widget, "_startup_prewarm_done", True))
     if sys.platform == "win32":
         _force_taskbar_icon(int(widget.winId()), icon_path)
     from src.gui.window_activation import WindowActivationController
@@ -415,6 +447,13 @@ def main() -> int:
     # to the crash dialog (see install_notify_guard for why this is deferred).
     from src.gui.crash_ui import install_notify_guard
     install_notify_guard(app)
+
+    # Pin the GUI thread to core 0 (backend work runs on core 1).
+    try:
+        from src.utils.thread_affinity import pin_ui_thread
+        pin_ui_thread()
+    except Exception:
+        pass
 
     sys.exit(app.exec())
 
