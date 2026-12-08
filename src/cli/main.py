@@ -68,6 +68,8 @@ Backups:
 
 Offline inspection / support:
   GoldenNugget wallpaper validate PATH [--ios-version VERSION] [--json]
+  GoldenNugget posterboard convert INPUT [--out PATH] [--screen WxH@S]
+                      [--max-multiplier N] [--dry-run]
   GoldenNugget diagnostics show [--json]
   GoldenNugget diagnostics export --out PATH [--json]
 
@@ -96,6 +98,13 @@ def _run_subcommand(name: str, argv: list) -> int:
         from restore import main
     elif name == "skip-setup":
         from skip_setup import main
+    elif name in ("posterboard", "posterboard-convert", "posterboard-converter",
+                  "posterboardconvert", "convert"):
+        from src.tweaks.posterboard import posterboard_converter as _conv
+        argv = list(argv)
+        if argv and argv[0] == "convert":
+            argv = argv[1:]
+        return _conv.main(argv)
     else:
         return None
     return main(argv)
@@ -111,6 +120,7 @@ def _build_parser():
         cmd_devices,
         cmd_diagnostics,
         cmd_hotload,
+        cmd_posterboard,
         cmd_preset,
         cmd_reset,
         cmd_tweaks,
@@ -125,7 +135,7 @@ def _build_parser():
     subp = parser.add_subparsers(dest="command", required=True)
     for module in (cmd_devices, cmd_tweaks, cmd_daemons, cmd_preset,
                    cmd_apply, cmd_reset, cmd_hotload, cmd_backup,
-                   cmd_diagnostics, cmd_wallpaper):
+                   cmd_diagnostics, cmd_posterboard, cmd_wallpaper):
         module.add_parser(subp)
     return parser
 
@@ -144,10 +154,14 @@ def _dispatch(argv: list) -> int:
 
     known = {"apply-wallpaper", "restore-cache", "restore", "skip-setup",
              "devices", "tweaks", "daemons", "preset", "apply", "reset",
-             "hotload", "backup", "diagnostics", "wallpaper"}
+             "hotload", "backup", "diagnostics", "wallpaper",
+             "posterboard", "posterboard-convert", "posterboard-converter",
+             "posterboardconvert", "convert"}
     if argv and argv[0] in known:
         if argv[0] in ("apply-wallpaper", "restore-cache", "restore",
-                       "skip-setup"):
+                       "skip-setup", "posterboard", "posterboard-convert",
+                       "posterboard-converter", "posterboardconvert",
+                       "convert"):
             code = _run_subcommand(argv[0], argv[1:])
             if code is not None:
                 return code
