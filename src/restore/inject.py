@@ -28,7 +28,6 @@ from pathlib import Path
 from typing import Optional
 
 from simpleidevice.services.mobilebackup2 import Mobilebackup2Service
-
 from src.exceptions.nugget_exception import NuggetException
 from src.utils.payload import install_payload
 from src.utils.preference_reset import PreferenceKeyReset, PreferenceNullify
@@ -404,6 +403,12 @@ def _validate_sqlite_db(db_path) -> bool:
         return False
 
 
+_MBFILE_EXTENDED_ATTRIBUTES = plistlib.dumps(
+    {"com.apple.dataprotection.policy.exception-applied-by": b"com.apple.springboard"},
+    fmt=plistlib.FMT_BINARY,
+)
+
+
 def _build_mbfile_blob(relative_path: str, contents: bytes, mode: int = 33188,
                        owner: int = 501, group: int = 501, *,
                        size=None, digest=None, inode=None, protection_class=None) -> bytes:
@@ -417,10 +422,6 @@ def _build_mbfile_blob(relative_path: str, contents: bytes, mode: int = 33188,
     data protection by SpringBoard (same as IconState.plist and friends).
     """
     now = int(time.time())
-    extended_attributes = plistlib.dumps(
-        {"com.apple.dataprotection.policy.exception-applied-by": b"com.apple.springboard"},
-        fmt=plistlib.FMT_BINARY,
-    )
     objects = [
         "$null",
         {
@@ -440,7 +441,7 @@ def _build_mbfile_blob(relative_path: str, contents: bytes, mode: int = 33188,
         },
         relative_path,
         hashlib.sha1(contents).digest() if digest is None else digest,
-        extended_attributes,
+        _MBFILE_EXTENDED_ATTRIBUTES,
         {"$classname": "MBFile", "$classes": ["MBFile", "NSObject"]},
     ]
     if inode is not None:

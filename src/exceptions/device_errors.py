@@ -1,5 +1,4 @@
 """Shared error classification for device backup/restore operations."""
-import asyncio
 import plistlib
 import re
 
@@ -128,7 +127,7 @@ def is_connection_error(exc: BaseException | None) -> bool:
         pm3_exc.ConnectionFailedError,
         ConnectionError,
         OSError,
-        asyncio.TimeoutError,
+        TimeoutError,  # builtin since 3.11; asyncio.TimeoutError is an alias
     )) or "connection" in msg or "incomplete" in msg or "terminated" in msg \
         or _is_not_ready_device_error(exc)
 

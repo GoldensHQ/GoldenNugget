@@ -98,7 +98,7 @@ class LiquidExperience(QObject):
         self.device_frame=DeviceDockFrame(window)
         self.device_frame.setAttribute(Qt.WA_TransparentForMouseEvents)
         self.device_button=LiquidButton('Device',window)
-        self.device_button.setIcon(QIcon(str(Path(__file__).parent/'assets/usb.svg')))
+        self.device_button.setIcon(QIcon(str(Path(__file__).parent/'liquid'/'assets/usb.svg')))
         self.device_button.setIconSize(QSize(19,19))
         device_font=self.device_button.font()
         device_font.setPixelSize(13)

@@ -12,6 +12,7 @@ from typing import Callable, Optional
 from src.utils.i18n import QT_TRANSLATE_NOOP
 
 from .basic_plist_locations import FileLocation
+from .tweak_classes import experimental_domain_boolean as _experimental_domain_boolean
 from .tweak_names import TweakID
 
 
@@ -112,11 +113,6 @@ def _sb_experiment(member, title, on_value, off_value, description, **kwargs):
                   FileLocation.springboard, member.name, on_value, off_value),
               description=description,
               min_version="26.1", experimental=True, **kwargs)
-
-
-def _experimental_domain_boolean(location, key, on_value=True, off_value=False):
-    from .tweak_classes import ExperimentalBooleanPlistTweak
-    return ExperimentalBooleanPlistTweak(location, key, on_value, off_value)
 
 
 def _resettable_number(member, value):

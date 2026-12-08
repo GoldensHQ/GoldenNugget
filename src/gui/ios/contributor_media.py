@@ -4,7 +4,6 @@ import json
 import re
 import time
 import weakref
-from pathlib import Path
 from urllib.parse import urlparse
 
 from PySide6.QtCore import QObject, QTimer, QUrl

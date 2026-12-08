@@ -51,7 +51,7 @@ if sys.platform == 'win32':
     _sem = ctypes.windll.kernel32.SetErrorMode(0x0001)  # SEM_FAILCRITICALERRORS
     ctypes.windll.kernel32.SetErrorMode(_sem | 0x0001)
 
-# Add src/qt to path so resources_rc can be found
+# Add src/qt to path so the bundled resources/fonts can be found
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "src", "qt"))
 # simpleidevice ships as a submodule under src/simpleidevice; its Python
 # package lives in python/simpleidevice, so expose it without a symlink.
@@ -77,6 +77,7 @@ print("[init] CrashHandler installed")
 # simpleidevice submodule, so block startup with a
 # clear message instead of crashing deep in the device manager.
 from src.gui.os_gate import warn_and_exit as _warn_and_exit
+
 try:
     import simpleidevice  # noqa: F401
 except Exception as _exc:

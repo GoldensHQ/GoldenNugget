@@ -1,10 +1,10 @@
 # control version here
 # BETATYPE accepts "Private", "Public" and "None" (no channel) only
 from src.beta_channel import (
-    BETA_TYPES,
+    BETA_TYPES,  # noqa: F401 - re-exported via src.gui.version
     BETATYPE,
     format_version,
-    normalize_betatype,
+    normalize_betatype,  # noqa: F401 - re-exported via src.gui.version
 )
 
 App_Version = "10.0"

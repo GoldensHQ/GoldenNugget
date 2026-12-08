@@ -3,7 +3,6 @@ from .posterboard.posterboard_tweak import PosterboardTweak
 from .posterboard.template_options.templates_tweak import TemplatesTweak
 from .status_bar.status_bar_tweak import StatusBarTweak
 from .store import TweakStore, default_changes
-from .tweak_classes import AdvancedPlistTweak, BasicPlistTweak, NullifyFileTweak
 from .tweak_names import TweakID
 
 tweaks = TweakStore({

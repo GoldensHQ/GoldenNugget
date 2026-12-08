@@ -17,7 +17,7 @@ GoldenNugget repo: sync-translations.yml
        ├── Mirror the .ts files into src/qt/translations/
        ├── Compile .qm files (pyside6-lrelease)
        ├── Sync the /translations list in resources.qrc
-       ├── Regenerate resources_rc.py (pyside6-rcc)
+       ├── Regenerate resources.rcc (pyside6-rcc --binary)
        └── Commit and push changes to main
 ```
 
@@ -34,7 +34,7 @@ catalog for local UI additions. Its different filename and separate
 `/ui_translations` resource block keep it intact during upstream sync.
 The translator loads it after the main catalog so these strings take priority.
 Compile updates with `pyside6-lrelease src/qt/translations/GoldenNuggetUI_ru.ts
--qm src/qt/translations/GoldenNuggetUI_ru.qm`, then regenerate `resources_rc.py`.
+-qm src/qt/translations/GoldenNuggetUI_ru.qm`, then regenerate `resources.rcc`.
 Keep placeholders such as `{0}` unchanged.
 
 ## Required Secrets
@@ -56,7 +56,7 @@ for f in *.ts; do pyside6-lrelease "$f" -qm "${f%.ts}.qm"; done
 cd ..
 # keep the /translations block in resources.qrc in sync with the .qm files,
 # then:
-pyside6-rcc resources.qrc -o resources_rc.py
+pyside6-rcc --binary resources.qrc -o resources.rcc
 ```
 
 `scripts/sync_translations.py` is a standalone helper that merges translations
@@ -83,7 +83,7 @@ translations in the released app.
    - Copy to src/qt/translations/
    - Compile .qm
    - Add/remove its entry in the `/translations` block of `resources.qrc`
-   - Update resources_rc.py
+   - Update resources.rcc
    - Commit and push to main
 
 ## Local Development
@@ -173,8 +173,8 @@ The sync runs in this order:
    - Replaces `src/qt/translations/*.ts` with the submodule's copies
    - Compiles `.ts` → `.qm` with `pyside6-lrelease`
    - Regenerates the `/translations` file list in `resources.qrc`
-   - Regenerates `resources_rc.py` with `pyside6-rcc`
-   - Commits `i18n`, `src/qt/resources.qrc`, `src/qt/resources_rc.py` and
+   - Regenerates `resources.rcc` with `pyside6-rcc --binary`
+   - Commits `i18n`, `src/qt/resources.qrc`, `src/qt/resources.rcc` and
      `src/qt/translations/`, then rebases and pushes directly to `main`
 3. Changes land on `main` immediately (no PR step)
 

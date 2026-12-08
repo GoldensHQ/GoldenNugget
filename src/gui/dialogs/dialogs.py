@@ -1,4 +1,3 @@
-from webbrowser import open_new_tab
 
 from PySide6.QtCore import QCoreApplication, QSize, Qt, QUrl
 from PySide6.QtGui import QDesktopServices, QFont, QIcon, QPixmap
@@ -14,8 +13,6 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
-
-from src.controllers.web_request_handler import Nugget_Repo, get_latest_version
 
 
 class PBHelpDialog(QDialog):
@@ -204,4 +201,6 @@ class AboutProgramDialog(QDialog):
             widget.setStyleSheet(t(key))
 
 
-from src.gui.dialogs.update_dialog import UpdateDialog as UpdateAppDialog
+from src.gui.dialogs.update_dialog import UpdateDialog as UpdateAppDialog  # noqa: E402,F401 - re-exported by dialogs/__init__
+
+

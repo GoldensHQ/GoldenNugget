@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 """GoldenNugget CLI entry shim.
 
 The unified CLI logic lives in :mod:`src.cli`; this top-level script is only

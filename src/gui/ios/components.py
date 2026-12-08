@@ -1,30 +1,16 @@
 from PySide6.QtCore import (
-    Property,
     QCoreApplication,
-    QEasingCurve,
-    QEvent,
     QLocale,
-    QPropertyAnimation,
-    QRectF,
     QRegularExpression,
-    QSize,
     Qt,
-    QTimer,
-)
-from PySide6.QtCore import (
-    Signal as pyqtSignal,
 )
 from PySide6.QtGui import (
-    QColor,
     QDoubleValidator,
-    QIcon,
     QIntValidator,
-    QPainter,
     QRegularExpressionValidator,
     QValidator,
 )
 from PySide6.QtWidgets import (
-    QButtonGroup,
     QDialog,
     QDialogButtonBox,
     QFrame,
@@ -33,10 +19,7 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QPushButton,
     QScrollArea,
-    QSizePolicy,
-    QToolButton,
     QVBoxLayout,
-    QWidget,
 )
 
 from awesomeui.controls import (
@@ -44,19 +27,33 @@ from awesomeui.controls import (
     IOSSectionHeader,
     IOSSegmentedFilter,
     IOSSettingsAction,
-    IOSSettingsRow,
     IOSValueRow,
     _auto_retheme,
 )
-from awesomeui.liquid.controls import (
-    LiquidActionButton,
-    LiquidCard,
-    LiquidDangerButton,
-    LiquidSwitch,
-)
-from awesomeui.liquid.navigation import LiquidNavBar
+from awesomeui.liquid.controls import LiquidCard, LiquidSwitch
 from src.gui.theme import ColorThemeManager, t, theme_pixmap
-from src.gui.widgets import IOSCollapsibleSection, IOSSearchField
+from src.gui.widgets import IOSSearchField
+
+# This module is also the shared import point for the iOS widgets: the tweaks,
+# daemons, status-bar, preset-catalog and control-guide pages import these
+# names from here. Keep them in ``__all__`` so they read as deliberate
+# re-exports rather than unused imports.
+__all__ = [
+    "IOSSearchEmpty",
+    "IOSSearchField",
+    "IOSSectionHeader",
+    "IOSSegmentedFilter",
+    "IOSSettingsAction",
+    "IOSValueRow",
+    "LiquidCard",
+    "LiquidSwitch",
+    "TextInputDialog",
+    "decimals_for_step",
+    "compact_number_text",
+    "NumericEntryValidator",
+    "NumberInputDialog",
+    "IOSSummaryDialog",
+]
 
 
 class TextInputDialog(QDialog):

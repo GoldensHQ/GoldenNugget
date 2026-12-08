@@ -281,7 +281,7 @@ redefined in those files. This contradicts AGENTS.md (see §9).
 - `I18N_SETUP.md` documents the flow: gNugget-i18n repo → GitHub Action
   `notify-goldennugget-i18n.yml` (push) → repository_dispatch to this repo →
   `sync-translations.yml` (weekly Sunday 03:00 UTC) → `scripts/sync_translations.py`
-  → `pyside6-lrelease` → `pyside6-rcc resources.qrc` → commit/push back.
+  → `pyside6-lrelease` → `pyside6-rcc --binary resources.qrc -o resources.rcc` → commit/push back.
 - `SettingsPage.load_available_languages` + `on_langDrp_activated`
   (`pages/main/settings.py:285-300`) and the iOS equivalent
   (`ios/settings.py:248-295`) drive the in-app switcher and restart via

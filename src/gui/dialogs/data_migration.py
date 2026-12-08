@@ -30,9 +30,10 @@ from PySide6.QtWidgets import (
 )
 
 try:  # the artwork lives in the compiled resource bundle
-    from src.qt import resources_rc  # noqa: F401
+    from src.qt.resources import ensure_resources
+    ensure_resources()
 except Exception:  # pragma: no cover - icons are cosmetic
-    resources_rc = None
+    pass
 
 from src.gui.theme import ColorThemeManager, t
 from src.utils.user_data_migration import (

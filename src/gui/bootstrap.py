@@ -60,6 +60,10 @@ def preload_backend():
 
 
 def configure_appearance(app, bundle_root):
+    # Register the compiled Qt resource bundle before anything draws an icon.
+    from src.qt.resources import ensure_resources
+    ensure_resources()
+
     # Fusion style is required for a custom QPalette to take effect on all
     # platforms (native styles ignore palette tweaks).  The palette is now
     # managed by ColorThemeManager so it can switch between dark/light.

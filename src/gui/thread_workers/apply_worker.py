@@ -3,7 +3,6 @@
 # importing it inside another method's scope, which is a NameError.
 import asyncio
 import os
-import queue
 import re
 import threading
 import traceback
@@ -14,6 +13,7 @@ from PySide6.QtWidgets import QMessageBox
 
 from src.exceptions.nugget_exception import NuggetException
 from src.gui.thread_workers.gc_guard import worker_gc_guard
+from src.gui.thread_workers.prompt_mixin import PromptRelayMixin
 from src.restore.find_my_wait import (
     ApplyCancelledError,
     FindMyWaitControl,
@@ -53,7 +53,7 @@ def set_sudo_pwd(pwd: Optional[str]):
     _sudo_state.set_pwd(pwd)
 
 
-class ApplyThread(QThread):
+class ApplyThread(PromptRelayMixin, QThread):
     progress = Signal(str)
     operation_stage = Signal(str, str)
     alert = Signal(object)  # ApplyAlertMessage or None for sudo prompt
@@ -61,12 +61,11 @@ class ApplyThread(QThread):
     request_text = Signal(str, str, object)  # title, label, result box (main-thread prompt)
     choice_prompt = Signal(str, str, object)  # title, text, result box ("abort"/"resume", main-thread prompt)
 
-    # Only the password prompt is guarded by a timeout. The apply/restore itself
-    # is allowed to run to completion: a three-phase protective restore can
-    # legitimately exceed 10 minutes waiting for the device to reboot, and
-    # forcibly terminating the worker thread mid-restore (QThread.terminate)
-    # would corrupt the device state.
-    _PROMPT_TIMEOUT_SEC = 10 * 60
+    # Only the prompt relay is guarded by ``_PROMPT_TIMEOUT_SEC`` (inherited).
+    # The apply/restore itself is allowed to run to completion: a three-phase
+    # protective restore can legitimately exceed 10 minutes waiting for the
+    # device to reboot, and forcibly terminating the worker thread mid-restore
+    # (QThread.terminate) would corrupt the device state.
 
     def __init__(self, manager, settings, reset_pages=None):
         super().__init__()
@@ -79,32 +78,6 @@ class ApplyThread(QThread):
         self.error_alert_sent = False
         from src.restore.pause_control import RestorePauseControl
         self.pause_control = RestorePauseControl(on_resume=self.manager._restore_eta.reset)
-
-    def prompt_password(self, title: str, label: str) -> Optional[str]:
-        # Modal dialogs must be built on the main thread (macOS raises
-        # NSInternalInconsistencyException otherwise), so relay the request
-        # through a queued signal while this worker thread blocks on a queue.
-        box = queue.Queue(maxsize=1)
-        self.request_text.emit(title, label, box)
-        try:
-            return box.get(timeout=self._PROMPT_TIMEOUT_SEC)
-        except queue.Empty:
-            return None
-
-    def prompt_user_choice(self, title: str, text: str) -> str:
-        """Ask the user for a two-way decision on the main thread.
-
-        Queued signal, same pattern as ``prompt_password``. Returns the
-        decision the main-thread dialog boxed up: "abort" or "resume"
-        ("abort" on timeout so a stale worker never hangs the restore
-        forever).
-        """
-        box = queue.Queue(maxsize=1)
-        self.choice_prompt.emit(title, text, box)
-        try:
-            return box.get(timeout=self._PROMPT_TIMEOUT_SEC)
-        except queue.Empty:
-            return "abort"
 
     def run(self):
         # Never let Python's cyclic GC destroy a Qt widget from this thread —
@@ -219,7 +192,7 @@ class ApplyThread(QThread):
             current_find_my_wait.reset(find_my_token)
 
 
-class RestoreCacheThread(QThread):
+class RestoreCacheThread(PromptRelayMixin, QThread):
     """Restore the last protective backup cache (post-failure data recovery).
 
     Mirrors ``apply_changes``' Phase 1+3 so a protective backup that was kept
@@ -235,29 +208,13 @@ class RestoreCacheThread(QThread):
 
     # Same guard as ApplyThread: a stale worker must never block the recovery
     # forever. The media push itself is NOT force-terminated — this only bounds
-    # how long the dialog waits for the user.
-    _PROMPT_TIMEOUT_SEC = 10 * 60
+    # how long the dialog waits for the user (``_PROMPT_TIMEOUT_SEC``).
 
     def __init__(self, manager):
         super().__init__()
         self.manager = manager
         self.find_my_wait = FindMyWaitControl()
         self._eta = None
-
-    def prompt_user_choice(self, title: str, text: str) -> str:
-        """Ask the user for a two-way decision on the main thread.
-
-        Same queued-signal pattern as ``ApplyThread.prompt_user_choice``:
-        modal dialogs must be built on the main thread, so the request is
-        relayed and this worker blocks on the boxed result. Returns "abort" or
-        "resume" ("abort" on timeout).
-        """
-        box = queue.Queue(maxsize=1)
-        self.choice_prompt.emit(title, text, box)
-        try:
-            return box.get(timeout=self._PROMPT_TIMEOUT_SEC)
-        except queue.Empty:
-            return "abort"
 
     def update_label(self, txt: str):
         self.progress.emit(txt)

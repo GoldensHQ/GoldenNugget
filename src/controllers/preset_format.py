@@ -88,7 +88,13 @@ class PresetFormatError(ValueError):
     """Raised when a file is not a preset any supported version can read."""
 
 
-class PresetLoader(yaml.SafeLoader):
+#: PyYAML's C-accelerated safe loader is ~8x faster than the pure-Python one.
+#: It is missing from builds without the ``_yaml`` extension (the macOS
+#: Universal2 bundle drops it), so fall back to ``SafeLoader`` there.
+_LoaderBase = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
+
+
+class PresetLoader(_LoaderBase):
     """SafeLoader without YAML 1.1's bool/timestamp surprises."""
 
 
@@ -106,12 +112,12 @@ def _represent_str(dumper, value):
 PresetDumper.add_representer(str, _represent_str)
 
 
-# Copy the resolver table before changing it: SafeLoader's table is shared and
+# Copy the resolver table before changing it: the loader's table is shared and
 # mutating it in place would change yaml.safe_load for the whole process.
 PresetLoader.yaml_implicit_resolvers = {
     first: [(tag, pattern) for tag, pattern in resolvers
             if tag not in ("tag:yaml.org,2002:bool", "tag:yaml.org,2002:timestamp")]
-    for first, resolvers in yaml.SafeLoader.yaml_implicit_resolvers.items()
+    for first, resolvers in _LoaderBase.yaml_implicit_resolvers.items()
 }
 PresetLoader.add_implicit_resolver(
     "tag:yaml.org,2002:bool",
@@ -241,6 +247,18 @@ def parse(text: str) -> dict:
     """
     if text.lstrip().startswith("PK"):
         raise PresetFormatError("Portable preset archives are not text presets.")
+    # JSON is a YAML subset, so a JSON preset parses through the YAML scanner
+    # too — at ~15x the cost of ``json``. Autosaves are 50+ KB JSON files read
+    # on every launch, so parse those directly and keep the YAML resolver out
+    # of numeric/string typing. Header-carrying (v3+) documents fall through.
+    if text.lstrip().startswith("{"):
+        try:
+            as_json = json.loads(text)
+        except (ValueError, TypeError):
+            as_json = None
+        if isinstance(as_json, dict) and HEADER_KEY not in as_json \
+                and isinstance(as_json.get("tweaks"), dict):
+            return as_json
     try:
         document = yaml.load(text, Loader=PresetLoader)
     except yaml.YAMLError:

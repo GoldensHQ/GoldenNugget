@@ -1,21 +1,10 @@
 """Additional opt-in preference controls; upstream definitions remain authoritative."""
 
-from dataclasses import dataclass
-from enum import Enum
-from typing import Callable, Optional
-
-from src.utils.i18n import QT_TRANSLATE_NOOP, QCoreApplication
-
 from .basic_plist_locations import FileLocation
-from .registry import Kind, Section, TweakSpec, _t
+from .registry import Kind, Section, _t
 from .tweak_classes import HandoffPreferenceTweak
+from .tweak_classes import experimental_domain_boolean as _experimental_domain_boolean
 from .tweak_names import TweakID
-
-
-def _experimental_domain_boolean(location, key, on_value=True, off_value=False):
-    from .tweak_classes import ExperimentalBooleanPlistTweak
-
-    return ExperimentalBooleanPlistTweak(location, key, on_value, off_value)
 
 
 def _duo_limited_resizing():

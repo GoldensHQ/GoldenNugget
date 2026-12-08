@@ -43,7 +43,31 @@ def theme_icon(resource_path: str, color_hex: str) -> QIcon:
     return QIcon(QPixmap.fromImage(img))
 
 
-@lru_cache(maxsize=128)
+@lru_cache(maxsize=64)
+def _artwork_image(resource_path: str) -> QImage:
+    """Decoded artwork, trimmed to its alpha bounds for feature artwork.
+
+    The feature PNGs are 2048x2048 and decoding one costs ~22 ms. They are
+    used at several sizes (dock 64, home tiles 120-138) and in several colours,
+    so decoding once per path instead of once per ``theme_pixmap`` cache key
+    saves ~130 ms on the startup path. QImage is implicitly shared; callers
+    only read it.
+    """
+    source = resource_path
+    if resource_path.startswith(':/icon/features/'):
+        artwork = Path(__file__).resolve().parents[2] / 'qt' / resource_path[2:]
+        if artwork.is_file():
+            source = str(artwork)
+    image = QImage(source)
+    if image.isNull() or not resource_path.startswith(':/icon/features/'):
+        return image
+    bounds = QRegion(QBitmap.fromImage(image.createAlphaMask())).boundingRect()
+    if not bounds.isEmpty():
+        image = image.copy(bounds.adjusted(-2, -2, 2, 2).intersected(image.rect()))
+    return image
+
+
+@lru_cache(maxsize=256)
 def theme_pixmap(resource_path: str, color_hex: str, size: int,
                  dpr: float = 1.0) -> QPixmap:
     """Fit artwork to *size* logical pixels, tinting only monochrome SVGs.
@@ -61,24 +85,19 @@ def theme_pixmap(resource_path: str, color_hex: str, size: int,
     pm.fill(Qt.GlobalColor.transparent)
     painter = QPainter(pm)
     if not resource_path.lower().endswith('.svg'):
-        source = resource_path
-        if resource_path.startswith(':/icon/features/'):
-            artwork = Path(__file__).resolve().parents[2] / 'qt' / resource_path[2:]
-            if artwork.is_file():
-                source = str(artwork)
-        image = QImage(source)
+        image = _artwork_image(resource_path)
         if not image.isNull():
-            if resource_path.startswith(':/icon/features/'):
-                bounds = QRegion(QBitmap.fromImage(image.createAlphaMask())).boundingRect()
-                if not bounds.isEmpty():
-                    image = image.copy(bounds.adjusted(-2, -2, 2, 2).intersected(image.rect()))
             factor = logical / max(image.width(), image.height())
             width, height = image.width() * factor, image.height() * factor
             painter.setRenderHint(QPainter.SmoothPixmapTransform)
             painter.drawImage(QRectF((logical - width) / 2, (logical - height) / 2, width, height), image)
         painter.end()
         return pm
-    src = QIcon(resource_path).pixmap(QSize(logical, logical))
+    # Rasterise at device pixels and hand the painter a HiDPI pixmap: asking
+    # for the logical size and letting the dpr transform scale it up made every
+    # SVG soft on a Retina screen.
+    src = QIcon(resource_path).pixmap(QSize(phys, phys))
+    src.setDevicePixelRatio(scale)
     painter.drawPixmap(QRect(0, 0, logical, logical), src)
     painter.setCompositionMode(
         QPainter.CompositionMode.CompositionMode_SourceIn)

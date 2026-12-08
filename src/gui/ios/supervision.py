@@ -5,7 +5,7 @@ only defines the UI; registering it in the main window / navigation is handled
 separately.
 """
 
-from PySide6.QtCore import QCoreApplication, Qt
+from PySide6.QtCore import QCoreApplication
 from PySide6.QtWidgets import QLabel, QScrollArea, QVBoxLayout, QWidget
 
 from awesomeui.controls import IOSSectionHeader

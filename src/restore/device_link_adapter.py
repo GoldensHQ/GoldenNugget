@@ -11,7 +11,7 @@ stops answering, so an apply must still be able to abandon it.
 
 import os
 
-from simpleidevice.exceptions import NotEnoughDiskSpaceError, SimpleIDeviceError
+from simpleidevice.exceptions import SimpleIDeviceError
 
 # How long the device may stay completely silent in the middle of a transfer
 # before the backup is abandoned. A healthy engine answers within seconds; a

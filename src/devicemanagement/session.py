@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import asyncio
 from contextlib import asynccontextmanager
-from typing import Any, AsyncIterator, Dict, Optional
+from typing import Any, Dict, Optional
 
 try:
     from simpleidevice.lockdown import create_using_usbmux as _create_using_usbmux
@@ -29,13 +29,13 @@ except ImportError:
 
 from simpleidevice.device import Device as _NativeDevice
 from simpleidevice.exceptions import (
-    ConnectionTerminatedError,
+    ConnectionTerminatedError,  # noqa: F401 - back-compat re-export
     DeviceNotFoundError,
-    MuxException,
+    MuxException,  # noqa: F401 - back-compat re-export
     OperationNotSupported,
-    PairingDialogResponsePendingError,
-    PasswordRequiredError,
-    UserDeniedPairingError,
+    PairingDialogResponsePendingError,  # noqa: F401 - back-compat re-export
+    PasswordRequiredError,  # noqa: F401 - back-compat re-export
+    UserDeniedPairingError,  # noqa: F401 - back-compat re-export
 )
 
 # Back-compat re-exports for callers that imported these from session.py's

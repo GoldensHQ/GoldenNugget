@@ -48,6 +48,7 @@ import plistlib
 import re
 import shutil
 import zipfile
+from functools import lru_cache
 
 MODERN_CONTENT_VERSION = 1.01
 DEFAULT_MAX_ADAPTIVE_TIME_MULTIPLIER = 2.0
@@ -214,13 +215,18 @@ def plane_role(path_name: str) -> "str | None":
     return None
 
 
+@lru_cache(maxsize=32)
+def _attr_regex(name: str) -> "re.Pattern[str]":
+    return re.compile(rf'\b{name}="([^"]*)"')
+
+
 def _get_attr(tag: str, name: str) -> "str | None":
-    match = re.search(rf'\b{name}="([^"]*)"', tag)
+    match = _attr_regex(name).search(tag)
     return match.group(1) if match else None
 
 
 def _set_attr(tag: str, name: str, value: str) -> str:
-    pattern = re.compile(rf'\b{name}="[^"]*"')
+    pattern = _attr_regex(name)
     if pattern.search(tag):
         return pattern.sub(f'{name}="{value}"', tag, count=1)
     end = tag.rfind(">")

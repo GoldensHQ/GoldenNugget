@@ -25,7 +25,6 @@ from pathlib import Path
 from typing import Optional
 
 from simpleidevice.lockdown import LockdownClient
-
 from src.exceptions.nugget_exception import NuggetException
 from src.restore.inject import _is_encrypted_backup, _validate_sqlite_db
 from src.restore.storage import cache_base as _cache_base
@@ -337,7 +336,6 @@ class ProtectiveBackupCache:
         persistent per-device media store (``media_dir``), pulled as a diff
         (only new/changed objects) — the cache photo store.
         """
-        from src.restore.protective import perform_protective_backup
 
         # On a first apply the cache root does not exist yet. Creating the
         # lock file used to fail with ENOENT, which was reported as "another

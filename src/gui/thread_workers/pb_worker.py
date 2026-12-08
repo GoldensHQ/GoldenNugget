@@ -1,5 +1,4 @@
 import asyncio
-import queue
 import traceback
 
 from PySide6.QtCore import QThread, Signal
@@ -7,6 +6,7 @@ from PySide6.QtWidgets import QMessageBox
 
 from src.gui.thread_workers.apply_worker import ApplyAlertMessage
 from src.gui.thread_workers.gc_guard import worker_gc_guard
+from src.gui.thread_workers.prompt_mixin import PromptRelayMixin
 
 
 class PBDBThread(QThread):
@@ -49,7 +49,7 @@ class PBDBThread(QThread):
                 ))
 
 
-class PBRebuildThread(QThread):
+class PBRebuildThread(PromptRelayMixin, QThread):
     """Repack the device's flat wallpapers into the Clownfish format.
 
     Runs ``posterboard_rebuild.rebuild_posterboard`` in a background thread
@@ -63,8 +63,6 @@ class PBRebuildThread(QThread):
     finished_with_result = Signal(bool, str)
     request_text = Signal(str, str, object)
     choice_prompt = Signal(str, str, object)
-
-    _PROMPT_TIMEOUT_SEC = 10 * 60
 
     def __init__(self, manager, udid: str):
         super().__init__()
@@ -80,22 +78,6 @@ class PBRebuildThread(QThread):
             self.progress.emit(value)
         elif isinstance(value, (int, float)) and not isinstance(value, bool):
             self.progress.emit(f"Backing up... {value:6.1f}%")
-
-    def prompt_password(self, title: str, label: str):
-        box = queue.Queue(maxsize=1)
-        self.request_text.emit(title, label, box)
-        try:
-            return box.get(timeout=self._PROMPT_TIMEOUT_SEC)
-        except queue.Empty:
-            return None
-
-    def prompt_user_choice(self, title: str, text: str) -> str:
-        box = queue.Queue(maxsize=1)
-        self.choice_prompt.emit(title, text, box)
-        try:
-            return box.get(timeout=self._PROMPT_TIMEOUT_SEC)
-        except queue.Empty:
-            return "abort"
 
     def run(self):
         # Never let Python's cyclic GC destroy a Qt widget from this thread —

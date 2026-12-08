@@ -55,8 +55,10 @@ Build: `compile.py` calls `PyInstaller.__main__.run(...)` directly (it does
 **not** consume `Nugget.spec` — that file only applies if you run
 `pyinstaller Nugget.spec` manually). `version.txt` supplies Windows version
 metadata only; macOS adds `--osx-bundle-identifier`/codesign. i18n is not
-compiled by `compile.py` — `.qm`/`resources_rc.py` are produced by the
-pyside6-lrelease/lupdate/rcc pipeline (README / CI).
+compiled by `compile.py` — `.qm`/`resources.rcc` are produced by the
+pyside6-lrelease/lupdate/rcc pipeline (README / CI). The Qt resources ship as a
+binary bundle registered once at startup by `src/qt/resources.py`;
+`resources_rc.py` is only a compatibility shim.
 
 Beta channel: CI sets `BETATYPE` to `PRIVATE`, `PUBLIC` or `NONE` on each build
 job (workflow input, repository variable or `PUBLIC` fallback). `NONE` is the

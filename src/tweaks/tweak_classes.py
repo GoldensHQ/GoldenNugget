@@ -163,6 +163,11 @@ class ExperimentalBooleanPlistTweak(ReversibleBooleanPlistTweak):
         return other_tweaks
 
 
+def experimental_domain_boolean(location, key, on_value=True, off_value=False):
+    """Spec factory shared by the registry and the additional catalogs."""
+    return ExperimentalBooleanPlistTweak(location, key, on_value, off_value)
+
+
 class DynamicIslandBorderWriteTest(ExperimentalBooleanPlistTweak):
     VALUES = {
         "keyLineEnabled": False,

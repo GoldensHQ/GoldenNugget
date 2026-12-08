@@ -1,14 +1,9 @@
 """Additional opt-in plist controls extending the canonical tweak registry."""
 
 from .basic_plist_locations import FileLocation
-from .registry import Kind, Section, TweakSpec, _t
+from .registry import Kind, Section, _t
+from .tweak_classes import experimental_domain_boolean as _experimental_domain_boolean
 from .tweak_names import TweakID
-
-
-def _experimental_domain_boolean(location, key, on_value=True, off_value=False):
-    from .tweak_classes import ExperimentalBooleanPlistTweak
-
-    return ExperimentalBooleanPlistTweak(location, key, on_value, off_value)
 
 
 def _glass_legibility():

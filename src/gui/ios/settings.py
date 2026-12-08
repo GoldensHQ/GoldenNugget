@@ -18,7 +18,6 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QInputDialog,
     QLabel,
-    QLineEdit,
     QListWidget,
     QListWidgetItem,
     QMessageBox,
@@ -38,16 +37,6 @@ from src.controllers.video_handler import set_ignore_frame_limit
 from src.devicemanagement.device_capabilities import device_os_name
 from src.exceptions.nugget_exception import NuggetException
 from src.gui.dialogs.confirmation import ask_confirmation
-from src.gui.ios.preset_menu import (
-    delete_preset_flow,
-    export_preset_flow,
-    import_preset_flow,
-    load_preset_flow,
-    partial_export_preset_flow,
-    preset_subtitle,
-    rollback_preset_flow,
-    save_preset_flow,
-)
 from src.gui.liquid.appearance import GlassSlider
 from src.gui.pages.main.settings import available_languages
 from src.gui.theme import AccentPicker, ColorThemeManager, t, theme_icon

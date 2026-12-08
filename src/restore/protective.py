@@ -34,7 +34,6 @@ import asyncio
 import os
 import shutil
 import sqlite3
-import sys
 import tempfile
 import time
 import uuid as _uuid
@@ -42,10 +41,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Optional
 
+from simpleidevice import Mobilebackup2Service
 from simpleidevice.exceptions import NotEnoughDiskSpaceError
 from simpleidevice.lockdown import LockdownClient
-
-from simpleidevice import BackupFile, Command, Mobilebackup2Service
 from src.devicemanagement.progress_status import BackupStatus
 from src.exceptions.device_errors import is_connection_error
 from src.exceptions.nugget_exception import (
@@ -75,7 +73,6 @@ from src.restore.protective_cache import (  # noqa: F401  (re-exported public AP
     CACHE_REFRESH_SECS,
     ProtectiveBackupCache,
 )
-from src.utils.filecopy import clone_or_copy
 from src.utils.i18n import QCoreApplication
 
 
@@ -182,13 +179,12 @@ from src.utils.log_util import log_debug, log_error, log_info, log_warn
 # --- DeviceLink protocol constants (from simpleidevice.services.device_link) ---
 # Backup metadata files that must always be preserved (never filtered out)
 from .backup_store import (
-    WORKING_COPY_PREFIX,
+    WORKING_COPY_PREFIX,  # noqa: F401 - re-exported for restore.py
     _copy_backup_tree,
     _payload_inventory,
     _remove_orphan_payloads,
-    _retire_backup_tree,
-    discard_protective_working_copy,
-    make_protective_working_copy,
+    discard_protective_working_copy,  # noqa: F401 - re-exported for apply_worker/restore_cache
+    make_protective_working_copy,  # noqa: F401 - re-exported for apply_worker/restore_cache
 )
 from .device_link_adapter import recv_timeout_secs
 
