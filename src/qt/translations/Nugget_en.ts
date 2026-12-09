@@ -2246,11 +2246,6 @@ DO NOT unplug your device during restores.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../../../home/awesomenull/Projects/GoldenNugget/src/gui/ios/settings.py" line="116"/>
-        <source>Use Encrypted Backups (Experimental)</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <location filename="../../../home/awesomenull/Projects/GoldenNugget/src/gui/ios/settings.py" line="122"/>
         <source>Setup</source>
         <translation type="unfinished"></translation>
@@ -3427,19 +3422,6 @@ Continue anyway WITHOUT data protection?
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../../../home/awesomenull/Projects/GoldenNugget/src/devicemanagement/device_manager.py" line="928"/>
-        <source>Backup encryption is enabled on your iPhone.
-
-GoldenNugget needs to temporarily disable it to apply tweaks safely.
-
-Please choose one:
-1. Disable encryption on your iPhone: Settings → General → Transfer or Reset iPhone → Backup Password → Turn Off
-2. Or enable &quot;Use Encrypted Backups (Experimental)&quot; in GoldenNugget Settings → enter your backup password when prompted.
-
-Tip: Option 1 is simpler if you don&apos;t know your backup password.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
         <location filename="../../../home/awesomenull/Projects/GoldenNugget/src/devicemanagement/device_manager.py" line="966"/>
         <source>No device connected.</source>
         <translation type="unfinished"></translation>
@@ -3467,17 +3449,6 @@ Tip: Option 1 is simpler if you don&apos;t know your backup password.</source>
     <message>
         <location filename="../../../home/awesomenull/Projects/GoldenNugget/src/devicemanagement/device_manager.py" line="185"/>
         <source>Backup encryption is enabled on your iPhone.</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../../../home/awesomenull/Projects/GoldenNugget/src/devicemanagement/device_manager.py" line="187"/>
-        <source>GoldenNugget needs to temporarily disable backup encryption to apply tweaks safely.
-
-Please choose one:
-1. Disable encryption on your iPhone: Settings → General → Transfer or Reset iPhone → Backup Password → Turn Off
-2. Or enable &quot;Use Encrypted Backups (Experimental)&quot; in GoldenNugget Settings → enter your backup password when prompted.
-
-Tip: Option 1 is simpler if you don&apos;t know your backup password.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>

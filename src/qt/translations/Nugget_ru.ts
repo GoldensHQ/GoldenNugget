@@ -2282,11 +2282,6 @@ DO NOT unplug your device during restores.</source>
         <translation>Резервное копирование</translation>
     </message>
     <message>
-        <location filename="../src/gui/ios/settings.py" line="116"/>
-        <source>Use Encrypted Backups (Experimental)</source>
-        <translation>Использовать зашифрованные резервные копии (экспериментально)</translation>
-    </message>
-    <message>
         <location filename="../src/gui/ios/settings.py" line="122"/>
         <source>Setup</source>
         <translation>Настройка</translation>
@@ -4691,27 +4686,6 @@ Continue anyway WITHOUT data protection?
         <translation>Введите пароль резервной копии iTunes/Finder (требуется для зашифрованного восстановления):</translation>
     </message>
     <message>
-        <location filename="../src/devicemanagement/device_manager.py" line="928"/>
-        <source>Backup encryption is enabled on your iPhone.
-
-GoldenNugget needs to temporarily disable it to apply tweaks safely.
-
-Please choose one:
-1. Disable encryption on your iPhone: Settings → General → Transfer or Reset iPhone → Backup Password → Turn Off
-2. Or enable "Use Encrypted Backups (Experimental)" in GoldenNugget Settings → enter your backup password when prompted.
-
-Tip: Option 1 is simpler if you don't know your backup password.</source>
-        <translation>На вашем iPhone включено шифрование резервных копий.
-
-GoldenNugget нужно временно отключить его, чтобы безопасно применить твики.
-
-Выберите один из вариантов:
-1. Отключите шифрование на iPhone: Настройки → Основные → Перенос или сброс iPhone → Пароль резервной копии → Выключить
-2. Или включите «Использовать зашифрованные резервные копии (экспериментально)» в настройках GoldenNugget → введите пароль резервной копии при запросе.
-
-Совет: вариант 1 проще, если вы не знаете пароль резервной копии.</translation>
-    </message>
-    <message>
         <location filename="../src/devicemanagement/device_manager.py" line="966"/>
         <source>No device connected.</source>
         <translation>Устройство не подключено.</translation>
@@ -4740,23 +4714,6 @@ GoldenNugget нужно временно отключить его, чтобы �
         <location filename="../src/devicemanagement/device_manager.py" line="185"/>
         <source>Backup encryption is enabled on your iPhone.</source>
         <translation>На вашем iPhone включено шифрование резервных копий.</translation>
-    </message>
-    <message>
-        <location filename="../src/devicemanagement/device_manager.py" line="187"/>
-        <source>GoldenNugget needs to temporarily disable backup encryption to apply tweaks safely.
-
-Please choose one:
-1. Disable encryption on your iPhone: Settings → General → Transfer or Reset iPhone → Backup Password → Turn Off
-2. Or enable "Use Encrypted Backups (Experimental)" in GoldenNugget Settings → enter your backup password when prompted.
-
-Tip: Option 1 is simpler if you don't know your backup password.</source>
-        <translation>GoldenNugget нужно временно отключить шифрование резервных копий, чтобы безопасно применить твики.
-
-Выберите один из вариантов:
-1. Отключите шифрование на iPhone: Настройки → Основные → Перенос или сброс iPhone → Пароль резервной копии → Выключить
-2. Или включите «Использовать зашифрованные резервные копии (экспериментально)» в настройках GoldenNugget → введите пароль резервной копии при запросе.
-
-Совет: вариант 1 проще, если вы не знаете пароль резервной копии.</translation>
     </message>
     <message>
         <location filename="../src/devicemanagement/device_manager.py" line="222"/>
