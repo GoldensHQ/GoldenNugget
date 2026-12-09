@@ -206,14 +206,14 @@ connection ownership transfers to a caller (`_wait_for_device`,
 - `Version` — re-export of `packaging.version.Version`.
 
 ### `preference_manager.py`
-QSettings-backed user preferences (`auto_reboot`, `use_encrypted_backup`,
+QSettings-backed user preferences (`auto_reboot`, `use_backup_cache`,
 skip-setup options…) plus the PosterBoard saved-database helpers.
 
 ### `device_manager.py` — the orchestrator
 Key methods:
 
 - `_get_devices()` — usbmux scan; per-device lockdown probe; encryption check
-  (blocks non-experimental encrypted use); builds `Device` objects.
+  (blocks a device whose backup is encrypted); builds `Device` objects.
 - `apply_changes()` → `_apply_changes()` — the main flow, see below.
 - `_prepare_protective_backup()` — Phase 0: cached protective backup; when
   wallpapers are applied, also includes the PosterBoard container and

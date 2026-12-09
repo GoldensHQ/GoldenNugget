@@ -62,7 +62,6 @@ def build_apply_plan(manager):
                 ready=not issues and not conflicts, issues=issues, conflicts=conflicts,
                 preview=preview, changes=preview_rows(preview, previous), plist_writers=writers,
                 options=dict(backup_cache=manager.pref_manager.use_backup_cache,
-                             encrypted_backup=manager.pref_manager.use_encrypted_backup,
                              afc_media=manager.pref_manager.use_afc_media,
                              reboot=manager.pref_manager.auto_reboot,
                              skip_setup=manager.pref_manager.skip_setup),

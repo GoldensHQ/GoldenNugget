@@ -31,8 +31,6 @@ def add_parser(subp):
                         metavar="DAEMON", help="disable a daemon first (repeatable)")
     parser.add_argument("--daemon-enable", action="append", default=[],
                         metavar="DAEMON", help="re-enable a daemon first (repeatable)")
-    parser.add_argument("--encrypted-backup", action="store_true",
-                        help="use encrypted backups (needs --password)")
     parser.add_argument("--password", default=None,
                         help="backup password for encrypted restores")
     parser.add_argument("--no-skip-setup", action="store_true",
@@ -111,8 +109,6 @@ def run(args) -> int:
         dm.pref_manager.skip_setup = False
     if args.no_reboot:
         dm.pref_manager.auto_reboot = False
-    if args.encrypted_backup:
-        dm.pref_manager.use_encrypted_backup = True
 
     dry_run = getattr(args, 'dry_run', False)
     if (getattr(args, 'ios_version', None) or getattr(args, 'model', None)) and not dry_run:

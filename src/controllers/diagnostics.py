@@ -13,7 +13,7 @@ from src.version import BETATYPE, App_Build, App_Version
 
 LOG_BYTES = 1024 * 1024
 PREFERENCES = ('auto_reboot', 'use_backup_cache', 'use_afc_media',
-               'use_encrypted_backup', 'skip_setup', 'hotload_enabled',
+               'skip_setup', 'hotload_enabled',
                'tweak_autosave', 'auto_refresh_posterboard', 'disable_tendies_limit')
 
 

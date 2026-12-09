@@ -935,7 +935,7 @@ PosterBoard,Backups}`. The recovery tools (`apply_worker.py`,
 ### `_apply_tweak_pass()`
 
 - Generates every tweak's files in a single pass and restores them together
-- iOS 27+: prompts for backup password if encryption is enabled (`use_encrypted_backup` pref)
+- iOS 27+: refuses to apply when device backup encryption is on (the user must turn it off)
 - Writes a `.GlobalPreferences.plist` copy to the HomeDomain path
   (`FileLocation.globalPreferencesHomeDomain`) so user
   region/language/appearance survive the iOS 27 wipe. Note: this copy is **not
@@ -1315,7 +1315,7 @@ the skipped setup takes effect on the next boot.
   get `O_TEMPORARY`), invisible on POSIX so mac/CI never saw it. The shim
   replaces the whole classmethod: `delete=False`, close before use, `unlink`
   in `finally`. Drop the shim when a pymobiledevice3 release carries the upstream fix.
-- iOS 27+ apply: prompts for password via QInputDialog if encryption is enabled and `use_encrypted_backup` is set
+- iOS 27+ apply: refuses when an apply finds the device backup encrypted; encrypted backups are not supported
 - Phase 3 passes the password to `mb.restore(password=backup_password)`
 
 ## Async/Await Patterns

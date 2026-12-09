@@ -1721,10 +1721,6 @@ DO NOT unplug your device during restores.</source>
       <translation>备份</translation>
     </message>
     <message>
-      <source>Use Encrypted Backups (Experimental)</source>
-      <translation>使用加密备份（实验性）</translation>
-    </message>
-    <message>
       <source>Setup</source>
       <translation>设置</translation>
     </message>
@@ -2377,26 +2373,6 @@ Continue anyway WITHOUT data protection?
       <translation>请输入你的 iTunes/访达备份密码（加密恢复需要）：</translation>
     </message>
     <message>
-      <source>Backup encryption is enabled on your iPhone.
-
-GoldenNugget needs to temporarily disable it to apply tweaks safely.
-
-Please choose one:
-1. Disable encryption on your iPhone: Settings → General → Transfer or Reset iPhone → Backup Password → Turn Off
-2. Or enable &quot;Use Encrypted Backups (Experimental)&quot; in GoldenNugget Settings → enter your backup password when prompted.
-
-Tip: Option 1 is simpler if you don&apos;t know your backup password.</source>
-      <translation>你的 iPhone 已启用备份加密。
-
-GoldenNugget 需要临时关闭它以安全地应用调整。
-
-请选择一种方式：
-1. 在 iPhone 上关闭加密：设置 → 通用 → 传输或还原 iPhone → 备份密码 → 关闭
-2. 或者在 GoldenNugget 设置中启用“使用加密备份（实验性）”，然后在提示时输入你的备份密码。
-
-提示：如果你不知道备份密码，方式 1 更简单。</translation>
-    </message>
-    <message>
       <source>No device connected.</source>
       <translation>未连接设备。</translation>
     </message>
@@ -2419,22 +2395,6 @@ GoldenNugget 需要临时关闭它以安全地应用调整。
     <message>
       <source>Backup encryption is enabled on your iPhone.</source>
       <translation>你的 iPhone 已启用备份加密。</translation>
-    </message>
-    <message>
-      <source>GoldenNugget needs to temporarily disable backup encryption to apply tweaks safely.
-
-Please choose one:
-1. Disable encryption on your iPhone: Settings → General → Transfer or Reset iPhone → Backup Password → Turn Off
-2. Or enable &quot;Use Encrypted Backups (Experimental)&quot; in GoldenNugget Settings → enter your backup password when prompted.
-
-Tip: Option 1 is simpler if you don&apos;t know your backup password.</source>
-      <translation>GoldenNugget 需要临时关闭备份加密以安全地应用调整。
-
-请选择一种方式：
-1. 在 iPhone 上关闭加密：设置 → 通用 → 传输或还原 iPhone → 备份密码 → 关闭
-2. 或者在 GoldenNugget 设置中启用“使用加密备份（实验性）”，然后在提示时输入你的备份密码。
-
-提示：如果你不知道备份密码，方式 1 更简单。</translation>
     </message>
     <message>
       <source>Click &quot;Show Details&quot; for the traceback.</source>

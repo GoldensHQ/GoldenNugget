@@ -15,7 +15,6 @@ class PreferenceManager:
         self.disable_tendies_limit = False
         self.auto_refresh_posterboard = True
         self.use_backup_cache = True
-        self.use_encrypted_backup = False
         self.use_afc_media = True
         self.skip_setup = True
         self.supervised = False

@@ -252,12 +252,6 @@ class IOSSettingsPage(QWidget):
             lambda checked: self._on_backup_cache_toggled(checked, cache_switch),
         )
 
-        encrypted_switch = self._make_switch(
-            QCoreApplication.translate("Nugget", "Use Encrypted Backups (Experimental)"),
-            pref.use_encrypted_backup,
-            lambda checked: self._on_encrypted_backup_toggled(checked, encrypted_switch),
-        )
-
         afc_media_switch = self._make_switch(
             QCoreApplication.translate("Nugget", "Backup Photos Over AFC (Parallel)"),
             pref.use_afc_media,
@@ -630,28 +624,6 @@ class IOSSettingsPage(QWidget):
                 return
         pref.use_backup_cache = checked
         self.window.settings.setValue("use_backup_cache", checked)
-        self.window._sync_settings()
-
-    def _on_encrypted_backup_toggled(self, checked: bool, switch):
-        pref = self.window.device_manager.pref_manager
-        if checked:
-            reply = ask_confirmation(
-                self.window,
-                "Enable Encrypted Backups?",
-                "WARNING: Using encrypted backups with GoldenNugget is experimental "
-                "and may cause DATA LOSS or leave your device stuck on the Setup "
-                "screen after applying tweaks.\n\n"
-                "Make sure you know your backup password before continuing.\n\n"
-                "Enable encrypted backups anyway?",
-                confirm_text=QCoreApplication.translate("Nugget", "Enable Encryption"),
-                destructive=True)
-            if not reply:
-                switch.blockSignals(True)
-                switch.setChecked(False)
-                switch.blockSignals(False)
-                return
-        pref.use_encrypted_backup = checked
-        self.window.settings.setValue("use_encrypted_backup", checked)
         self.window._sync_settings()
 
     def _on_afc_media_toggled(self, checked: bool, switch):

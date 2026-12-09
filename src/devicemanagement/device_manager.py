@@ -279,36 +279,33 @@ class DeviceManager:
         async def inspect_device(device):
             try:
                 async with lockdown_session(device.serial, pair_timeout=1, connection_type="USB") as ld:
-                    # Check backup encryption status if experimental option not enabled
-                    if not self.pref_manager.use_encrypted_backup:
+                    # Refuse a device whose Finder/iTunes backup is encrypted:
+                    # GoldenNugget only works with unencrypted backups.
+                    try:
+                        from simpleidevice.services.mobilebackup2 import (
+                            Mobilebackup2Service,
+                        )
+                        mb = Mobilebackup2Service(ld)
                         try:
-                            from simpleidevice.services.mobilebackup2 import (
-                                Mobilebackup2Service,
-                            )
-                            mb = Mobilebackup2Service(ld)
+                            await mb.connect()
+                            is_encrypted = await mb.get_will_encrypt()
+                        finally:
                             try:
-                                await mb.connect()
-                                is_encrypted = await mb.get_will_encrypt()
-                            finally:
-                                try:
-                                    await mb.close()
-                                except Exception:
-                                    pass
-                            if is_encrypted:
-                                show_alert(ApplyAlertMessage(
-                                    txt=QCoreApplication.tr("Backup encryption is enabled on your iPhone."),
-                                    detailed_txt=QCoreApplication.tr(
-                                        "GoldenNugget needs to temporarily disable backup encryption to apply tweaks safely.\n\n"
-                                        "Please choose one:\n"
-                                        "1. Disable encryption on your iPhone: Settings → General → Transfer or Reset iPhone → Backup Password → Turn Off\n"
-                                        "2. Or enable \"Use Encrypted Backups (Experimental)\" in GoldenNugget Settings → enter your backup password when prompted.\n\n"
-                                        "Tip: Option 1 is simpler if you don't know your backup password."
-                                    )
-                                ))
-                                # skip only this device; the others stay usable
-                                return None
-                        except Exception:
-                            pass  # If we can't check, continue anyway
+                                await mb.close()
+                            except Exception:
+                                pass
+                        if is_encrypted:
+                            show_alert(ApplyAlertMessage(
+                                txt=QCoreApplication.tr("Backup encryption is enabled on your iPhone."),
+                                detailed_txt=QCoreApplication.tr(
+                                    "GoldenNugget needs to temporarily disable backup encryption to apply tweaks safely.\n\n"
+                                    "Disable encryption on your iPhone: Settings → General → Transfer or Reset iPhone → Backup Password → Turn Off"
+                                )
+                            ))
+                            # skip only this device; the others stay usable
+                            return None
+                    except Exception:
+                        pass  # If we can't check, continue anyway
                     vals = ld.all_values
                     model = vals['ProductType']
                     hardware = vals['HardwareModel']
@@ -1158,18 +1155,11 @@ Returns (PreparedBackup, posterboard_db_ok). When the PosterBoard
             self._known_backup_encryption = encrypted
             manifest_password = ""
             if encrypted:
-                if prompt_password is None:
-                    log_info("No password prompt available — bypassing the protective backup cache")
-                    return await _live_backup(lc)
-                update_label(QCoreApplication.tr("Backup encryption is enabled. Enter your backup password to use the fast cached backup:"))
-                password = prompt_password(
-                    QCoreApplication.tr("Backup Encryption Password"),
-                    QCoreApplication.tr("Enter your iTunes/Finder backup password (used locally to prepare the cached backup):"))
-                if not password:
-                    log_info("No backup password provided — bypassing the protective backup cache")
-                    return await _live_backup(lc)
-                manifest_password = password
-                self._backup_password = password  # reuse it for the Phase 3 restore prompt
+                raise NuggetException(QCoreApplication.tr(
+                    "Backup encryption is enabled on your iPhone.\n\n"
+                    "GoldenNugget cannot use an encrypted backup.\n\n"
+                    "Disable encryption on your iPhone: Settings → General → Transfer or Reset iPhone → Backup Password → Turn Off"
+                ))
             from src.restore.protective import ProtectiveBackupCache
             cache = ProtectiveBackupCache(udid, product_version=self.get_current_device_version(),
                                           encrypted=encrypted)
@@ -1330,12 +1320,13 @@ Returns (PreparedBackup, posterboard_db_ok). When the PosterBoard
         self._last_community_writes = artifacts.community_writes
         files_to_restore = artifacts.files
         try:
-            # Check if backup encryption is enabled and handle it
+            # Encrypted backups are not supported: refuse instead of restoring
+            # with a password.
             backup_password = ""
             if Version(self.get_current_device_version()) >= Version("27.0"):
                 # Phase 0's protective backup already established the
-                # encryption state (and may have captured a password). Reusing
-                # it avoids a whole extra lockdown session on every apply; only
+                # encryption state. Reusing it avoids a whole extra lockdown
+                # session on every apply; only
                 # when Phase 0 did not run (raw sparse / nothing to prepare)
                 # do we pay for a real check here.
                 known = self._known_backup_encryption
@@ -1352,37 +1343,11 @@ Returns (PreparedBackup, posterboard_db_ok). When the PosterBoard
                 else:
                     is_encrypted = known
                 if is_encrypted:
-                    if self.pref_manager.use_encrypted_backup:
-                        # reuse the password entered for the cached backup, if any
-                        backup_password = self._get_backup_password()
-                        if backup_password:
-                            log_info("Using existing backup encryption with provided password")
-                            update_label(QCoreApplication.tr("Password accepted. Proceeding with encrypted restore..."))
-                        else:
-                            # User wants to keep encryption - ask for password to use it
-                            update_label(QCoreApplication.tr("Backup encryption is enabled. We'll use it for the restore."))
-                            update_label(QCoreApplication.tr("Please enter your iTunes/Finder backup password:"))
-                            if prompt_password is None:
-                                raise NuggetException(QCoreApplication.tr("Backup password is required for encrypted restore. Please provide the password or disable encryption in iTunes/Finder."))
-                            password = prompt_password(
-                                QCoreApplication.tr("Backup Encryption Password"),
-                                QCoreApplication.tr("Enter your iTunes/Finder backup password (required for encrypted restore):"))
-                            if password:
-                                backup_password = password
-                                log_info("Using existing backup encryption with provided password")
-                                update_label(QCoreApplication.tr("Password accepted. Proceeding with encrypted restore..."))
-                            else:
-                                raise NuggetException(QCoreApplication.tr("Backup password is required for encrypted restore. Please provide the password or disable encryption in iTunes/Finder."))
-                    else:
-                        # User doesn't want encryption - show friendly error
-                        raise NuggetException(QCoreApplication.tr(
-                            "Backup encryption is enabled on your iPhone.\n\n"
-                            "GoldenNugget needs to temporarily disable it to apply tweaks safely.\n\n"
-                            "Please choose one:\n"
-                            "1. Disable encryption on your iPhone: Settings → General → Transfer or Reset iPhone → Backup Password → Turn Off\n"
-                            "2. Or enable \"Use Encrypted Backups (Experimental)\" in GoldenNugget Settings → enter your backup password when prompted.\n\n"
-                            "Tip: Option 1 is simpler if you don't know your backup password."
-                        ))
+                    raise NuggetException(QCoreApplication.tr(
+                        "Backup encryption is enabled on your iPhone.\n\n"
+                        "GoldenNugget needs to temporarily disable it to apply tweaks safely.\n\n"
+                        "Disable encryption on your iPhone: Settings → General → Transfer or Reset iPhone → Backup Password → Turn Off"
+                    ))
 
             # restore to the device
             # include_keychain only when backup encryption is active — iOS rejects

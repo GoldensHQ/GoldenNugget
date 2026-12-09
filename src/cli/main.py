@@ -40,7 +40,7 @@ Apply / Reset:
   GoldenNugget apply [--udid UDID] [--preset NAME]
                       [--enable ID --disable ID --set ID=VALUE]
                       [--daemon-disable DAEMON --daemon-enable DAEMON]
-                      [--encrypted-backup] [--password PWD]
+                      [--password PWD]
                       [--no-skip-setup] [--no-reboot] [--continue-anyway]
                       [--dry-run [--ios-version VERSION --model MODEL]]
       Apply the current tweak state (AutoSave preset + overrides) to the device.
