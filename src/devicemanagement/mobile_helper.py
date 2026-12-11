@@ -21,12 +21,6 @@ produce that record and hand it to the mobile app:
   deploys with). The IPA must already be signed — unsigned/sideloaded-store
   bundles fail here the same way they fail anywhere else, and an unsigned
   install on a modern iOS needs Developer Mode enabled on the device;
-* the *Apple-ID sign-and-sideload engine* is the in-repo ``gn-sideload`` CLI
-  (``tools/sideload-engine``, built on the Rust crate `isideload` from
-  nab138/iloader — MIT): it performs the GrandSlam login (credentials go to
-  Apple only), the free Developer Services registration and the re-signing
-  that a plain unsigned IPA needs. GoldenNugget drives it as a subprocess
-  through a line protocol and never stores the password.
 
 All entry points are async and only ever talk through ``lockdown_session``.
 """
@@ -39,6 +33,52 @@ import plistlib
 import shutil
 import sys
 from pathlib import Path
+
+# Host pair-record storage locations used by libimobiledevice (simpleidevice).
+# The record is a plist named ``<udid>.plist`` in one of these folders; we
+# probe each in turn, since a record may have been stored by macOS/iTunes,
+# by the usbmuxd daemon, or by a previous GoldenNugget run.
+_HOST_PAIR_RECORD_DIRS = (
+    ("/var/db/lockdown",),                       # macOS
+    ("/var/lib/lockdown",),                      # Linux
+)
+
+
+def _host_pair_record_paths(udid: str) -> list[Path]:
+    """Candidate on-disk locations of the host pair record for ``udid``."""
+    paths: list[Path] = []
+    if sys.platform == "win32":
+        import os
+        base = os.environ.get("PROGRAMDATA") or os.environ.get("ALLUSERSPROFILE")
+        if base:
+            paths.append(Path(base) / "Apple" / "Lockdown" / f"{udid}.plist")
+    else:
+        for (base,) in _HOST_PAIR_RECORD_DIRS:
+            paths.append(Path(base) / "lockdown" / f"{udid}.plist")
+    # pymobiledevice3's own cache folder (home directory).
+    paths.append(Path.home() / f"{udid}.plist")
+    return paths
+
+
+def _read_host_pair_record(udid: str) -> dict:
+    """Read the host's stored pair record for ``udid`` from disk.
+
+    simpleidevice does not expose the pair record through its lockdown
+    adapter, so we read the same plist libimobiledevice writes. Returns an
+    empty dict when no record is available.
+    """
+    for path in _host_pair_record_paths(udid):
+        try:
+            with path.open("rb") as f:
+                data = plistlib.load(f)
+        except (FileNotFoundError, PermissionError, OSError,
+                plistlib.InvalidFileException, ValueError):
+            continue
+        if isinstance(data, dict) and data:
+            log.debug("loaded host pair record from %s", path)
+            return data
+    return {}
+
 
 from simpleidevice.exceptions import AppNotInstalledError
 from simpleidevice.services.house_arrest import HouseArrestService
@@ -78,36 +118,92 @@ REMOTE_PAIRING_TIMEOUT = 180.0
 LATEST_RELEASE_API = (
     "https://api.github.com/repos/GoldensHQ/GoldenNugget-mobile/releases/latest"
 )
-ENGINE_NAME = "gn-sideload"
-ENGINE_BUILD_HINT = (
-    "cd tools/sideload-engine && cargo build --release"
+ZSIGN_NAME = "zsign"
+ZSIGN_BUILD_HINT = (
+    "cd src/simpleidevice && make -C tools zsign"
 )
 
-def _engine_relative_candidates() -> tuple[Path, ...]:
-    binary = Path("gn-sideload.exe" if sys.platform == "win32" else "gn-sideload")
-    base = getattr(sys, "_MEIPASS", None)          # PyInstaller: binaries at the bundle root
+def _zsign_relative_candidates() -> tuple[Path, ...]:
+    binary = Path("zsign.exe" if sys.platform == "win32" else "zsign")
+    base = getattr(sys, "_MEIPASS", None)
     candidates: list[Path] = []
     if base:
         candidates.append(Path(base) / binary)
-        candidates.append(Path(base) / "tools" / "sideload-engine" / "target" / "release" / binary)
-    # Dev/checkout runs: the repo root, two levels up from this file.
+        candidates.append(Path(base) / "tools" / binary)
+        candidates.append(Path(base) / "idevice" / binary)
     repo_root = Path(__file__).resolve().parents[2]
-    candidates.append(repo_root / "tools" / "sideload-engine" / "target" / "release" / binary)
+    candidates.append(repo_root / "src" / "simpleidevice" / "build" / "tools" / binary)
+    candidates.append(repo_root / "src" / "simpleidevice" / "tools" / binary)
+    candidates.append(repo_root / "src" / "simpleidevice" / "3rd_party" / "zsign" / "bin" / binary)
+    candidates.append(repo_root / "idevice" / binary)
+    # Sibling checkout of simpleidevice (dev environment).
+    sibling = repo_root.parent / "simpleidevice"
+    candidates.append(sibling / "build" / "tools" / binary)
+    candidates.append(sibling / "3rd_party" / "zsign" / "bin" / binary)
     return tuple(candidates)
 
 
-def find_engine(override: str | None = None) -> str | None:
-    """Resolve the ``gn-sideload`` engine, or ``None``.
-
-    Search order: explicit override → ``gn-sideload`` on PATH → bundled copy
-    in the frozen app → a locally built copy in the checkout. ``override``
-    (a user-picked binary path) always wins.
-    """
-    candidates = [override, shutil.which("gn-sideload"), *(str(p) for p in _engine_relative_candidates())]
+def find_zsign(override: str | None = None) -> str | None:
+    """Resolve the ``zsign`` binary shipped with simpleidevice, or ``None``."""
+    candidates = [override, shutil.which("zsign"), *(str(p) for p in _zsign_relative_candidates())]
     for candidate in candidates:
         if candidate and os.path.isfile(candidate) and os.access(candidate, os.X_OK):
             return candidate
     return None
+
+
+async def sign_ipa(
+    input_path: str,
+    output_path: str,
+    *,
+    cert_file: str | None = None,
+    pkey_file: str | None = None,
+    prov_file: str | None = None,
+    password: str | None = None,
+    adhoc: bool = False,
+    bundle_id: str | None = None,
+    bundle_version: str | None = None,
+    display_name: str | None = None,
+    entitlements_file: str | None = None,
+) -> str:
+    """Sign an IPA with zsign and return the output path.
+
+    Uses the zsign binary resolved by :func:`find_zsign`. Raises
+    :class:`NuggetException` on failure.
+    """
+    zsign = find_zsign()
+    if not zsign:
+        raise NuggetException(
+            "The zsign signer was not found. Build simpleidevice (zsign) first.")
+    args: list[str] = []
+    if cert_file:
+        args += ["-c", cert_file]
+    if pkey_file:
+        args += ["-k", pkey_file]
+    if prov_file:
+        args += ["-m", prov_file]
+    if password:
+        args += ["-p", password]
+    if adhoc:
+        args.append("-a")
+    if bundle_id:
+        args += ["-b", bundle_id]
+    if bundle_version:
+        args += ["-r", bundle_version]
+    if display_name:
+        args += ["-n", display_name]
+    if entitlements_file:
+        args += ["-e", entitlements_file]
+    args += ["-o", output_path, input_path]
+    proc = await asyncio.create_subprocess_exec(
+        zsign, *args, stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.STDOUT)
+    stdout, _ = await proc.communicate()
+    if proc.returncode != 0:
+        raise NuggetException(
+            "zsign failed: " + (stdout.decode("utf-8", "replace").strip() or "no output"))
+    log.info("signed %s -> %s", input_path, output_path)
+    return output_path
 
 
 def is_remote_pairing_record(record: dict) -> bool:
@@ -197,18 +293,25 @@ async def read_pairing_record(udid: str) -> dict:
     Raises :class:`NuggetException` when the device never confirmed trust.
     """
     async with lockdown_session(udid) as ld:
-        record = dict(getattr(ld, "pair_record", None) or {})
-        serial = getattr(ld, "identifier", None) or udid
+        record = _read_host_pair_record(udid)
+        serial = udid
         values: dict = {}
         if record:
             # Only ask for what the record cannot answer on its own.
             wanted = ["UniqueDeviceID"]
             if not record.get("WiFiMACAddress"):
-                wanted.append("WiFiMACAddress")
+                wanted.extend(("WiFiMACAddress", "WiFiAddress"))
             values = await _lockdown_values(ld, tuple(wanted))
+        else:
+            # No host record on disk: still try to read what the device offers,
+            # so a partially populated record can be completed and reported.
+            values = await _lockdown_values(ld, ("UniqueDeviceID", "WiFiMACAddress", "WiFiAddress"))
+            if values:
+                record = {}
+    wifi_mac = values.get("WiFiMACAddress") or values.get("WiFiAddress")
     return complete_pairing_record(
         record, values.get("UniqueDeviceID") or serial,
-        wifi_mac=values.get("WiFiMACAddress"))
+        wifi_mac=wifi_mac)
 
 
 def pairing_record_xml(record: dict) -> bytes:
@@ -299,61 +402,16 @@ async def export_remote_pairing_file(
     connection_type: str | None = None,
     timeout: float = REMOTE_PAIRING_TIMEOUT,
 ) -> dict:
-    """Pair the device over its lockdown link and write an rppairing record.
+    """RemotePairing export is not available on the simpleidevice backend.
 
-    ``dest`` receives the **mobile-compatible** XML (``identifier``,
-    ``private_key``, ``public_key``) — the transport GoldenNugget Mobile needs,
-    which a lockdown record cannot provide on iOS 26.4+.
-
-    The pairing itself is host-initiated and promptless: pair-setup runs on the
-    ``com.apple.dt.remotepairingdeviced.lockdown`` service, i.e. on the lockdown
-    transport that is already trusted, so there is no "Trust This Computer?"
-    dialog, no code to type and no Paired Macs screen to open. The device
-    remembers this host under a UUIDv3-of-hostname identifier, and the key pair
-    is cached by pymobiledevice3, so the next export pair-verifies instead of
-    pairing again — a fresh key on every export would make GoldenNugget a new
-    host each time.
-
-    Returns a dict with ``path``, ``xml``, ``name``, ``model`` and ``udid``.
+    The native backend has no RemotePairing transport, so this raises
+    :class:`NotImplementedError`. Use :func:`export_pairing_file` (lockdown
+    record) instead.
     """
-    # Imported here: the pairing stack pulls in cryptography, and the
-    # lockdown-only helpers above must stay importable even where that optional
-    # stack is incomplete.
-    from simpleidevice.exceptions import RemotePairingCompletedError
-    from simpleidevice.remote.tunnel_service import RemotePairingLockdownService
-
-    async with lockdown_session(udid, connection_type=connection_type) as ld:
-        service = await RemotePairingLockdownService.create(ld)
-        try:
-            try:
-                await asyncio.wait_for(
-                    service.connect(autopair=True), timeout=timeout)
-            except RemotePairingCompletedError:
-                # First pairing: the service writes the record and the endpoint
-                # then closes the connection (pair-verify runs on a fresh one).
-                log.info("RemotePairing pair-setup completed over lockdown")
-            record = service.pair_record or {}
-            identifier = service.identifier
-            peer = dict((service.handshake_info or {}).get("peerDeviceInfo") or {})
-        finally:
-            try:
-                await service.close()
-            except Exception:                      # noqa: BLE001 - best effort
-                pass
-
-    xml = mobile_remote_pairing_xml(record, identifier)
-    target = Path(dest)
-    target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_bytes(xml)
-    log.info("RemotePairing record for %s (%s) written to %s",
-             peer.get("name") or udid, peer.get("model") or "?", target)
-    return {
-        "path": str(target),
-        "xml": xml,
-        "name": peer.get("name") or "",
-        "model": peer.get("model") or "",
-        "udid": peer.get("identifier") or udid,
-    }
+    raise NotImplementedError(
+        "simpleidevice: RemotePairing export is not implemented "
+        "(the native backend has no RemotePairing transport); use the "
+        "lockdown pairing record instead.")
 
 
 async def is_mobile_app_installed(udid: str, bundle_id: str = MOBILE_APP_BUNDLE_ID) -> dict | None:

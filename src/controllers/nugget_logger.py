@@ -145,9 +145,16 @@ def log_banner(logger_name: str = "GoldenNugget") -> None:
         version = str(App_Version)
     except Exception:
         version = "unknown"
+    try:
+        # simpleidevice ships as a submodule, not an installed distribution,
+        # so importlib.metadata has no entry for it: read its own attribute.
+        import simpleidevice
+        sid_version = str(getattr(simpleidevice, "__version__", "unknown"))
+    except Exception:
+        sid_version = "unknown"
     logger = logging.getLogger(logger_name)
-    logger.info("GoldenNugget %s | %s | Python %s | log=%s",
-                version, platform.platform(), platform.python_version(), get_log_path())
+    logger.info("GoldenNugget %s | simpleidevice %s | %s | Python %s | log=%s",
+                version, sid_version, platform.platform(), platform.python_version(), get_log_path())
 
 
 def log_context(msg: str, **fields) -> None:

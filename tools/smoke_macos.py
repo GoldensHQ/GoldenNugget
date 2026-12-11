@@ -29,14 +29,9 @@ ssl.create_default_context()
 assert cv2.cvtColor(numpy.zeros((2,2,3),dtype=numpy.uint8),cv2.COLOR_BGR2GRAY).shape==(2,2)
 from types import SimpleNamespace
 
-from src.devicemanagement.mobile_helper import find_engine
 from src.gui.ios.daemons import IOSDaemonsContent
 from src.tweaks.tweak_loader import load_daemons
 
-# The bundled engine is what the Mobile helper execs, and it must be where the
-# app's own resolver looks (sys._MEIPASS), not merely somewhere in the bundle.
-engine=find_engine()
-assert engine,'gn-sideload engine missing from the frozen bundle'
 # The in-process device engine is the whole point of the idevice branch: probe
 # it exactly the way Phase 0/Phase 3 do, so a bundle that would fail on the
 # first backup/restore can never ship.
@@ -52,6 +47,6 @@ widget.show()
 app.processEvents()
 assert widget.recover_notifications_button.text()
 widget.close()
-print(json.dumps({'frozen':getattr(sys,'frozen',False),'numpy':numpy.__version__,'opencv':cv2.__version__,'gui':'ok','crypto':'ok','engine':os.path.basename(engine),'simpleidevice':os.path.basename(sid_detail)}))
+print(json.dumps({'frozen':getattr(sys,'frozen',False),'numpy':numpy.__version__,'opencv':cv2.__version__,'gui':'ok','crypto':'ok','simpleidevice':os.path.basename(sid_detail)}))
 
 print("MACOS_SMOKE_OK")

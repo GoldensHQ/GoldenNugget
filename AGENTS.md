@@ -634,37 +634,6 @@ The pairing section is a single button, **"Send Remote Pairing"**.
   **already-signed** IPAs. Latest-release downloads ride QtNetwork
   (icon-pack downloader pattern), and the downloaded temp IPA is deleted only
   when the install has finished (`_pending_ipa_path`).
-- **The Apple-ID sign-and-sideload engine is `gn-sideload`**
-  (`tools/sideload-engine/`, built on the Rust crate `isideload` from
-  nab138/iloader — NOT xtool, which does not run on Windows). One run does:
-  GrandSlam Apple-ID login → 2FA → free-provisioning Developer Services dance
-  → re-sign the IPA → install; "Sign in with Apple ID && Sideload" then pushes
-  the pairing file automatically. The dialog drives it as a QProcess using its
-  **line protocol** on stdout (`PROTOCOL n` / `PROGRESS` / `STAGE` /
-  `PROMPT PASSWORD|2FA <json>|TEAM <json>|CERTS <json>` / `RESULT OK|ERROR`) —
-  a prompt engine in `_pump_engine` opens a modal for every `PROMPT` line and
-  writes the answer to stdin (2FA accepts `d`/`r`/`p<id>`; team is a 1-based
-  index; certs a comma list). The password rides `--password-stdin` after the
-  `PROMPT PASSWORD` handshake so it never lands in the process list; it lives
-  in memory only and is sent to Apple alone.
-- **Engine discovery** is `find_engine()` in `mobile_helper.py`: settings
-  override `mobile_helper/engine_path` → PATH → bundled (PyInstaller root) →
-  `<repo>/tools/sideload-engine/target/release/`. When absent, the dialog
-  offers "Build Engine (cargo)" (runs `cargo build --release` in the engine
-  dir, cwd = `tools/sideload-engine`) and "Locate engine binary…" (verified
-  with a quick `--version` probe before the override is saved). The frozen
-  app bundles the engine: `compile.py` `--add-binary`s it on all platforms
-  (a Universal2 mac build REFUSES a single-arch engine;
-  `tools/build_sideload_engine.sh universal2` lipo-merges both slices — the
-  CI workflow runs it before compile.py and re-checks the bundled binary;
-  the script pins the rustup toolchain's bin ahead of PATH, since a
-  MacPorts/Homebrew `rustc` earlier in PATH carries no rustup std for cross
-  targets). Signing state
-  persists in the platform keyring (service `goldennugget`), team/certificate
-  prompts only re-appear when Apple's answers reset. Windows needs usbmuxd
-  served by Apple Devices/iTunes; limit the UI copy to the free-account
-  constraints (3 active apps, 2 certs, 7-day profiles, Developer Mode on
-  iOS 16+).
 - The mobile app reads the pairing file **at launch** — the dialog tells the
   user to send it while the app is closed and reopen it afterwards.
 - **Device quirks (both hit live in the field):**

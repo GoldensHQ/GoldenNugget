@@ -145,25 +145,6 @@ jobs:
           python -m pip freeze > macOS-dependencies.txt
       - name: Build portable Universal2 libusb
         run: bash tools/build_macos_libusb.sh
-      # gn-sideload (GoldenNugget Mobile side-load engine) must ship UNIVERSAL:
-      # compile.py refuses a single-arch slice in a Universal2 app.
-      - name: Cache Rust engine build
-        id: engine-cache
-        uses: actions/cache@v6
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            tools/sideload-engine/target
-          key: gn-sideload-universal2-${{ hashFiles('tools/sideload-engine/Cargo.lock') }}
-      # Hard block on bad builds: compile.py re-verifies the engine is truly
-      # universal before it enters the freeze, and this step now also runs a
-      # real exec check on the host.
-      - name: Build universal2 gn-sideload engine
-        run: |
-          bash tools/build_sideload_engine.sh universal2
-          arch -x86_64 tools/sideload-engine/target/release/gn-sideload --version
-          arch -arm64 tools/sideload-engine/target/release/gn-sideload --version
       # The in-process device engine (Phase 0 backup / Phase 3 restore). It has
       # no system dependencies: OpenSSL and the libimobiledevice stack are
       # linked statically, so only the fork's dylib and its shared libplist
@@ -193,17 +174,6 @@ jobs:
         run: |
           python compile.py --target-arch=universal2
           python tools/package_macos.py
-          # PyInstaller puts --add-binary payloads in Contents/Frameworks for a
-          # .app bundle — that directory IS sys._MEIPASS, which is where
-          # mobile_helper.find_engine() looks. The bundled engine has to carry
-          # both app architectures: a stale single-arch binary in the cache
-          # would break half of the users.
-          engine=dist/GoldenNugget.app/Contents/Frameworks/gn-sideload
-          test -x "$engine"
-          engine_info=$(lipo -info "$engine")
-          echo "$engine_info"
-          echo "$engine_info" | grep -q x86_64
-          echo "$engine_info" | grep -q arm64
           # Keep every uploaded file under dist/: upload-artifact roots the
           # artifact at the common parent, and a file outside dist/ would nest
           # the ZIP and DMG under dist/ where the smoke test cannot find them.
@@ -257,22 +227,6 @@ jobs:
           # repo root, so keep the cache glob there.
           cache-dependency-glob: requirements*.txt
 
-      - name: Setup Rust
-        uses: dtolnay/rust-toolchain@stable
-
-      - name: Cache Rust engine build
-        uses: actions/cache@v6
-        with:
-          path: |
-            ~\.cargo\registry
-            ~\.cargo\git
-            tools\sideload-engine\target
-          key: gn-sideload-windows-${{ runner.arch }}-${{ hashFiles('tools/sideload-engine/Cargo.lock') }}
-
-      - name: Build gn-sideload engine
-        run: cargo build --release
-        working-directory: tools/sideload-engine
-
       - name: Install dependencies
         run: |
           uv venv .build-env --python 3.15
@@ -323,17 +277,6 @@ jobs:
 
       - name: Build Windows
         run: .build-env\Scripts\python.exe compile.py
-
-      - name: Verify bundled engine
-        shell: pwsh
-        run: |
-          $engine = Get-ChildItem dist/GoldenNugget -Recurse -Filter gn-sideload.exe |
-            Select-Object -First 1
-          if (-not $engine) {
-            Write-Host "::error::gn-sideload.exe was not bundled into the frozen app"
-            exit 1
-          }
-          Write-Host "Engine bundled at $($engine.FullName)"
 
       - name: Verify bundled simpleidevice engine
         shell: pwsh
@@ -395,12 +338,6 @@ jobs:
           uv venv .build-env --python 3.15
           echo "$GITHUB_WORKSPACE/.build-env/bin" >> "$GITHUB_PATH"
 
-      # The script resolves the repo root from its own path and cds into
-      # tools/sideload-engine itself, so it runs from the workspace root — a
-      # working-directory override makes the script path unresolvable.
-      - name: Build gn-sideload engine
-        run: bash tools/build_sideload_engine.sh
-
       - name: Install dependencies
         run: |
           set -uo pipefail
@@ -419,8 +356,6 @@ jobs:
             exit 1
           fi
           uv pip check --python .build-env/bin/python
-          test -x tools/sideload-engine/target/release/gn-sideload
-          tools/sideload-engine/target/release/gn-sideload --version
 
       - name: Resolve simpleidevice commit
         id: sid
@@ -450,15 +385,6 @@ jobs:
       # may require a glibc newer than the manylinux_2_34 build environment.
       - name: Glibc floor gate
         run: python tools/check_glibc_floor.py dist/GoldenNugget/_internal
-
-      - name: Verify bundled engine
-        run: |
-          engine=$(find dist/GoldenNugget -name gn-sideload -perm -u+x | head -1)
-          if [ -z "$engine" ]; then
-            echo "::error::gn-sideload was not bundled into the frozen app"
-            exit 1
-          fi
-          echo "Engine bundled at $engine"
 
       - name: Verify bundled simpleidevice engine
         run: |
@@ -528,24 +454,6 @@ jobs:
             sleep 30
           done
 
-      - name: Setup Rust
-        uses: dtolnay/rust-toolchain@stable
-
-      - name: Cache Rust engine build
-        uses: actions/cache@v6
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            tools/sideload-engine/target
-          key: gn-sideload-linux-${{ runner.arch }}-${{ hashFiles('tools/sideload-engine/Cargo.lock') }}
-
-      # The script resolves the repo root from its own path and cds into
-      # tools/sideload-engine itself, so it runs from the workspace root — a
-      # working-directory override makes the script path unresolvable.
-      - name: Build gn-sideload engine
-        run: bash tools/build_sideload_engine.sh
-
       - name: Install dependencies
         run: |
           set -uo pipefail
@@ -564,8 +472,6 @@ jobs:
             exit 1
           fi
           uv pip check --python .build-env/bin/python
-          test -x tools/sideload-engine/target/release/gn-sideload
-
       - name: Resolve simpleidevice commit
         id: sid
         run: echo "sha=$(git rev-parse HEAD:src/simpleidevice)" >> "$GITHUB_OUTPUT"
@@ -591,15 +497,6 @@ jobs:
 
       - name: Glibc floor gate (ARM floor is the PySide6 wheel's manylinux_2_39)
         run: .build-env/bin/python tools/check_glibc_floor.py --floor 2.39 dist/GoldenNugget/_internal
-
-      - name: Verify bundled engine
-        run: |
-          engine=$(find dist/GoldenNugget -name gn-sideload -perm -u+x | head -1)
-          if [ -z "$engine" ]; then
-            echo "::error::gn-sideload was not bundled into the frozen app"
-            exit 1
-          fi
-          echo "Engine bundled at $engine"
 
       - name: Verify bundled simpleidevice engine
         run: |
