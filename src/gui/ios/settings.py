@@ -232,10 +232,10 @@ class IOSSettingsPage(QWidget):
         idevicebackup2_switch.setToolTip(QCoreApplication.translate(
             "Nugget",
             "Restore the data backup with libimobiledevice's idevicebackup2 "
-            "instead of the built-in restore. On by default in release "
-            "builds; a missing idevicebackup2 falls back to the built-in "
-            "restore. Unstable: this backend wipes and can reboot the "
-            "device during the restore."))
+            "instead of the built-in restore. Off by default; a missing "
+            "idevicebackup2 falls back to the built-in restore. Unstable: "
+            "this backend wipes and can reboot the device during the "
+            "restore."))
 
         self.content_layout = standard_layout
         self._make_backup_location_row()

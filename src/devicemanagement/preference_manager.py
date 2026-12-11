@@ -13,12 +13,10 @@ from src.tweaks.posterboard.pb_config_item import PBConfigItem
 def default_idevicebackup2_backend() -> bool:
     """Whether the idevicebackup2 Phase 3 backend is on by default.
 
-    Built (PyInstaller) releases default it ON; source runs default it OFF so
-    a development apply never depends on a locally installed
-    ``idevicebackup2``. The Settings switch and the
-    ``GOLDENNUGGET_IDEVICEBACKUP2`` environment flag override either way.
+    Defaults to OFF in all environments. The Settings switch and the
+    ``GOLDENNUGGET_IDEVICEBACKUP2`` environment flag can opt in.
     """
-    return bool(getattr(sys, "frozen", False))
+    return False
 
 
 class PreferenceManager:
@@ -35,7 +33,7 @@ class PreferenceManager:
         # Phase 3 backend: libimobiledevice's idevicebackup2 instead of
         # pymobiledevice3's mobilebackup2 (Settings: "idevicebackup2
         # (unstable)"). Unstable — a --system restore wipes and reboots.
-        # ON by default in built releases, OFF in source runs.
+        # OFF by default; opt in via Settings or GOLDENNUGGET_IDEVICEBACKUP2=1.
         self.use_idevicebackup2 = default_idevicebackup2_backend()
         self.skip_setup = True
         self.supervised = False

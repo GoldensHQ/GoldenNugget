@@ -113,12 +113,12 @@ class BackendSelectionTests(unittest.TestCase):
         with patch.dict(os.environ, {"GOLDENNUGGET_IDEVICEBACKUP2": ""}):
             self.assertFalse(restore.idevicebackup2_enabled())
 
-    def test_built_releases_default_to_the_backend(self):
+    def test_default_is_off_in_built_releases(self):
         from src.devicemanagement import preference_manager
         with patch.object(sys, "frozen", True, create=True):
-            self.assertTrue(preference_manager.default_idevicebackup2_backend())
+            self.assertFalse(preference_manager.default_idevicebackup2_backend())
 
-    def test_source_runs_default_to_the_builtin_path(self):
+    def test_default_is_off_in_source_runs(self):
         from src.devicemanagement import preference_manager
         self.assertFalse(preference_manager.default_idevicebackup2_backend())
 

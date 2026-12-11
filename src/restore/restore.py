@@ -385,8 +385,8 @@ _PHASE3_WAIT_WINDOW_SEC = 15 * 60
 # with the same tool that demonstrably works.
 #
 # The Settings switch "idevicebackup2 (unstable)" opts into this backend
-# (pref ``use_idevicebackup2``; ON by default in built/frozen releases). The
-# environment flag still forces it on for headless runs and tests.
+# (pref ``use_idevicebackup2``; OFF by default). The environment flag still
+# forces it on for headless runs and tests.
 #
 # GOLDENNUGGET_IDEVICEBACKUP2=1             use the external tool for Phase 3
 # GOLDENNUGGET_IDEVICEBACKUP2_PATH=...      explicit binary path
@@ -422,9 +422,9 @@ def idevicebackup2_enabled(pref_enabled: bool = False) -> bool:
     """True when Phase 3 should be delegated to ``idevicebackup2``.
 
     The Settings switch ("idevicebackup2 (unstable)") is the user-facing
-    opt-in and is ON by default in built releases;
-    ``GOLDENNUGGET_IDEVICEBACKUP2=1`` still force-enables it so headless
-    applies and the offline suites keep working without QSettings.
+    opt-in (OFF by default); ``GOLDENNUGGET_IDEVICEBACKUP2=1`` still
+    force-enables it so headless applies and the offline suites keep working
+    without QSettings.
     """
     return bool(pref_enabled) or _env_idevicebackup2_enabled()
 
