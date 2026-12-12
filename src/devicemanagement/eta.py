@@ -64,10 +64,12 @@ class ProgressEta:
         # A lower value means the operation (re)started — start over.
         if self._last_pct is not None and pct + 0.01 < self._last_pct:
             self.reset()
-        # A gap longer than the window is a phase boundary (a reboot wait, a
-        # user unlock prompt) where no progress is measurable; restart the
-        # measurement rather than extrapolate across the dead time.
-        if self._samples and now - self._samples[-1][0] > self._window_seconds:
+        # A gap far longer than the window is a phase boundary (a reboot wait,
+        # a user unlock prompt) where no progress is measurable; restart the
+        # measurement rather than extrapolate across the dead time. A merely
+        # sparse stream must NOT reset: the device reports once per upload
+        # batch, so a slow backup would otherwise never get an estimate.
+        if self._samples and now - self._samples[-1][0] > self._window_seconds * 4:
             self._samples = []
             self._start = now
         if self._start is None:
@@ -75,7 +77,10 @@ class ProgressEta:
         self._last_pct = pct
         self._samples.append((now, pct))
         cutoff = now - self._window_seconds
-        while len(self._samples) > 2 and self._samples[0][0] < cutoff:
+        # Keep a few samples beyond the window: with one report per upload batch
+        # the whole history of a slow phase may be older than the window, and a
+        # trend needs more than the newest two points.
+        while len(self._samples) > 4 and self._samples[0][0] < cutoff:
             self._samples.pop(0)
         return _format_duration(self._estimate(now, pct))
 

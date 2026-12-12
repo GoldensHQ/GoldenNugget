@@ -945,10 +945,8 @@ class DeviceManager:
             )
             # Record what just got applied so a later "unchanged tweaks +
             # added wallpapers only" apply can skip the Phase 2 sparse pass.
-            from src.restore.lastapply import sparse_signature, write_lastapply
             udid = self.get_current_device_udid()
             if udid:
-                write_lastapply(udid, sparse_signature(files_to_restore))
                 from src.tweaks.posterboard.community_tweaks import write_record
                 community = getattr(self, "_last_community_writes", None)
                 if isinstance(community, tuple) and len(community) == 2:
@@ -1513,10 +1511,8 @@ Returns (PreparedBackup, posterboard_db_ok). When the PosterBoard
                                                    prepared_backup_root=prepared_root,
                                                    prompt_choice=prompt_choice)
             # Invalidate selection history after the supported targeted reset.
-            from src.restore.lastapply import clear_lastapply
             udid = self.get_current_device_udid()
             if udid:
-                clear_lastapply(udid)
                 from src.controllers.apply_preview import write_preview
                 from src.controllers.default_reset import remaining_reset_entries
                 write_preview(udid, dev_version, {

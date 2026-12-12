@@ -10,30 +10,37 @@ Instead it unarchives an ``NSKeyedArchiver`` binary property list from
       +-- statusBarData : STStatusBarData
       |     +-- cellularEntry          : STStatusBarDataCellularEntry
       |     +-- secondaryCellularEntry : STStatusBarDataCellularEntry
+      |     +-- timeEntry / shortTimeEntry : STStatusBarDataStringEntry
+      |     +-- mainBatteryEntry       : STStatusBarDataBatteryEntry
+      |     +-- wifiEntry              : STStatusBarDataWifiEntry
+      |     +-- backNavigationEntry    : STStatusBarDataStringEntry
+      |     +-- disabled icons (vpnEntry, locationEntry, rotationLockEntry,
+      |         alarmEntry, quietModeEntry, bluetoothEntry, ringerSilenceEntry)
       +-- suppressedBackgroundActivityIdentifiers : NSSet (empty)
 
 The file lives in **HomeDomain**, the same domain the iOS 26 classic path
 writes, so it is delivered by the normal backup restore -- no exploit and no
 out-of-band channel is involved.
 
-Scope: the carrier name, service badge, signal-bar count and fixed network
-badge are user-settable. Network type is a visual override only; it cannot
-change the radio connection or track live LTE/5G transitions. An *enabled*
-carrier override with a blank name writes the entry with an empty string,
-which replaces the live entry and draws no text at all -- the OG Nugget
-"enabled with no input hides the label" behaviour (issue #83); spaces or
-blank unicode instead render a literal gap.
+Each disabled icon must carry its exact ``SystemStatus`` subclass, never the
+base ``STStatusBarDataEntry``: SpringBoard crash-loops when the subclasses are
+mixed up (Facet 0.1.5 hit this with the location, quiet-mode and ringer
+entries). The subclass names and field sets below follow Facet's writer
+(GPL-3.0, ``Sources/Core/StatusBarArchive.swift``).
+
+Scope: carrier name, service badge, signal-bar count, fixed network badge,
+clock text, battery percentage, Wi-Fi bars, breadcrumb title and the
+per-icon hides that SystemStatus models an entry for. Network type is a
+visual override only; it cannot change the radio connection or track live
+LTE/5G transitions. An *enabled* carrier override with a blank name writes
+the entry with an empty string, which replaces the live entry and draws no
+text at all -- the OG Nugget "enabled with no input hides the label"
+behaviour (issue #83); spaces or blank unicode instead render a literal gap.
 
 Signal bars are optional: omit ``displayValue`` unless the user explicitly
 selects a count, including an explicit zero. Network type defaults to
-0 (no generation badge) unless explicitly selected; there is no supported dynamic network-type sentinel.
-The archive targets cellular entries only: it must never include ``vpnEntry``
-or suppress background activity identifiers.
-
-There is deliberately **no** support for the classic time/date/battery/wifi
-overrides or for the 46 per-item show/hide toggles: no counterpart for them
-has ever been documented for this archive, and the classic
-``statusBarOverrides`` struct no longer drives the iOS 27 status bar.
+0 (no generation badge) unless explicitly selected; there is no supported
+dynamic network-type sentinel.
 
 Failure mode is safe by design: when the record decodes empty SpringBoard
 removes the file itself and the stock carrier names come back, so a rejected
@@ -60,12 +67,66 @@ MAX_BADGE_LENGTH = 8
 # 0-5 through the UI; iOS itself only draws 0-4, so 5 is clamped.
 MAX_BARS = 5
 
+# iOS draws at most three Wi-Fi bars.
+MAX_WIFI_BARS = 3
+
+# Clock text and breadcrumb title fit the STStatusBarDataStringEntry field.
+MAX_TEXT_LENGTH = 64
+
 _RECORD_CLASS = "_SBSystemStatusStatusBarOverridesArchiveRecord"
 _CELLULAR_CLASS = "STStatusBarDataCellularEntry"
 _CELLULAR_CLASS_CHAIN = [
     "STStatusBarDataCellularEntry",
     "STStatusBarDataNetworkEntry",
     "STStatusBarDataIntegerEntry",
+    "STStatusBarDataEntry",
+    "NSObject",
+]
+_STRING_CLASS = "STStatusBarDataStringEntry"
+_STRING_CLASS_CHAIN = [
+    "STStatusBarDataStringEntry",
+    "STStatusBarDataEntry",
+    "NSObject",
+]
+_BATTERY_CLASS = "STStatusBarDataBatteryEntry"
+_BATTERY_CLASS_CHAIN = [
+    "STStatusBarDataBatteryEntry",
+    "STStatusBarDataEntry",
+    "NSObject",
+]
+_WIFI_CLASS = "STStatusBarDataWifiEntry"
+_WIFI_CLASS_CHAIN = [
+    "STStatusBarDataWifiEntry",
+    "STStatusBarDataNetworkEntry",
+    "STStatusBarDataIntegerEntry",
+    "STStatusBarDataEntry",
+    "NSObject",
+]
+_ENTRY_CLASS = "STStatusBarDataEntry"
+_ENTRY_CLASS_CHAIN = ["STStatusBarDataEntry", "NSObject"]
+_LOCATION_CLASS = "STStatusBarDataLocationEntry"
+_LOCATION_CLASS_CHAIN = [
+    "STStatusBarDataLocationEntry",
+    "STStatusBarDataEntry",
+    "NSObject",
+]
+_BOOL_CLASS = "STStatusBarDataBoolEntry"
+_BOOL_CLASS_CHAIN = [
+    "STStatusBarDataBoolEntry",
+    "STStatusBarDataEntry",
+    "NSObject",
+]
+_QUIET_MODE_CLASS = "STStatusBarDataQuietModeEntry"
+_QUIET_MODE_CLASS_CHAIN = [
+    "STStatusBarDataQuietModeEntry",
+    "STStatusBarDataBoolImageEntry",
+    "STStatusBarDataImageEntry",
+    "STStatusBarDataEntry",
+    "NSObject",
+]
+_BLUETOOTH_CLASS = "STStatusBarDataBluetoothEntry"
+_BLUETOOTH_CLASS_CHAIN = [
+    "STStatusBarDataBluetoothEntry",
     "STStatusBarDataEntry",
     "NSObject",
 ]
@@ -113,15 +174,34 @@ def _truncate_badge(text):
     return text or None
 
 
-def _bars(value):
-    """Clamp an explicit bar count; absent or invalid input stays omitted."""
+def _text_entry_value(text):
+    """Clock / breadcrumb text: only ``None`` means "no entry".
+
+    An explicit "" keeps the entry so an enabled-but-blank override hides the
+    text (the same "enabled with no input = hidden" rule as the carrier name).
+    """
+    if text is None:
+        return None
+    return str(text)[:MAX_TEXT_LENGTH]
+
+
+def _int_in_range(value, low, high):
     if value is None:
         return None
     try:
         value = int(value)
     except (TypeError, ValueError):
         return None
-    return max(0, min(MAX_BARS, value))
+    return max(low, min(high, value))
+
+
+def _bars(value):
+    """Clamp an explicit bar count; absent or invalid input stays omitted."""
+    return _int_in_range(value, 0, MAX_BARS)
+
+
+def _wifi_bars(value):
+    return _int_in_range(value, 0, MAX_WIFI_BARS)
 
 
 def build_archive(
@@ -133,14 +213,25 @@ def build_archive(
     secondary_bars=None,
     primary_network_type=None,
     secondary_network_type=None,
+    time_text=None,
+    battery_capacity=None,
+    wifi_bars=None,
+    breadcrumb=None,
+    hide_bluetooth=False,
+    hide_alarm=False,
+    hide_location=False,
+    hide_rotation_lock=False,
+    hide_quiet_mode=False,
+    hide_vpn=False,
+    hide_ringer_silence=False,
 ) -> bytes:
     """Build the ``StatusBarOverrides.archive`` payload.
 
     Three carrier-name states:
-    - ``None`` — the entry is omitted. With neither name set this returns the
-      *reset* record: a structurally valid archive whose status-bar data
-      carries no cellular entries, which SpringBoard decodes as "no
-      overrides" and then unlinks.
+    - ``None`` — the entry is omitted. With no other override set this returns
+      the *reset* record: a structurally valid archive whose status-bar data
+      carries no entries, which SpringBoard decodes as "no overrides" and then
+      unlinks.
     - ``""`` — a *hiding* entry: the cellular entry is still written, but with
       an empty string, so the whole live entry is replaced and the label draws
       nothing (no glyphs, no gap -- the OG Nugget "enabled with no input
@@ -149,7 +240,10 @@ def build_archive(
 
     ``primary_badge``/``secondary_badge`` become the entry ``badgeString`` and
     ``primary_bars``/``secondary_bars`` its ``displayValue``; ``None`` keeps
-    badge unset and omits the signal-bar key.
+    badge unset and omits the signal-bar key. ``time_text``,
+    ``battery_capacity``, ``wifi_bars`` and ``breadcrumb`` add their own
+    entries when set; the ``hide_*`` flags add a disabled entry of the exact
+    SystemStatus subclass for that icon.
     """
     primary = _truncate(primary_carrier)
     secondary = _truncate(secondary_carrier)
@@ -159,6 +253,17 @@ def build_archive(
     def add(value):
         objects.append(value)
         return plistlib.UID(len(objects) - 1)
+
+    # (entry UID, class name, class chain) -> the class object is written once
+    # at the end, after every payload object.
+    pending_classes = []
+
+    def add_entry(fields, classname, chain):
+        entry = {"$class": None}
+        entry.update(fields)
+        uid = add(entry)
+        pending_classes.append((uid, classname, chain))
+        return uid
 
     # Laid out the way the stock archiver writes it: root and status-bar data
     # first, then the payload objects, then every class definition, and the
@@ -178,9 +283,7 @@ def build_archive(
         # `string` and `crossfadeString` reference one shared string object,
         # the same way the stock archiver deduplicates them.
         text = add(carrier)
-        entry = {"$class": None}
-        for key, value in _ENTRY_DEFAULTS.items():
-            entry[key] = plistlib.UID(0) if value is None else value
+        entry = dict(_ENTRY_DEFAULTS)
         entry["string"] = text
         entry["crossfadeString"] = text
         # The badge is its own string object, referenced only by badgeString.
@@ -191,7 +294,14 @@ def build_archive(
         count = _bars(bars)
         if count is not None:
             entry["displayValue"] = count
-        return add(entry)
+        return add_entry(entry, _CELLULAR_CLASS, _CELLULAR_CLASS_CHAIN)
+
+    def add_string_entry(text):
+        return add_entry(
+            {"enabled": True, "stringValue": add(text)},
+            _STRING_CLASS,
+            _STRING_CLASS_CHAIN,
+        )
 
     entries = []
     if primary is not None:
@@ -207,11 +317,95 @@ def build_archive(
         data_obj["secondaryCellularEntry"] = entry_uid
         entries.append(entry_uid)
 
-    if entries:
-        # one shared class definition for both cellular entries
-        cell_class = add(_class_def(_CELLULAR_CLASS, _CELLULAR_CLASS_CHAIN))
-        for entry_uid in entries:
-            objects[entry_uid.data]["$class"] = cell_class
+    time_value = _text_entry_value(time_text)
+    if time_value is not None:
+        # Both keys share one entry, the way SpringBoard stores the time.
+        entry_uid = add_string_entry(time_value)
+        data_obj["timeEntry"] = entry_uid
+        data_obj["shortTimeEntry"] = entry_uid
+        entries.append(entry_uid)
+
+    capacity = _int_in_range(battery_capacity, 0, 100)
+    if capacity is not None:
+        data_obj["mainBatteryEntry"] = add_entry(
+            {
+                "capacity": capacity,
+                "detailString": plistlib.UID(0),
+                "enabled": True,
+                "prominentlyShowsDetailString": 0,
+                "saverModeActive": 0,
+                "state": 0,
+            },
+            _BATTERY_CLASS,
+            _BATTERY_CLASS_CHAIN,
+        )
+
+    wifi_value = _wifi_bars(wifi_bars)
+    if wifi_value is not None:
+        data_obj["wifiEntry"] = add_entry(
+            {
+                "displayRawValue": 0,
+                "displayValue": wifi_value,
+                "enabled": True,
+                "lowDataModeActive": False,
+                "rawValue": wifi_value,
+                "status": 5,
+                "string": plistlib.UID(0),
+                "type": 0,
+            },
+            _WIFI_CLASS,
+            _WIFI_CLASS_CHAIN,
+        )
+
+    crumb = _text_entry_value(breadcrumb)
+    if crumb is not None:
+        data_obj["backNavigationEntry"] = add_string_entry(crumb)
+
+    # Per-icon hides. Each class is the exact SystemStatus subclass of that
+    # icon; a base STStatusBarDataEntry for the wrong icon crash-loops
+    # SpringBoard.
+    if hide_vpn:
+        data_obj["vpnEntry"] = add_entry(
+            {"enabled": False}, _ENTRY_CLASS, _ENTRY_CLASS_CHAIN)
+    if hide_location:
+        data_obj["locationEntry"] = add_entry(
+            {"enabled": False, "type": 0}, _LOCATION_CLASS, _LOCATION_CLASS_CHAIN)
+    if hide_rotation_lock:
+        data_obj["rotationLockEntry"] = add_entry(
+            {"enabled": False}, _ENTRY_CLASS, _ENTRY_CLASS_CHAIN)
+    if hide_alarm:
+        data_obj["alarmEntry"] = add_entry(
+            {"enabled": False}, _ENTRY_CLASS, _ENTRY_CLASS_CHAIN)
+    if hide_quiet_mode:
+        data_obj["quietModeEntry"] = add_entry(
+            {
+                "boolValue": False,
+                "enabled": False,
+                "focusName": plistlib.UID(0),
+                "imageName": plistlib.UID(0),
+            },
+            _QUIET_MODE_CLASS,
+            _QUIET_MODE_CLASS_CHAIN,
+        )
+    if hide_bluetooth:
+        data_obj["bluetoothEntry"] = add_entry(
+            {"batteryEntry": plistlib.UID(0), "enabled": False, "state": 0},
+            _BLUETOOTH_CLASS,
+            _BLUETOOTH_CLASS_CHAIN,
+        )
+    if hide_ringer_silence:
+        data_obj["ringerSilenceEntry"] = add_entry(
+            {"boolValue": False, "enabled": False},
+            _BOOL_CLASS,
+            _BOOL_CLASS_CHAIN,
+        )
+
+    class_uids = {}
+    for entry_uid, classname, chain in pending_classes:
+        if classname not in class_uids:
+            class_uids[classname] = add(_class_def(classname, chain))
+        objects[entry_uid.data]["$class"] = class_uids[classname]
+
     data_obj["$class"] = add(_class_def("STStatusBarData", ["STStatusBarData", "NSObject"]))
     set_class = add(_class_def("NSSet", ["NSSet", "NSObject"]))
     root_obj["$class"] = add(_class_def(_RECORD_CLASS, [_RECORD_CLASS, "NSObject"]))
@@ -226,7 +420,7 @@ def build_archive(
 
 
 def build_reset_archive() -> bytes:
-    """Archive with no cellular entries -- clears any applied carrier name."""
+    """Archive with no entries -- clears any applied status bar override."""
     return build_archive(None, None)
 
 
@@ -310,10 +504,43 @@ def carrier_overrides(payload: bytes):
     return found
 
 
+def class_names(payload: bytes):
+    """Return ``{entry key: class name}`` for every entry in the archive.
+
+    Lets the UI/tools check that each disabled icon carries its exact
+    SystemStatus subclass.
+    """
+    data, objects = status_bar_data(payload)
+    found = {}
+    for key, uid in data.items():
+        if key == "$class" or not isinstance(uid, plistlib.UID):
+            continue
+        entry = objects[uid.data]
+        if not isinstance(entry, dict):
+            continue
+        ref = entry.get("$class")
+        if not isinstance(ref, plistlib.UID):
+            continue
+        found[key] = objects[ref.data].get("$classname")
+    return found
+
+
+def entry_fields(payload: bytes, key: str):
+    """Return the scalar fields of one entry (UID references left as UIDs)."""
+    data, objects = status_bar_data(payload)
+    uid = data.get(key)
+    if not isinstance(uid, plistlib.UID):
+        return None
+    return objects[uid.data]
+
+
 def is_reset_archive(payload: bytes) -> bool:
-    """True when the payload carries no cellular entries."""
+    """True when the payload carries no status-bar entries at all."""
     try:
         data, _ = status_bar_data(payload)
     except (ValueError, KeyError, IndexError, TypeError):
         return False
-    return not any(key in data for key in ("cellularEntry", "secondaryCellularEntry"))
+    return not any(
+        isinstance(uid, plistlib.UID)
+        for key, uid in data.items() if key != "$class"
+    )

@@ -161,10 +161,28 @@ def capture_preview(manager):
                     ("secondary_service_badge", QT_TRANSLATE_NOOP("Nugget", "Secondary service badge")),
                     ("gsm_signal_strength_bars", QT_TRANSLATE_NOOP("Nugget", "Primary signal bars")),
                     ("secondary_gsm_signal_strength_bars", QT_TRANSLATE_NOOP("Nugget", "Secondary signal bars")),
+                    ("time", QT_TRANSLATE_NOOP("Nugget", "Clock text")),
+                    ("battery_capacity", QT_TRANSLATE_NOOP("Nugget", "Battery percentage")),
+                    ("wifi_signal_strength_bars", QT_TRANSLATE_NOOP("Nugget", "Wi-Fi bars")),
+                    ("crumb", QT_TRANSLATE_NOOP("Nugget", "Breadcrumb")),
                 ):
                     active = getattr(tweak, "is_" + name + "_overridden")()
                     value = getattr(tweak, "get_" + name + "_override")() if active else None
                     add("StatusBar/" + name, "Status Bar", label, value)
+                from src.tweaks.status_bar.status_setter import StatusBarItem
+                for item, label in (
+                    (StatusBarItem.BluetoothStatusBarItem, QT_TRANSLATE_NOOP("Nugget", "Hide Bluetooth icon")),
+                    (StatusBarItem.AlarmStatusBarItem, QT_TRANSLATE_NOOP("Nugget", "Hide Alarm icon")),
+                    (StatusBarItem.LocationStatusBarItem, QT_TRANSLATE_NOOP("Nugget", "Hide Location icon")),
+                    (StatusBarItem.RotationLockStatusBarItem, QT_TRANSLATE_NOOP("Nugget", "Hide Rotation Lock icon")),
+                    (StatusBarItem.QuietModeStatusBarItem, QT_TRANSLATE_NOOP("Nugget", "Hide Focus icon")),
+                    (StatusBarItem.VPNStatusBarItem, QT_TRANSLATE_NOOP("Nugget", "Hide VPN icon")),
+                ):
+                    if tweak.is_item_hidden(item):
+                        add("StatusBar/hide/" + item.name, "Status Bar", label, False)
+                if tweak.is_ringer_silence_hidden():
+                    add("StatusBar/hide/ringer_silence", "Status Bar",
+                        QT_TRANSLATE_NOOP("Nugget", "Hide Silent Bell icon"), False)
             else:
                 add("StatusBar", "Status Bar", "Status Bar",
                     hashlib.sha256(tweak.setter.get_data()).hexdigest(),

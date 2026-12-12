@@ -77,7 +77,6 @@ class FileLocation(Enum):
     dasdAppResumePreferencesHomeDomain = "/var/mobile/Library/Preferences/com.apple.dasd.appResume.plist"
     spotlightKnowledgePreferencesHomeDomain = "/var/mobile/Library/Preferences/com.apple.spotlightknowledged.pipeline.plist"
     itunesclouddPreferencesHomeDomain = "/var/mobile/Library/Preferences/com.apple.itunescloudd.plist"
-    dasFairSchedulingPreferencesHomeDomain = "/var/mobile/Library/Preferences/com.apple.das.fairscheduling.plist"
     duetActivitySchedulerPreferencesHomeDomain = "/var/mobile/Library/Preferences/com.apple.duetactivityscheduler.plist"
     dasdActivityDurationTrackerPreferencesHomeDomain = "/var/mobile/Library/Preferences/com.apple.dasd.activityDurationTracker.plist"
     powerlogPreferencesHomeDomain = "/var/mobile/Library/Preferences/com.apple.powerlog.plist"

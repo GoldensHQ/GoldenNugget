@@ -177,19 +177,6 @@ SPECS = (
         description="Controls iCloud background task scheduling. Research target only.",
         warning="Complex structure; behavior unverified on modern iOS.",
     ),
-    _t(
-        TweakID.DASDisableFairSchedulingQueue,
-        Section.INTERNAL,
-        "DAS Fair Scheduling Queue",
-        FileLocation.dasFairSchedulingPreferencesHomeDomain,
-        "priorityQueue",
-        factory=lambda: _tri_state_boolean(
-            FileLocation.dasFairSchedulingPreferencesHomeDomain, "priorityQueue"
-        ),
-        experimental=True,
-        description="DAS fair scheduling queue - research target.",
-        warning="May be live scheduler state; not safe/verified to modify.",
-    ),
     _research_swiftui_global_default(
         TweakID.SwiftUIPersistentLazyStackCache,
         "com.apple.SwiftUI.PersistentLazyStackCache",

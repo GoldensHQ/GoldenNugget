@@ -1,11 +1,18 @@
-"""Startup loading screen.
+"""In-window startup loading phase.
 
 The main window is built synchronously, and the first moments after
-``show()`` are busy (device check, first paint, lazy pages). This small
-frameless window is put on screen before that work starts, so the user sees
-"loading" instead of an empty desktop or a half-built interface.
+``show()`` are busy (first paint, device check, lazy page builds). This widget
+is a child of the main window that covers its whole surface and draws a small
+"GoldenNugget is loading" card, so the user never watches a half-built
+interface.
 
-It never takes focus or input: clicks pass through to whatever is below.
+It is deliberately NOT a second top-level window: a ``Qt.SplashScreen`` /
+stays-on-top window cannot be placed or stacked reliably under the Wayland
+sandbox (where a client may not position its own windows), so on Linux it
+either never showed or showed in the wrong place. A child widget has no such
+problem — it lives inside the app's own surface on every platform.
+
+It never takes input: mouse events pass through to whatever is below.
 """
 
 from __future__ import annotations
@@ -14,25 +21,42 @@ import time
 
 from PySide6.QtCore import QEasingCurve, QEvent, QPropertyAnimation, QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen
-from PySide6.QtWidgets import QApplication, QWidget
+from PySide6.QtWidgets import QApplication, QGraphicsOpacityEffect, QWidget
 
-WIDTH = 460
-HEIGHT = 300
+CARD_WIDTH = 460
+CARD_HEIGHT = 300
 RADIUS = 20
 PULSE_MS = 30
-SETTLE_MS = 1200   # stays up this long after show() to cover the first busy frames
 FADE_MS = 220
-MIN_SHOW_MS = 800  # never flash shorter than this
 
-# Waiting for the interface instead of a fixed timer: the window counts as
-# ready when its first pages are built and the event loop is idle for
-# QUIET_MS. A blocking task (device scan, page build) simply stalls the poll,
-# so the screen stays up for as long as the work takes.
+# Waiting for the interface instead of a fixed timer: the overlay counts as
+# done when the app finished its own startup work and the event loop has been
+# idle for QUIET_MS. A blocking task (device scan, page build) simply stalls
+# the poll, so the screen stays up for as long as the work takes.
 POLL_MS = 100
 BUSY_MS = 150      # a tick this late means the event loop was blocked
 QUIET_MS = 600
-READY_MIN_MS = 1500   # never close sooner than this, even if it looks idle
+READY_MIN_MS = 600    # never close sooner than this, even if it looks idle
 READY_MAX_MS = 20000  # hard cap, so a stuck task can never hide the app
+RAISE_EVERY_TICKS = 10  # keep the overlay above anything the window raises
+
+# Input the phase swallows: the interface behind it is half-built, so a click,
+# a key or a scroll must not reach a page, the dock or the window buttons.
+_BLOCKED_EVENTS = frozenset({
+    QEvent.Type.MouseButtonPress,
+    QEvent.Type.MouseButtonRelease,
+    QEvent.Type.MouseButtonDblClick,
+    QEvent.Type.MouseMove,
+    QEvent.Type.Wheel,
+    QEvent.Type.ContextMenu,
+    QEvent.Type.KeyPress,
+    QEvent.Type.KeyRelease,
+    QEvent.Type.ShortcutOverride,
+    QEvent.Type.TouchBegin,
+    QEvent.Type.TouchUpdate,
+    QEvent.Type.TouchEnd,
+    QEvent.Type.TouchCancel,
+})
 
 _FALLBACK = {
     "bg": "#111113",
@@ -42,6 +66,24 @@ _FALLBACK = {
     "muted": "#98989F",
     "accent": "#0A84FF",
 }
+
+
+def _top_level(widget: QWidget):
+    """Walk to the window that owns ``widget``.
+
+    Never call ``QWidget.window()`` here: several pages keep their own
+    ``self.window`` attribute, which shadows the Qt method and raises
+    ``TypeError: 'MainWindow' object is not callable``.
+    """
+    # ``isWindow`` (not the parent chain alone): a dialog keeps its parent
+    # widget, so walking only parents would report the main window for every
+    # startup dialog and swallow its input.
+    while not widget.isWindow():
+        parent = widget.parentWidget()
+        if parent is None:
+            return widget
+        widget = parent
+    return widget
 
 
 def _colors() -> dict:
@@ -62,41 +104,31 @@ def _colors() -> dict:
         return dict(_FALLBACK)
 
 
-class LoadingScreen(QWidget):
-    """Frameless "GoldenNugget is loading" window with a moving progress pill."""
+class LoadingOverlay(QWidget):
+    """Covers the main window's surface with a "loading" phase."""
 
-    def __init__(self, app: QApplication):
-        super().__init__(
-            None,
-            Qt.SplashScreen
-            | Qt.FramelessWindowHint
-            | Qt.WindowStaysOnTopHint,
-        )
-        self._app = app
-        self._stage = ""
+    def __init__(self, parent: QWidget, stage: str = ""):
+        super().__init__(parent)
+        self._stage = stage or ""
         self._phase = 0.0
         self._shown_at = time.monotonic()
         self._closing = False
         self._fade = None
+        self._effect = None
         self._icon_key = None
         self._icon = None
         self._poll = None
-        self._covering = False
-        self._cover_window = None
-        self._ready_window = None
+        self._app = QApplication.instance()
+        self._ticks = 0
         self._ready_check = None
         self._quiet_since = None
         self._last_poll = None
-        self._hidden_for_modal = False
-        self.setAttribute(Qt.WA_TranslucentBackground, True)
-        self.setAttribute(Qt.WA_ShowWithoutActivating, True)
-        self.setAttribute(Qt.WA_TransparentForMouseEvents, True)
-        self.setWindowFlag(Qt.WindowDoesNotAcceptFocus, True)
-        self.setFixedSize(WIDTH, HEIGHT)
-        self._center()
+        self.setFocusPolicy(Qt.NoFocus)
         self._timer = QTimer(self)
         self._timer.setInterval(PULSE_MS)
         self._timer.timeout.connect(self._tick)
+        parent.installEventFilter(self)
+        self._match_parent()
 
     # ---------- public ----------
 
@@ -105,58 +137,15 @@ class LoadingScreen(QWidget):
         self._stage = text or ""
         self.update()
 
-    def cover(self, window) -> None:
-        """Grow to the main window's size and sit exactly on top of it.
-
-        While the interface builds itself the window behind is half-drawn
-        (empty tiles, jumping layouts). Covering the whole window hides that
-        instead of letting it show around a small card.
-        """
-        self._covering = True
-        self._cover_window = window
-        # The card size was fixed on purpose; a window-sized cover needs room.
-        self.setMinimumSize(0, 0)
-        self.setMaximumSize(16777215, 16777215)
-        window.installEventFilter(self)
-        self._match_window()
-        self.raise_()
-        self.update()
-
-    def _match_window(self) -> None:
-        window = self._cover_window
-        if window is None:
-            return
-        try:
-            self.setGeometry(window.frameGeometry())
-        except RuntimeError:
-            # The window is gone (shutdown); keep the current geometry.
-            self._cover_window = None
-
-    def eventFilter(self, watched, event):
-        if watched is self._cover_window and event.type() in (
-                QEvent.Type.Resize, QEvent.Type.Move):
-            self._match_window()
-        return False
-
-    def finish(self, window=None) -> None:
-        """Fade out after a fixed settle time."""
-        if self._closing:
-            return
-        self._closing = True
-        elapsed_ms = (time.monotonic() - self._shown_at) * 1000.0
-        delay = max(SETTLE_MS, MIN_SHOW_MS - elapsed_ms)
-        QTimer.singleShot(int(delay), self._fade_out)
-
-    def finish_when_ready(self, window, ready_check=None) -> None:
-        """Fade out when the main window has settled, not after a fixed time.
+    def finish_when_ready(self, ready_check=None) -> None:
+        """Fade out when the window has settled.
 
         ``ready_check`` (optional) reports whether the app finished its own
-        startup work (e.g. the page prewarm). The screen also closes as soon
-        as a modal dialog opens, so it never covers one, and at the hard cap.
+        startup work (e.g. the page prewarm). The screen also closes when a
+        modal dialog opens, so it never waits on one, and at the hard cap.
         """
         if self._closing:
             return
-        self._ready_window = window
         self._ready_check = ready_check
         self._quiet_since = None
         self._last_poll = time.monotonic()
@@ -166,30 +155,72 @@ class LoadingScreen(QWidget):
         self._poll.start()
         QTimer.singleShot(READY_MAX_MS, self._force_finish)
 
+    def finish(self) -> None:
+        """Fade out now (after the minimum on-screen time)."""
+        if self._closing:
+            return
+        self._closing = True
+        elapsed_ms = (time.monotonic() - self._shown_at) * 1000.0
+        delay = max(0.0, READY_MIN_MS - elapsed_ms)
+        QTimer.singleShot(int(delay), self._fade_out)
+
+    # ---------- behaviour ----------
+
+    def _match_parent(self) -> None:
+        parent = self.parentWidget()
+        if parent is None:
+            return
+        try:
+            self.setGeometry(parent.rect())
+        except RuntimeError:
+            # The window is gone (shutdown); keep the current geometry.
+            pass
+
+    def eventFilter(self, watched, event):
+        parent = self.parentWidget()
+        if parent is not None and watched is parent and event.type() in (
+                QEvent.Type.Resize, QEvent.Type.Move):
+            self._match_parent()
+            self.raise_()
+            return False
+        # Application-wide filter: while this phase is up nothing behind it
+        # may react. Only events for this window are swallowed, so a startup
+        # dialog (its own top-level window) still works normally.
+        if self.isVisible() and isinstance(watched, QWidget) \
+                and event.type() in _BLOCKED_EVENTS \
+                and _top_level(watched) is parent:
+            return True
+        return False
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self._match_parent()
+        self.raise_()
+        self._timer.start()
+        if self._app is not None:
+            self._app.installEventFilter(self)
+
+    def hideEvent(self, event):
+        self._timer.stop()
+        if self._app is not None:
+            self._app.removeEventFilter(self)
+        super().hideEvent(event)
+
     def _poll_ready(self) -> None:
-        now = time.monotonic()
-        # How late this tick is: the event loop was blocked by the work the
-        # screen is covering. Qt 6 has no hasPendingEvents() any more, so the
-        # timer delay is the busy signal.
-        late_ms = (now - self._last_poll) * 1000.0 - POLL_MS
-        self._last_poll = now
         if self._closing:
             self._stop_poll()
             return
-        # A modal dialog must never sit behind the loading screen, but the
-        # screen still has to cover the window afterwards: hide it for the
-        # dialog and bring it back when the dialog is gone.
+        now = time.monotonic()
+        # How late this tick is: the event loop was blocked by the work this
+        # overlay is covering (Qt 6 has no hasPendingEvents() any more, so the
+        # timer delay is the busy signal).
+        late_ms = (now - self._last_poll) * 1000.0 - POLL_MS
+        self._last_poll = now
+        # A startup dialog takes over; it brings its own window, so the phase
+        # is over as soon as one opens (the window behind stays covered here).
         if QApplication.activeModalWidget() is not None:
             self._quiet_since = None
-            if self.isVisible():
-                self.hide()
-                self._hidden_for_modal = True
             return
-        if self._hidden_for_modal:
-            self._hidden_for_modal = False
-            self._match_window()
-            self.show()
-            self.raise_()
         elapsed_ms = (now - self._shown_at) * 1000.0
         if elapsed_ms < READY_MIN_MS or late_ms > BUSY_MS:
             self._quiet_since = None
@@ -202,9 +233,10 @@ class LoadingScreen(QWidget):
             except RuntimeError:
                 # The window is gone; nothing left to wait for.
                 self._stop_poll()
-                self.finish()
+                self._closed()
                 return
-        handle = self._ready_window.windowHandle() if self._ready_window is not None else None
+        parent = self.parentWidget()
+        handle = parent.windowHandle() if parent is not None else None
         if handle is not None and not handle.isExposed():
             self._quiet_since = None
             return
@@ -226,20 +258,13 @@ class LoadingScreen(QWidget):
         if poll is not None:
             poll.stop()
 
-    # ---------- behaviour ----------
-
-    def _center(self) -> None:
-        screen = self._app.primaryScreen()
-        if screen is None:
-            return
-        area = screen.availableGeometry()
-        self.move(
-            area.x() + (area.width() - self.width()) // 2,
-            area.y() + (area.height() - self.height()) // 2,
-        )
-
     def _tick(self) -> None:
         self._phase = (self._phase + 0.025) % 1.0
+        self._ticks += 1
+        # The window chrome raises its buttons on every relayout, so the
+        # overlay has to win that race repeatedly instead of once at show().
+        if self._ticks % RAISE_EVERY_TICKS == 0:
+            self.raise_()
         self.update()
 
     def _fade_out(self) -> None:
@@ -247,11 +272,19 @@ class LoadingScreen(QWidget):
         try:
             self._timer.stop()
         except RuntimeError:
-            # The window is already gone (shutdown).
             return
-        animation = QPropertyAnimation(self, b"windowOpacity", self)
+        # A child widget has no windowOpacity property; the fade is a graphics
+        # effect animated on its own opacity value.
+        try:
+            self._effect = QGraphicsOpacityEffect(self)
+            self._effect.setOpacity(1.0)
+            self.setGraphicsEffect(self._effect)
+            animation = QPropertyAnimation(self._effect, b"opacity", self)
+        except RuntimeError:
+            self._closed()
+            return
         animation.setDuration(FADE_MS)
-        animation.setStartValue(self.windowOpacity())
+        animation.setStartValue(1.0)
         animation.setEndValue(0.0)
         animation.setEasingCurve(QEasingCurve.Type.OutCubic)
         animation.finished.connect(self._closed)
@@ -259,11 +292,18 @@ class LoadingScreen(QWidget):
         animation.start()
 
     def _closed(self) -> None:
-        self.close()
-        self.deleteLater()
+        try:
+            self.hide()
+            self.deleteLater()
+        except RuntimeError:
+            # Already destroyed with its window.
+            pass
 
     def _app_icon(self):
-        icon = self._app.windowIcon()
+        app = QApplication.instance()
+        if app is None:
+            return None
+        icon = app.windowIcon()
         key = 0 if icon.isNull() else icon.cacheKey()
         if key != self._icon_key:
             self._icon_key = key
@@ -272,38 +312,36 @@ class LoadingScreen(QWidget):
 
     # ---------- painting ----------
 
-    def showEvent(self, event):
-        super().showEvent(event)
-        self._timer.start()
-
-    def hideEvent(self, event):
-        self._timer.stop()
-        super().hideEvent(event)
-
     def paintEvent(self, event):
         colors = _colors()
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
 
-        if self._covering:
-            card = QRectF(self.rect())
-            radius = 14
-            background = colors["bg"]
-        else:
-            card = QRectF(self.rect()).adjusted(1.0, 1.0, -1.0, -1.0)
-            radius = RADIUS
-            background = colors["card"]
+        # Fill the whole window surface (the card corners match the window's
+        # own rounded corners, so nothing of the page below shows around it).
         path = QPainterPath()
-        path.addRoundedRect(card, radius, radius)
-        painter.fillPath(path, QColor(background))
-        if not self._covering:
-            painter.strokePath(path, QPen(QColor(colors["border"]), 1))
+        path.addRoundedRect(QRectF(self.rect()), RADIUS, RADIUS)
+        painter.fillPath(path, QColor(colors["bg"]))
+
+        # The card itself is centred in the window.
+        card_w = min(CARD_WIDTH, self.width())
+        card_h = min(CARD_HEIGHT, self.height())
+        card = QRectF(
+            (self.width() - card_w) / 2.0,
+            (self.height() - card_h) / 2.0,
+            card_w, card_h,
+        )
+        card_path = QPainterPath()
+        card_path.addRoundedRect(card, RADIUS, RADIUS)
+        painter.fillPath(card_path, QColor(colors["card"]))
+        painter.strokePath(card_path, QPen(QColor(colors["border"]), 1))
 
         icon = self._app_icon()
         icon_size = 64
-        y = 52
+        y = card.y() + 52
         if icon is not None:
-            painter.drawPixmap(int((self.width() - icon_size) / 2), y, icon)
+            painter.drawPixmap(
+                int(card.x() + (card.width() - icon_size) / 2), int(y), icon)
             y += icon_size + 24
         else:
             y += 10
@@ -314,7 +352,7 @@ class LoadingScreen(QWidget):
         painter.setFont(title_font)
         painter.setPen(QColor(colors["text"]))
         painter.drawText(
-            QRectF(0, y, self.width(), 32),
+            QRectF(card.x(), y, card.width(), 32),
             Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop,
             "GoldenNugget",
         )
@@ -326,14 +364,14 @@ class LoadingScreen(QWidget):
             painter.setFont(stage_font)
             painter.setPen(QColor(colors["muted"]))
             painter.drawText(
-                QRectF(0, y, self.width(), 24),
+                QRectF(card.x(), y, card.width(), 24),
                 Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop,
                 self._stage,
             )
 
-        track_x = self.width() * 0.22
-        track_w = self.width() - 2 * track_x
-        track = QRectF(track_x, self.height() - 54, track_w, 4)
+        track_x = card.x() + card.width() * 0.22
+        track_w = card.width() - 2 * (card.width() * 0.22)
+        track = QRectF(track_x, card.bottom() - 54, track_w, 4)
         track_path = QPainterPath()
         track_path.addRoundedRect(track, 2, 2)
         painter.fillPath(track_path, QColor(colors["border"]))
@@ -349,12 +387,9 @@ class LoadingScreen(QWidget):
         painter.end()
 
 
-def show_loading_screen(app: QApplication, stage: str = "") -> LoadingScreen:
-    """Put the loading screen on screen and paint it before the caller blocks."""
-    screen = LoadingScreen(app)
-    screen.set_stage(stage)
-    screen.show()
-    # Force the first paint now: everything after this call may block the
-    # event loop for a while (imports, window build, first device check).
-    app.processEvents()
-    return screen
+def attach_loading_overlay(window: QWidget, stage: str = "") -> LoadingOverlay:
+    """Cover ``window`` with the loading phase and return the overlay."""
+    overlay = LoadingOverlay(window, stage)
+    overlay.show()
+    overlay.raise_()
+    return overlay

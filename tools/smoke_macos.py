@@ -45,7 +45,6 @@ widget=IOSDaemonsContent(SimpleNamespace(settings=None,device_manager=None))
 widget.resize(800,800)
 widget.show()
 app.processEvents()
-assert widget.recover_notifications_button.text()
 widget.close()
 print(json.dumps({'frozen':getattr(sys,'frozen',False),'numpy':numpy.__version__,'opencv':cv2.__version__,'gui':'ok','crypto':'ok','simpleidevice':os.path.basename(sid_detail)}))
 

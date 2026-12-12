@@ -258,15 +258,6 @@ def main() -> int:
         if maybe_prompt_migration(app.activeWindow()):
             print("[init] User data moved into the new folder")
 
-    # Loading screen: put it on screen before the settings store, the device
-    # manager and the window are built. The first frames after show() are busy
-    # too, so it stays up for a moment after the window appears (see
-    # ``LoadingScreen.finish``).
-    from src.gui.loading_screen import show_loading_screen
-    splash = show_loading_screen(
-        app, QCoreApplication.translate("Nugget", "Starting up…"))
-    print("[init] Loading screen shown", flush=True)
-
     QCoreApplication.setOrganizationDomain("com.leemin")
     QCoreApplication.setApplicationName("GoldenNugget")
     from src.controllers.settings import Settings
@@ -368,32 +359,31 @@ def main() -> int:
     kill = _hotload_kill_or_none(dm, hotload)
     if kill:
         logger.warning("GoldenNugget disabled by HotLoad rules: %s", kill.get("reason"))
-        splash.close()
         _show_kill_message(kill)
         return 0
     print("[init] HotLoad ok")
 
-    splash.set_stage(QCoreApplication.translate("Nugget", "Loading the interface…"))
     try:
         widget = MainWindow(device_manager=dm, translator=translator)
     except BaseException:
-        # Never leave the loading screen covering the crash dialog.
-        splash.close()
         raise
     # Open a little roomier than the 1000x600 minimum when the screen allows.
     avail = widget.screen().availableGeometry()
     widget.resize(max(1000, min(1100, avail.width() - 80)),
                   max(600, min(760, avail.height() - 80)))
+    # Loading phase: a child of the main window, never a second top-level
+    # window (a splash/stays-on-top window cannot be placed reliably under the
+    # Wayland sandbox, so it never appeared on Linux). It covers the first
+    # paint, the device check and the first page builds, so the user does not
+    # watch a half-built interface.
+    from src.gui.loading_screen import attach_loading_overlay
+    loading = attach_loading_overlay(
+        widget, QCoreApplication.translate("Nugget", "Loading the interface…"))
     widget.show()
-    # Sit exactly on top of the window from now on: the first paint, the
-    # lazy page builds and the device check all happen behind it.
-    splash.cover(widget)
-    # The loading screen waits for the window to settle: first paint, the
-    # device check and the first page builds all run with it on top, so the
-    # user does not watch a half-built interface. It also closes at once if a
-    # startup dialog opens, and never later than its own hard cap.
-    splash.finish_when_ready(
-        widget, lambda: getattr(widget, "_startup_prewarm_done", True))
+    # It closes when the window has settled, or when a startup dialog opens,
+    # and never later than its own hard cap.
+    loading.finish_when_ready(
+        lambda: getattr(widget, "_startup_prewarm_done", True))
     if sys.platform == "win32":
         _force_taskbar_icon(int(widget.winId()), icon_path)
     from src.gui.window_activation import WindowActivationController

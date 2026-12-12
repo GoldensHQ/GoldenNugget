@@ -175,8 +175,7 @@ def _catalog_category(spec):
         if spec.id.name in ('DisableCollectionViewPrefetching', 'TableViewCellPrefetchingModeResearch'):
             return 'Experimental Performance'
         if spec.id.name in ('SpotlightMetricsWritingResearch',
-                            'ICloudBackgroundTaskSchedulingResearch',
-                            'DASFairSchedulingQueueResearch'):
+                            'ICloudBackgroundTaskSchedulingResearch'):
             return 'Research Leads'
         return next((title for title, names in INTERNAL_GROUPS.items() if name in names),
                     "Other Internal Options")

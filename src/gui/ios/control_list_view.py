@@ -11,8 +11,9 @@ from __future__ import annotations
 import os
 import sys
 
-from PySide6.QtCore import QUrl
+from PySide6.QtCore import QUrl, QTimer
 from PySide6.QtGui import QColor
+from PySide6.QtQuick import QQuickItem
 from PySide6.QtQuickWidgets import QQuickWidget
 from PySide6.QtWidgets import QVBoxLayout, QWidget
 
@@ -54,7 +55,46 @@ class ControlListView(QWidget):
             context.setContextProperty(key, "")
         self._quick.setSource(QUrl.fromLocalFile(_qml_path()))
         layout.addWidget(self._quick)
+        self._qml_list = None
+        root = self._quick.rootObject()
+        if root is not None:
+            self._qml_list = root.findChild(QQuickItem, "controlList")
         self._apply_clear_color()
+
+    def _list(self):
+        if self._qml_list is None:
+            root = self._quick.rootObject()
+            if root is not None:
+                self._qml_list = root.findChild(QQuickItem, "controlList")
+        return self._qml_list
+
+    def save_scroll(self) -> float:
+        lst = self._list()
+        if lst is None:
+            return 0.0
+        try:
+            return float(lst.property("contentY"))
+        except (TypeError, ValueError):
+            return 0.0
+
+    def restore_scroll(self, y: float) -> None:
+        lst = self._list()
+        if lst is None:
+            return
+        saved = float(y)
+
+        def _do():
+            target = self._list()
+            if target is None:
+                return
+            try:
+                max_y = max(0.0, float(target.property("contentHeight"))
+                            - float(target.property("height")))
+            except (TypeError, ValueError):
+                max_y = 0.0
+            target.setProperty("contentY", max(0.0, min(saved, max_y)))
+
+        QTimer.singleShot(0, _do)
 
     def _palette(self) -> dict:
         colors = ColorThemeManager.instance().colors

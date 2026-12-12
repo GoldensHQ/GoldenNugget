@@ -103,34 +103,26 @@ class ApplyThread(PromptRelayMixin, QThread):
                         udid=self.manager.get_current_device_udid() or "unknown")
             completed = self._do_work()
             if completed is not True:
-                from src.controllers.apply_history import record_operation
                 self.success = False
                 self._error_msg = self._error_msg or QCoreApplication.translate(
                     "Nugget", "Operation stopped before completion. See the application log for details.")
-                record_operation(self.manager, mode, False, self._error_msg)
                 self.finished_with_result.emit(False, self._error_msg)
                 return
             self.success = True
             self._error_msg = ""
             log_context(f"FINISH {mode} OK")
-            from src.controllers.apply_history import record_operation
-            record_operation(self.manager, mode, True, reset_pages=self.reset_pages)
             self.finished_with_result.emit(True, "")
         except ApplyCancelledError as e:
             self.success = False
             self._error_msg = str(e)
             self.error_alert_sent = True
             self._log.info("%s cancelled while waiting for Find My", mode)
-            from src.controllers.apply_history import record_operation
-            record_operation(self.manager, mode, False, self._error_msg)
             self.finished_with_result.emit(False, self._error_msg)
         except Exception as e:
             self.success = False
             self._error_msg = f"{type(e).__name__}: {e}"
             traceback_str = traceback.format_exc()
             self._log.error("%s failed: %s\n%s", mode, e, traceback_str)
-            from src.controllers.apply_history import record_operation
-            record_operation(self.manager, mode, False, self._error_msg)
             if "skip_setup27.py" in traceback_str:
                 message = QCoreApplication.translate(
                     "Nugget",

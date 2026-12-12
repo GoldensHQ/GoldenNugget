@@ -38,6 +38,7 @@ NOTE_TEXT = Qt.ItemDataRole.UserRole + 14
 NOTE_ERROR = Qt.ItemDataRole.UserRole + 15
 ROW_KEY = Qt.ItemDataRole.UserRole + 16
 CATEGORY = Qt.ItemDataRole.UserRole + 17
+CHIP_ENABLED = Qt.ItemDataRole.UserRole + 18
 
 _ROLE_NAMES = {
     int(ROW_TYPE): b"rowType",
@@ -57,6 +58,7 @@ _ROLE_NAMES = {
     int(NOTE_ERROR): b"noteError",
     int(ROW_KEY): b"rowKey",
     int(CATEGORY): b"rowCategory",
+    int(CHIP_ENABLED): b"chipEnabled",
 }
 
 
@@ -66,13 +68,15 @@ class ControlRow:
     __slots__ = ("kind", "category", "title", "subtitle", "value", "checked",
                  "enabled", "available", "favorite", "new", "editable",
                  "show_favorite", "show_info", "show_edit", "show_toggle",
-                 "note", "note_error", "key", "search", "payload")
+                 "note", "note_error", "key", "search", "payload",
+                 "chip_enabled")
 
     def __init__(self, kind, category="", title="", subtitle="", value="",
                  checked=False, enabled=True, available=True, favorite=False,
                  new=False, editable=False, show_favorite=False,
                  show_info=False, show_edit=False, show_toggle=False,
-                 note="", note_error=False, key="", search="", payload=None):
+                 note="", note_error=False, key="", search="", payload=None,
+                 chip_enabled=True):
         self.kind = kind
         self.category = category
         self.title = title
@@ -93,6 +97,7 @@ class ControlRow:
         self.key = key
         self.search = search
         self.payload = payload
+        self.chip_enabled = chip_enabled
 
     def value_for(self, role: int):
         if role == ROW_TYPE:
@@ -129,6 +134,8 @@ class ControlRow:
             return self.key
         if role == CATEGORY:
             return self.category
+        if role == CHIP_ENABLED:
+            return self.chip_enabled
         return None
 
 

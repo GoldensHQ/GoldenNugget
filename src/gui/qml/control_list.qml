@@ -30,6 +30,17 @@ Item {
         boundsBehavior: Flickable.StopAtBounds
         cacheBuffer: 600
 
+        // One wheel notch scrolls further than the stock Flickable step.
+        WheelHandler {
+            onWheel: (event) => {
+                const delta = event.pixelDelta.y !== 0
+                              ? event.pixelDelta.y
+                              : event.angleDelta.y * 2
+                list.contentY = Math.max(0, Math.min(
+                    list.contentHeight - list.height, list.contentY - delta))
+            }
+        }
+
         // The information card is part of the list, so it scrolls away with
         // the rows instead of staying pinned above them.
         header: Item {
@@ -288,7 +299,7 @@ Item {
                             height: 30
                             radius: 8
                             color: themePalette.chip
-                            opacity: rowEnabled ? 1.0 : 0.5
+                            opacity: (rowEnabled && chipEnabled) ? 1.0 : 0.5
                             anchors.verticalCenter: parent.verticalCenter
 
                             Text {
@@ -303,7 +314,7 @@ Item {
                             }
                             MouseArea {
                                 anchors.fill: parent
-                                enabled: rowEnabled
+                                enabled: rowEnabled && chipEnabled
                                 cursorShape: Qt.PointingHandCursor
                                 onClicked: controlModel.edit(index)
                             }

@@ -47,6 +47,8 @@ def valid_import_structure(data) -> bool:
                         isinstance(theme.get(key, ""), str)
                         for key in ("bundle_id", "display_name", "icon_path")):
                     return False
+        if "ringer_silence_hidden" in entry and not isinstance(entry["ringer_silence_hidden"], bool):
+            return False
         if "override_data" in entry:
             if not isinstance(entry["override_data"], str):
                 return False

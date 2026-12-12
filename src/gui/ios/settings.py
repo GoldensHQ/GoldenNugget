@@ -271,8 +271,6 @@ class IOSSettingsPage(QWidget):
         restore_btn.clicked.connect(self._on_restore_data_clicked)
         self.content_layout.addWidget(restore_btn)
 
-        self._make_history_section()
-
         # Setup
         self.content_layout.addWidget(IOSSectionHeader(QCoreApplication.translate("Nugget", "Setup")))
 

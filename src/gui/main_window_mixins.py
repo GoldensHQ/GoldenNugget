@@ -194,10 +194,14 @@ class DeviceBarMixin(_WindowBase):
         if signature == getattr(self, "_section_device_signature", None):
             return
         self._section_device_signature = signature
-        posterboard=getattr(self,'ios_posterboard',None)
-        preferences=getattr(posterboard,'preferences_page',None)
-        if preferences is not None and preferences.content._inner is not None:
-            preferences.rebuild()
+        # built_page keeps the page lazy: a device change never builds the
+        # whole PosterBoard page just to refresh its Preferences tab.
+        posterboard = self.built_page("ios_posterboard")
+        if posterboard is not None:
+            posterboard.refresh_tendies()
+            preferences = getattr(posterboard, "preferences_page", None)
+            if preferences is not None:
+                preferences.rebuild()
         for page in ("ios_tweaks", "ios_springboard", "ios_internal", "ios_liquidglass"):
             section_page = getattr(self, page, None)
             if section_page is not None:
@@ -1395,8 +1399,6 @@ class ApplyMixin(_WindowBase):
             # Applies (not resets) get a what-will-change summary first.
             if reset_pages is None and not self._confirm_apply_summary():
                 return
-            if reset_pages is None:
-                self._prepare_rollback_preset()
             self.dismiss_operation_result()
             self.apply_in_progress = True
             self._attention_notified = False
@@ -1412,27 +1414,6 @@ class ApplyMixin(_WindowBase):
             self.worker_thread.finished_with_result.connect(self.finish_apply_thread)
             self.worker_thread.finished.connect(self.worker_thread.deleteLater)
             self.worker_thread.start()
-
-    def _prepare_rollback_preset(self):
-        """Keep the last successful apply available as a one-click rollback."""
-        import shutil
-        try:
-            source = self.preset_manager.get_preset_path("__LastApplied")
-            target = self.preset_manager.get_preset_path("__Rollback")
-            if os.path.isfile(source):
-                shutil.copyfile(source, target)
-        except Exception:
-            pass
-
-    def _save_last_applied_preset(self):
-        try:
-            self.preset_manager.save_preset(
-                "__LastApplied", "Internal rollback snapshot", tags=["internal"],
-                device_model=self.device_manager.get_current_device_model() or "",
-                ios_version=self.device_manager.get_current_device_version() or "")
-        except Exception:
-            pass
-
 
     def alert_message(self, alert: Optional[ApplyAlertMessage], log_to_console: bool = True):
         if alert is None:
@@ -1652,8 +1633,7 @@ class ApplyMixin(_WindowBase):
         self.ios_apply.set_status("")
         # Show completion indicator on the iOS home page
         if success:
-            if worker is not None and not is_reset:
-                self._save_last_applied_preset()
+            pass
         else:
             # Show error notification if not already shown via alert
             if error_msg and not getattr(worker, "error_alert_sent", False) and "timed out" not in error_msg.lower():

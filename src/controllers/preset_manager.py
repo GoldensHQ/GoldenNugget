@@ -433,6 +433,9 @@ class PresetManager:
             data["enabled"] = tweak.enabled
             data["silly_mode"] = tweak.setter.silly_mode
             data["override_data"] = binascii.b2a_base64(status_ffi.buffer(tweak.setter.current_overrides), newline=False).decode("ascii")
+            # No classic struct slot for the ringer icon: its iOS 27 archive
+            # hide travels as its own key.
+            data["ringer_silence_hidden"] = tweak.is_ringer_silence_hidden()
         elif isinstance(tweak, IconThemesTweak):
             # Icons live in the persistent IconThemes store (see
             # icon_themes_tweak.store_icon), so paths are stable across loads.
@@ -521,6 +524,7 @@ class PresetManager:
     def _apply_status_bar(self, tweak: StatusBarTweak, data: dict):
         tweak.enabled = data.get("enabled", False)
         tweak.setter.silly_mode = data.get("silly_mode", False)
+        tweak.set_ringer_silence_hidden(data.get("ringer_silence_hidden", False))
         if "override_data" in data:
             raw = base64.b64decode(data["override_data"], validate=True)
             new_overrides = status_ffi.new("StatusBarOverrideData *")

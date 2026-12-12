@@ -338,6 +338,9 @@ class MainWindow(QtWidgets.QMainWindow, DeviceBarMixin, SettingsMixin,
         ios_column_layout.setSpacing(0)
         ios_column_layout.addWidget(self.ios_pages, 1)
         ios_root_layout.addLayout(ios_root_hbox, 1)
+        # The dock's default layout is ours: the four main tweak pages.
+        from src.gui.dock_layout import seed_default_dock_layout
+        seed_default_dock_layout(self.settings)
         from src.gui.liquid.dock import LiquidDock as BottomNavigation
         self.bottom_navigation = BottomNavigation(self, ios_root)
 

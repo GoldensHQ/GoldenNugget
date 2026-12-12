@@ -33,6 +33,16 @@ NETWORK_TYPES = {
     10: "5G", 11: "5G+", 12: "5G Ultra / UWB", 13: "5G UC",
 }
 
+# Icons the iOS 27+ archive can hide (each has its own SystemStatus entry).
+ARCHIVE_ICON_ITEMS = frozenset({
+    StatusBarItem.QuietModeStatusBarItem,
+    StatusBarItem.BluetoothStatusBarItem,
+    StatusBarItem.AlarmStatusBarItem,
+    StatusBarItem.LocationStatusBarItem,
+    StatusBarItem.RotationLockStatusBarItem,
+    StatusBarItem.VPNStatusBarItem,
+})
+
 
 def _network_label(value):
     return NETWORK_TYPES.get(value, str(value))
@@ -228,13 +238,13 @@ class QmlStatusBarContent(QWidget):
         rows += group(self.tr("Text Overrides"), [
             self._text_row(QCoreApplication.translate("Nugget", "Change Status Bar Time Text*"),
                            m.is_time_overridden, m.get_time_override,
-                           m.set_time, m.unset_time),
+                           m.set_time, m.unset_time, True),
             self._text_row(QCoreApplication.translate("Nugget", "Change Status Bar Date Text"),
                            m.is_date_overridden, m.get_date_override,
                            m.set_date, m.unset_date),
             self._text_row(QCoreApplication.translate("Nugget", "Change Breadcrumb Text"),
                            m.is_crumb_overridden, m.get_crumb_override,
-                           m.set_crumb, m.unset_crumb),
+                           m.set_crumb, m.unset_crumb, True),
             self._text_row(QCoreApplication.translate("Nugget", "Change Battery Detail Text"),
                            m.is_battery_detail_overridden, m.get_battery_detail_override,
                            m.set_battery_detail, m.unset_battery_detail),
@@ -245,11 +255,11 @@ class QmlStatusBarContent(QWidget):
                              m.is_wifi_signal_strength_bars_overridden,
                              m.get_wifi_signal_strength_bars_override,
                              m.set_wifi_signal_strength_bars,
-                             m.unset_wifi_signal_strength_bars, 0, 5),
+                             m.unset_wifi_signal_strength_bars, 0, 5, True),
             self._number_row(QCoreApplication.translate("Nugget", "Change Battery Icon Capacity"),
                              m.is_battery_capacity_overridden,
                              m.get_battery_capacity_override,
-                             m.set_battery_capacity, m.unset_battery_capacity, 0, 100),
+                             m.set_battery_capacity, m.unset_battery_capacity, 0, 100, True),
         ])
 
         rows += group(self.tr("Signal Measurements"), [
@@ -281,7 +291,14 @@ class QmlStatusBarContent(QWidget):
             icon_rows.append(self._switch_row(
                 name, lambda i=item: (m.is_item_overridden(i)
                                       and m.get_item_override(i) == 0),
-                self._item_handler(item), True))
+                self._item_handler(item), item in ARCHIVE_ICON_ITEMS))
+        if self._is_ios27():
+            # The silent-bell icon has no slot in the classic struct, so this
+            # hide exists on 27+ only (it rides the archive, not the struct).
+            icon_rows.append(self._switch_row(
+                QCoreApplication.translate("Nugget", "Disable Silent Bell icon"),
+                m.is_ringer_silence_hidden,
+                lambda checked: m.set_ringer_silence_hidden(checked), True))
         rows += group(self.tr("Icon Visibility"), icon_rows)
 
         rows += group(self.tr("Additional Options"), [
@@ -293,9 +310,13 @@ class QmlStatusBarContent(QWidget):
         if self._is_ios27():
             note = QCoreApplication.translate(
                 "Nugget",
-                "{0} 27 supports carrier names, service badges, cellular bars, and "
-                "fixed network labels. Leave a carrier name blank to hide the label. "
-                "These are visual overrides, not connection changes.").format(
+                "{0} 27 supports carrier names, service badges, cellular bars, "
+                "fixed network labels, clock text, battery percentage, Wi-Fi "
+                "bars, breadcrumb text, and hiding the Bluetooth, Alarm, "
+                "Location, Rotation Lock, Focus, VPN and Silent Bell icons. "
+                "Leave a carrier "
+                "name blank to hide the label. These are visual overrides, not "
+                "connection changes.").format(
                     device_os_name(self.window.device_manager.get_current_device_model()))
             rows.append(ControlRow(NOTE, title=note))
         return rows

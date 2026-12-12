@@ -8,6 +8,11 @@ class StatusBarTweak(Tweak):
     def __init__(self):
         super().__init__(key=None)
         self.setter = Setter()
+        # The classic StatusBarOverrideData struct has no item slot for the
+        # ringer/silent-bell icon, so the iOS 27 archive hide cannot live in
+        # the overrides blob. It is a plain flag instead; presets carry it as
+        # the "ringer_silence_hidden" key (preset_manager._serialize_tweak).
+        self.ringer_silence_hidden = False
     def _apply_changes(self, overrides) -> None:
         setter = self.setter
         setter.apply_changes(overrides)
@@ -23,11 +28,15 @@ class StatusBarTweak(Tweak):
     def apply_ios27_tweak(self, files_to_restore: list) -> None:
         """Stage StatusBarOverrides.archive (iOS 27+).
 
-        The cellular entry carries the carrier name, its service badge and
-        its signal-bar count and fixed network type. The classic
-        time/date/battery/wifi overrides and the per-item show/hide toggles
-        have no counterpart in the archive and are dropped, so the page hides
-        them (see src/gui/ios/statusbar.py).
+        The cellular entry carries the carrier name, its service badge, its
+        signal-bar count and fixed network type. The archive also carries the
+        clock text, battery percentage, Wi-Fi bars and breadcrumb title, and a
+        disabled entry for each icon the archive can hide (Bluetooth, Alarm,
+        Location, Rotation Lock, Focus, VPN, ringer/silent bell). The
+        overrides with no archive
+        counterpart (date, battery detail text, the remaining icons) are
+        dropped, so the page hides those rows (see
+        src/gui/ios/statusbar_qml.py).
         """
         if not self.enabled:
             return
@@ -49,10 +58,41 @@ class StatusBarTweak(Tweak):
                     if self.is_data_network_type_overridden() else None),
                 secondary_network_type=(self.get_secondary_data_network_type_override()
                     if self.is_secondary_data_network_type_overridden() else None),
+                time_text=(self.get_time_override()
+                    if self.is_time_overridden() else None),
+                battery_capacity=(self.get_battery_capacity_override()
+                    if self.is_battery_capacity_overridden() else None),
+                wifi_bars=(self.get_wifi_signal_strength_bars_override()
+                    if self.is_wifi_signal_strength_bars_overridden() else None),
+                breadcrumb=(self.get_crumb_override()
+                    if self.is_crumb_overridden() else None),
+                **self.ios27_hidden_icons(),
             ),
             restore_path=ARCHIVE_PATH,
             domain=ARCHIVE_DOMAIN
         ))
+
+    def is_item_hidden(self, item: StatusBarItem) -> bool:
+        """True when the item's show/hide toggle asks for "hidden"."""
+        return self.is_item_overridden(item) and not self.get_item_override(item)
+
+    def is_ringer_silence_hidden(self) -> bool:
+        return bool(getattr(self, "ringer_silence_hidden", False))
+
+    def set_ringer_silence_hidden(self, hidden: bool) -> None:
+        self.ringer_silence_hidden = bool(hidden)
+
+    def ios27_hidden_icons(self) -> dict:
+        """``build_archive`` flags for the icons the archive can hide."""
+        return {
+            "hide_ringer_silence": self.is_ringer_silence_hidden(),
+            "hide_bluetooth": self.is_item_hidden(StatusBarItem.BluetoothStatusBarItem),
+            "hide_alarm": self.is_item_hidden(StatusBarItem.AlarmStatusBarItem),
+            "hide_location": self.is_item_hidden(StatusBarItem.LocationStatusBarItem),
+            "hide_rotation_lock": self.is_item_hidden(StatusBarItem.RotationLockStatusBarItem),
+            "hide_quiet_mode": self.is_item_hidden(StatusBarItem.QuietModeStatusBarItem),
+            "hide_vpn": self.is_item_hidden(StatusBarItem.VPNStatusBarItem),
+        }
 
     # iOS 26.x (pre-27): classic binary statusBarOverrides in HomeDomain.
     def apply_classic_tweak(self, files_to_restore: list) -> None:
@@ -265,10 +305,14 @@ class StatusBarTweak(Tweak):
     def is_crumb_overridden(self) -> bool:
         return self._is_flag_overridden("overrideBreadcrumb")
     def get_crumb_override(self) -> str:
+        # set_crumb appends " ▶" (TWO characters, four UTF-8 bytes) as the
+        # displayed chevron; strip exactly that suffix. Slicing by four
+        # characters ate real title characters ("Feed" read back as "Fe").
         text = self._get_str("breadcrumbTitle")
-        if len(text) > 1:
-            return text[:len(text) - 4]
-        return ""
+        suffix = " \u25b6"
+        if text.endswith(suffix):
+            return text[:-len(suffix)]
+        return text if len(text) > 1 else ""
     def set_crumb(self, text: str) -> None:
         overrides = self._overrides()
         overrides.overrideBreadcrumb = 1

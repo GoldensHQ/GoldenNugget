@@ -6,14 +6,13 @@ from PySide6.QtGui import QBitmap, QColor, QIcon, QImage, QPainter, QPixmap, QRe
 
 from src.gui.theme.accent_picker import AccentPicker
 from src.gui.theme.colors import ACCENT_PRESETS, DARK
-from src.gui.theme.styles import FONT_FAMILY, STYLES
+from src.gui.theme.styles import STYLES
 from src.gui.theme.theme_manager import ColorThemeManager
 
 
 def t(style_key: str) -> str:
     """Render a named stylesheet template with the current theme colors."""
     payload = dict(ColorThemeManager.instance().colors.__dict__)
-    payload["font_family"] = FONT_FAMILY
     return STYLES[style_key].format_map(payload)
 
 
@@ -21,7 +20,6 @@ def themed_stylesheet(style_key: str, **extra) -> str:
     """Render a stylesheet template with the current colors plus runtime
     extras (e.g. a generated caret image path passed as ``caret=...``)."""
     payload = dict(ColorThemeManager.instance().colors.__dict__)
-    payload["font_family"] = FONT_FAMILY
     payload.update(extra)
     return STYLES[style_key].format_map(payload)
 
@@ -107,6 +105,6 @@ def theme_pixmap(resource_path: str, color_hex: str, size: int,
 
 
 __all__ = [
-    "ColorThemeManager", "DARK", "ACCENT_PRESETS", "STYLES", "FONT_FAMILY",
+    "ColorThemeManager", "DARK", "ACCENT_PRESETS", "STYLES",
     "AccentPicker", "t", "themed_stylesheet", "theme_icon", "theme_pixmap",
 ]

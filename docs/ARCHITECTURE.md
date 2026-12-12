@@ -1,5 +1,7 @@
 # GoldenNugget Architecture
 
+## To be rewritten!
+
 A guided tour of every part of the codebase: what each package does, how the
 main flows work end-to-end, and which conventions hold the whole thing
 together. For agent-facing operational notes see [AGENTS.md](../AGENTS.md);
@@ -365,12 +367,24 @@ broken on iOS 26+).
   string (the whole live entry is replaced, so the label draws nothing with
   no gap — OG Nugget behaviour, issue #83); `None` still means "unset" and
   omits the entry.
-  **Scope on iOS 27 is the cellular entry only**: carrier name, service
-  badge and signal bars (primary + secondary); the
-  archive has no representation for the time/battery/icon overrides, so
-  `src/gui/ios/statusbar.py` hides those rows on 27 instead of offering
-  switches that do nothing. Everything else in the cellular entry is written
-  with fixed verified values. Reset writes a *valid empty* record
+  **Scope on iOS 27**: the cellular entry (carrier name, service badge and
+  signal bars, primary + secondary), plus the clock text, battery percentage,
+  Wi-Fi bars and breadcrumb title entries, and a disabled entry for each icon
+  the archive can hide — Bluetooth, Alarm, Location, Rotation Lock, Focus,
+  VPN and the ringer/silent bell. The silent-bell icon has no slot in the
+  classic struct, so `StatusBarTweak.ringer_silence_hidden` holds it as a
+  plain flag and presets carry it as `ringer_silence_hidden` (validated in
+  `preset_codec.py`); its row exists on 27+ only. Each disabled icon must
+  carry its exact `SystemStatus` subclass
+  (`STStatusBarDataLocationEntry`, `STStatusBarDataQuietModeEntry`,
+  `STStatusBarDataBluetoothEntry`, the base `STStatusBarDataEntry` for the
+  rest): a wrong class crash-loops SpringBoard (hit by Facet 0.1.5). Rows
+  with no archive counterpart (date, battery detail text, the remaining
+  icons) are dropped on 27 by `src/gui/ios/statusbar_qml.py`, which keeps a
+  row only when it is marked `survives`. Clock text and breadcrumb follow the
+  carrier rule — an enabled-but-blank override writes an empty string entry,
+  which hides the text. Everything else in each entry is written with fixed
+  verified values. Reset writes a *valid empty* record
   (`build_reset_archive()`), which SpringBoard decodes as "no overrides" and
   unlinks itself — the old FeatureFlags write is gone, since poking
   `/var/preferences` on iOS 27 risks tripping Security Recovery. Unverified on

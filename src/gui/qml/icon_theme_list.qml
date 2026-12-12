@@ -22,6 +22,17 @@ Item {
         boundsBehavior: Flickable.StopAtBounds
         cacheBuffer: 400
 
+        // One wheel notch scrolls further than the stock Flickable step.
+        WheelHandler {
+            onWheel: (event) => {
+                const delta = event.pixelDelta.y !== 0
+                              ? event.pixelDelta.y
+                              : event.angleDelta.y * 2
+                list.contentY = Math.max(0, Math.min(
+                    list.contentHeight - list.height, list.contentY - delta))
+            }
+        }
+
         delegate: Item {
             width: ListView.view ? ListView.view.width : 0
             height: card.height + 8

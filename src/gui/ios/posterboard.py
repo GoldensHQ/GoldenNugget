@@ -1,7 +1,6 @@
 import os
 
-from PySide6.QtCore import QCoreApplication, QSize, Qt, QTimer, QUrl
-from PySide6.QtGui import QIcon, QImageReader, QPixmap
+from PySide6.QtCore import QCoreApplication, Qt, QUrl
 from PySide6.QtNetwork import QNetworkAccessManager, QNetworkReply, QNetworkRequest
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -11,7 +10,6 @@ from PySide6.QtWidgets import (
     QPushButton,
     QScrollArea,
     QStackedWidget,
-    QToolButton,
     QVBoxLayout,
     QWidget,
 )
@@ -21,158 +19,37 @@ from awesomeui.liquid.choice_editor import GlassComboBox as QComboBox  # noqa: F
 from awesomeui.liquid.controls import (
     PAGE_BOTTOM_INSET,
     LiquidActionButton,
-    LiquidCard,
-    LiquidSwitch,
 )
-from src.gui.theme import ColorThemeManager, t, theme_pixmap
+from src.gui.theme import ColorThemeManager, t
 from src.tweaks.tweaks import TweakID, tweaks
 
 
-class TendieRow(LiquidCard):
-    """One installed ``.tendies`` wallpaper as a full-width list row.
+class PosterboardPreferencesPage(QWidget):
+    """PosterBoard tweak fields, drawn by the shared QML control list."""
 
-    Left: the preview thumbnail. Middle: the wallpaper name plus a caption
-    telling whether it is converted to the modern format on apply. Right: the
-    **Convert** switch (legacy packages only — turning it off installs the
-    original files untouched), the lock-screen preview and delete actions. The
-    page fills the thumbnail in through ``_load_tendie_preview_by_name`` right
-    after construction.
-    """
-
-    THUMB = 48
-
-    def __init__(self, page, tendie, parent=None):
+    def __init__(self, window, parent=None):
         super().__init__(parent)
-        self._page = page
-        self.tendie = tendie
-        self.setCursor(Qt.PointingHandCursor)
-        self.setMinimumHeight(72)
+        self.window = window
+        self.setObjectName("iosContainer")
 
-        inner = QHBoxLayout(self)
-        inner.setContentsMargins(12, 8, 12, 8)
-        inner.setSpacing(12)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
 
-        self.icon = QLabel(self)
-        self.icon.setFixedSize(self.THUMB, self.THUMB)
-        self.icon.setAlignment(Qt.AlignCenter)
-        inner.addWidget(self.icon)
+        from src.gui.ios.posterboard_prefs_qml import PosterPrefsContent
+        self.content = PosterPrefsContent(window, self)
+        layout.addWidget(self.content)
 
-        text_col = QVBoxLayout()
-        text_col.setSpacing(2)
-        self.name = QLabel(tendie.name.replace(".tendies", ""), self)
-        self.name.setWordWrap(False)
-        text_col.addWidget(self.name)
-        # Second line: the conversion state the Convert switch controls.
-        self.format_lbl = QLabel(self._format_caption(), self)
-        self.format_lbl.setWordWrap(False)
-        text_col.addWidget(self.format_lbl)
-        inner.addLayout(text_col, 1)
-
-        self.convert_switch = None
-        self.convert_lbl = None
-        if tweaks[TweakID.PosterBoard].tendie_needs_conversion(tendie):
-            self.convert_switch = LiquidSwitch(
-                tweaks[TweakID.PosterBoard].tendie_convert_enabled(tendie), self)
-            self.convert_switch.setToolTip(QCoreApplication.translate(
-                "Nugget",
-                "Convert this legacy wallpaper to the modern iOS 27 format when "
-                "applied. Turn it off to install the original files untouched."))
-            self.convert_switch.toggled.connect(self._on_convert_toggled)
-
-            self.convert_lbl = QLabel(QCoreApplication.translate("Nugget", "Convert"), self)
-            convert_row = QHBoxLayout()
-            convert_row.setContentsMargins(0, 0, 0, 0)
-            convert_row.setSpacing(8)
-            convert_row.addWidget(self.convert_lbl)
-            convert_row.addWidget(self.convert_switch)
-            inner.addLayout(convert_row)
-
-        self.preview_btn = QToolButton(self)
-        self.preview_btn.setIconSize(QSize(18, 18))
-        self.preview_btn.setIcon(QIcon(":/icon/wallpaper.svg"))
-        self.preview_btn.setToolTip(QCoreApplication.translate(
-            "Nugget", "Lock screen preview"))
-        self.preview_btn.setCursor(Qt.PointingHandCursor)
-        self.preview_btn.clicked.connect(lambda: page._show_tendie_preview(tendie))
-        check_btn = QPushButton(QCoreApplication.translate('Nugget', 'Check'), self)
-        self.check_btn = check_btn
-        check_btn.clicked.connect(lambda: page._validate_package(tendie.path))
-        inner.addWidget(check_btn)
-        inner.addWidget(self.preview_btn)
-
-        self.del_btn = QToolButton(self)
-        self.del_btn.setIconSize(QSize(18, 18))
-        self.del_btn.setIcon(QIcon(":/icon/trash.svg"))
-        self.del_btn.setToolTip(QCoreApplication.translate("Nugget", "Delete"))
-        self.del_btn.setCursor(Qt.PointingHandCursor)
-        self.del_btn.clicked.connect(lambda: page._delete_tendie(tendie))
-        inner.addWidget(self.del_btn)
-
-        # LiquidCard.__init__ already connected _retheme to theme_changed; restyle
-        # now that the child widgets exist.
         self._retheme()
-        self._update_conversion_ui()
 
-    def _conversion_supported(self) -> bool:
-        version = self._page.window.device_manager.get_current_device_version()
-        return tweaks[TweakID.PosterBoard]._legacy_convert_supported(version)
+    def prepare_content(self, *, finish=True):
+        self.content.prepare_content(finish=finish)
 
-    def _update_conversion_ui(self):
-        if self.convert_switch is not None:
-            supported = self._conversion_supported()
-            self.convert_switch.setVisible(supported)
-            self.convert_lbl.setVisible(supported)
-        self.format_lbl.setText(self._format_caption())
-
-    def showEvent(self, event):
-        super().showEvent(event)
-        # Rows survive device changes; recheck the currently selected iPhone.
-        self._update_conversion_ui()
-
-    def _format_caption(self) -> str:
-        posterboard = tweaks[TweakID.PosterBoard]
-        if not posterboard.tendie_needs_conversion(self.tendie):
-            return QCoreApplication.translate("Nugget", "Modern format")
-        if self._conversion_supported() and posterboard.tendie_convert_enabled(self.tendie):
-            return QCoreApplication.translate("Nugget", "Converts to the modern format")
-        return QCoreApplication.translate("Nugget", "Installs as is")
-
-    def _on_convert_toggled(self, checked: bool):
-        tweaks[TweakID.PosterBoard].set_tendie_convert(self.tendie, checked)
-        self.format_lbl.setText(self._format_caption())
+    def rebuild(self):
+        self.content.rebuild()
 
     def _retheme(self):
-        super()._retheme()
-        if not hasattr(self, "icon"):
-            return
-        if hasattr(self, 'check_btn'):
-            self.check_btn.setStyleSheet(t('mini_button'))
-        c = ColorThemeManager.instance().colors
-        self.icon.setStyleSheet(
-            f"QLabel {{ background-color: {c.surface_hover}; border-radius: 8px; }}"
-        )
-        self.name.setStyleSheet(
-            f"color: {c.text_primary}; font-size: 15px; background: transparent;"
-        )
-        self.format_lbl.setStyleSheet(
-            f"color: {c.text_secondary}; font-size: 12px; background: transparent;"
-        )
-        if self.convert_lbl is not None:
-            self.convert_lbl.setStyleSheet(
-                f"color: {c.text_secondary}; font-size: 12px; background: transparent;"
-            )
-        self.preview_btn.setStyleSheet(
-            f"QToolButton {{ background-color: {c.bg_secondary}; color: {c.accent}; "
-            f"border: 1px solid {c.border}; border-radius: 10px; padding: 7px; }}"
-            f"QToolButton:hover {{ background-color: {c.surface_hover}; }}"
-        )
-        self.del_btn.setStyleSheet(
-            f"QToolButton {{ background-color: {c.bg_secondary}; color: {c.error}; "
-            f"border: 1px solid {c.border}; border-radius: 10px; padding: 7px; }}"
-            f"QToolButton:hover {{ background-color: {c.error}; color: {c.text_inverse}; }}"
-        )
-        self.preview_btn.setIcon(QIcon(theme_pixmap(':/icon/wallpaper.svg', c.accent, 18, self.devicePixelRatioF())))
-        self.del_btn.setIcon(QIcon(theme_pixmap(':/icon/trash.svg', c.error, 18, self.devicePixelRatioF())))
+        self.content._retheme()
 
 
 class IOSPosterboardPage(QWidget):
@@ -191,16 +68,15 @@ class IOSPosterboardPage(QWidget):
         # Tab bar
         self.tab_stack = QStackedWidget()
 
-        # Tendies tab
+        # Tendies tab (QML list, see src/gui/ios/posterboard_qml.py)
         self.tendies_page = self._create_tendies_tab()
         self.tab_stack.addWidget(self.tendies_page)
 
         # Video tab
         self.video_page = self._create_video_tab()
         self.tab_stack.addWidget(self.video_page)
-        from src.gui.ios.tweaks import IOSSectionPage
-        from src.tweaks.registry import Section
-        self.preferences_page=IOSSectionPage(window,Section.POSTERBOARD)
+
+        self.preferences_page = PosterboardPreferencesPage(window)
         self.tab_stack.addWidget(self.preferences_page)
 
         # Tab row: the house segmented pill (the same control Tweaks/Daemons
@@ -232,56 +108,23 @@ class IOSPosterboardPage(QWidget):
 
         self._tendie_nam = QNetworkAccessManager(self)
         self._tendie_preview_replies = []
+        self._preview_pending = set()
 
         self._retheme()
         self._switch_tab(0)
         self.refresh_tendies()
 
+    def showEvent(self, event):
+        super().showEvent(event)
+        # Device changes alter the Convert switch and the cached thumbnails.
+        self.refresh_tendies()
 
     def _retheme(self):
         self._check_btn.setStyleSheet(t('mini_button'))
-        self._retheme_tendies_tab()
+        view = getattr(self, "tendie_view", None)
+        if view is not None:
+            view.apply_theme()
         self._retheme_video_tab()
-
-    def _retheme_tendies_tab(self):
-        c = ColorThemeManager.instance().colors
-        if hasattr(self, '_tendies_scroll'):
-            self._tendies_scroll.setStyleSheet(
-                f"background-color: {c.bg_primary}; border: none;"
-            )
-        if hasattr(self, '_download_icon'):
-            self._download_icon.setStyleSheet(
-                f"QLabel {{ background-color: {c.accent}; border-radius: 12px; font-size: 24px; color: {c.text_inverse}; }}"
-            )
-        if hasattr(self, '_download_title'):
-            self._download_title.setStyleSheet(
-                f"font-size: 16px; font-weight: 600; color: {c.text_primary}; background-color: transparent;"
-            )
-        if hasattr(self, '_download_subtitle'):
-            self._download_subtitle.setStyleSheet(
-                f"font-size: 12px; color: {c.text_secondary}; background-color: transparent;"
-            )
-        if hasattr(self, '_download_chevron'):
-            self._download_chevron.setStyleSheet(
-                f"font-size: 26px; color: {c.text_secondary}; background-color: transparent;"
-            )
-        if hasattr(self, '_import_icon'):
-            self._import_icon.setStyleSheet(
-                f"QLabel {{ background-color: {c.bg_secondary}; border-radius: 12px; border: 2px dashed {c.border}; font-size: 24px; color: {c.accent}; }}"
-            )
-        if hasattr(self, '_import_title'):
-            self._import_title.setStyleSheet(
-                f"font-size: 16px; font-weight: 600; color: {c.text_primary}; background-color: transparent;"
-            )
-        if hasattr(self, '_import_subtitle'):
-            self._import_subtitle.setStyleSheet(
-                f"font-size: 12px; color: {c.text_secondary}; background-color: transparent;"
-            )
-        if hasattr(self, '_import_chevron'):
-            self._import_chevron.setStyleSheet(
-                f"font-size: 26px; color: {c.text_secondary}; background-color: transparent;"
-            )
-
 
     def _retheme_video_tab(self):
         c = ColorThemeManager.instance().colors
@@ -321,87 +164,74 @@ class IOSPosterboardPage(QWidget):
     def _switch_tab(self, index: int):
         self._tab_filter.setCurrentIndex(index)
         self.tab_stack.setCurrentIndex(index)
+        if index == 2:
+            # The fields mirror tweak state that other pages can change.
+            self.preferences_page.rebuild()
+
+    # ---------- Tendies tab (QML) ----------
 
     def _create_tendies_tab(self) -> QWidget:
-        self._tendies_scroll = QScrollArea()
-        self._tendies_scroll.setWidgetResizable(True)
-        content = QWidget()
-        self._tendies_scroll.setWidget(content)
+        from src.gui.ios.posterboard_qml import TendieListModel, TendieListView
 
-        self.tendies_list = QVBoxLayout(content)
-        self.tendies_list.setContentsMargins(16, 16, 16, PAGE_BOTTOM_INSET)
-        self.tendies_list.setSpacing(10)
-        self.tendies_list.setAlignment(Qt.AlignTop)
+        self.tendie_model = TendieListModel(self)
+        self.tendie_view = TendieListView(self.tendie_model, self)
+        self.tendie_view.set_texts(
+            download_title=QCoreApplication.translate("Nugget", "Download Wallpapers"),
+            download_subtitle=QCoreApplication.translate(
+                "Nugget",
+                "Browse and import wallpapers from Cowabunga and CaPlayground"),
+            import_title=QCoreApplication.translate(
+                "Nugget", "Import Files (.tendies)"),
+            import_subtitle=QCoreApplication.translate(
+                "Nugget", "Add a wallpaper loop from a .tendies file"),
+            convert_label=QCoreApplication.translate("Nugget", "Convert"),
+            check_label=QCoreApplication.translate("Nugget", "Check"))
+        return self.tendie_view
 
-        self.download_card = self._create_download_card()
-        self.tendies_list.addWidget(self.download_card)
+    def _conversion_supported(self) -> bool:
+        try:
+            version = self.window.device_manager.get_current_device_version()
+        except Exception:
+            version = ""
+        return tweaks[TweakID.PosterBoard]._legacy_convert_supported(version)
 
-        self.import_row = self._create_import_row()
-        self.tendies_list.addWidget(self.import_row)
+    def tendie_caption(self, tendie) -> str:
+        posterboard = tweaks[TweakID.PosterBoard]
+        if not posterboard.tendie_needs_conversion(tendie):
+            return QCoreApplication.translate("Nugget", "Modern format")
+        if self._conversion_supported() and posterboard.tendie_convert_enabled(tendie):
+            return QCoreApplication.translate("Nugget", "Converts to the modern format")
+        return QCoreApplication.translate("Nugget", "Installs as is")
 
-        return self._tendies_scroll
+    def tendie_convert_visible(self, tendie) -> bool:
+        posterboard = tweaks[TweakID.PosterBoard]
+        return (posterboard.tendie_needs_conversion(tendie)
+                and self._conversion_supported())
 
-    def _create_download_card(self) -> QWidget:
-        card = LiquidCard()
-        card.setCursor(Qt.PointingHandCursor)
-        card.setMinimumHeight(88)
-        card.mousePressEvent = lambda e: QTimer.singleShot(0, self.open_wallpaper_downloader)
+    def on_tendie_convert(self, item, checked: bool):
+        tweaks[TweakID.PosterBoard].set_tendie_convert(item.tendie, checked)
 
-        inner = QHBoxLayout(card)
-        inner.setContentsMargins(16, 12, 16, 12)
-        inner.setSpacing(12)
+    def _tendie_items(self) -> list:
+        from src.gui.ios.posterboard_qml import TendieItem
 
-        self._download_icon = QLabel()
-        self._download_icon.setFixedSize(48, 48)
-        self._download_icon.setAlignment(Qt.AlignCenter)
-        self._download_icon.setText("\u2193")
-        inner.addWidget(self._download_icon)
+        posterboard = tweaks[TweakID.PosterBoard]
+        items = []
+        for tendie in posterboard.tendies:
+            self._ensure_tendie_preview(tendie.name)
+            items.append(TendieItem(
+                tendie,
+                name=tendie.name.replace(".tendies", ""),
+                caption=self.tendie_caption(tendie),
+                convert_visible=self.tendie_convert_visible(tendie),
+                convert_checked=posterboard.tendie_convert_enabled(tendie)))
+        return items
 
-        text_col = QVBoxLayout()
-        text_col.setSpacing(2)
-        self._download_title = QLabel(QCoreApplication.translate("Nugget", "Download Wallpapers"))
-        text_col.addWidget(self._download_title)
-        self._download_subtitle = QLabel(QCoreApplication.translate(
-            "Nugget",
-            "Browse and import wallpapers from Cowabunga and CaPlayground"))
-        text_col.addWidget(self._download_subtitle)
-        inner.addLayout(text_col, 1)
-
-        self._download_chevron = QLabel("\u203A")
-        inner.addWidget(self._download_chevron)
-
-        return card
-
-    def _create_import_row(self) -> QWidget:
-        card = LiquidCard()
-        card.setCursor(Qt.PointingHandCursor)
-        card.setMinimumHeight(88)
-        card.mousePressEvent = lambda e: self.show_add_tendies_dialog()
-
-        inner = QHBoxLayout(card)
-        inner.setContentsMargins(16, 12, 16, 12)
-        inner.setSpacing(12)
-
-        self._import_icon = QLabel()
-        self._import_icon.setFixedSize(48, 48)
-        self._import_icon.setAlignment(Qt.AlignCenter)
-        self._import_icon.setText("+")
-        inner.addWidget(self._import_icon)
-
-        text_col = QVBoxLayout()
-        text_col.setSpacing(2)
-        self._import_title = QLabel(QCoreApplication.translate("Nugget", "Import Files (.tendies)"))
-        text_col.addWidget(self._import_title)
-        self._import_subtitle = QLabel(QCoreApplication.translate(
-            "Nugget", "Add a wallpaper loop from a .tendies file"))
-        text_col.addWidget(self._import_subtitle)
-        inner.addLayout(text_col, 1)
-
-        self._import_chevron = QLabel("\u203A")
-        inner.addWidget(self._import_chevron)
-
-        return card
-
+    def refresh_tendies(self):
+        view = getattr(self, "tendie_view", None)
+        if view is None:
+            return
+        view.model.set_items(self._tendie_items())
+        view.bump_icons()
 
     def _create_video_tab(self) -> QWidget:
         self._video_scroll = QScrollArea()
@@ -603,35 +433,6 @@ class IOSPosterboardPage(QWidget):
                         os.path.basename(file) + "\n\n" + message)
             self.refresh_tendies()
 
-    def refresh_tendies(self):
-        for reply, *_ in self._tendie_preview_replies:
-            reply.abort()
-        self._tendie_preview_replies = []
-
-        keep = (self.download_card, self.import_row)
-        for i in reversed(range(self.tendies_list.count())):
-            widget = self.tendies_list.itemAt(i).widget()
-            if widget is not None and widget not in keep:
-                # Detach before the deferred delete so the layout is correct
-                # immediately (deleteLater alone keeps the row in the layout
-                # until the event loop runs).
-                self.tendies_list.removeWidget(widget)
-                widget.deleteLater()
-
-        # Fixed rows are re-added on every refresh so the order stays
-        # download -> tendies -> import for both the empty and filled states.
-        for w in keep:
-            self.tendies_list.removeWidget(w)
-        self.tendies_list.addWidget(self.download_card)
-        for tendie in tweaks[TweakID.PosterBoard].tendies:
-            self.tendies_list.addWidget(self._create_tendie_row(tendie))
-        self.tendies_list.addWidget(self.import_row)
-
-    def _create_tendie_row(self, tendie) -> QWidget:
-        row = TendieRow(self, tendie)
-        self._load_tendie_preview_by_name(row, row.icon, tendie.name)
-        return row
-
     def _show_tendie_preview(self, tendie):
         from src.gui.dialogs.tendie_preview_dialog import TendiePreviewDialog
         TendiePreviewDialog(tendie, self).exec()
@@ -649,70 +450,45 @@ class IOSPosterboardPage(QWidget):
         version = self.window.device_manager.get_current_device_version() or None
         WallpaperValidationDialog(path, version, self).exec()
 
-    def _load_tendie_preview_by_name(self, card, icon_lbl, file_name):
+    def _ensure_tendie_preview(self, name):
+        """Fetch the wallpaper's preview into the shared cache, once."""
         try:
             from src.controllers.wallpaper_api import (
                 cached_preview_path,
                 find_wallpaper_by_name,
             )
-            wp = find_wallpaper_by_name(file_name)
+            wallpaper = find_wallpaper_by_name(name)
         except Exception:
             return
-        if wp is None:
+        if wallpaper is None:
             return
-        path = cached_preview_path(wp.preview_url)
-        if os.path.exists(path):
-            self._set_tendie_thumbnail(icon_lbl, path)
+        path = cached_preview_path(wallpaper.preview_url)
+        if os.path.exists(path) or path in self._preview_pending:
             return
-        reply = self._tendie_nam.get(QNetworkRequest(QUrl(wp.preview_url)))
-        self._tendie_preview_replies.append((reply, card, icon_lbl, path))
+        self._preview_pending.add(path)
+        reply = self._tendie_nam.get(QNetworkRequest(QUrl(wallpaper.preview_url)))
+        self._tendie_preview_replies.append((reply, path))
         reply.finished.connect(
-            lambda r=reply, c=card, il=icon_lbl, p=path:
-                self._on_tendie_preview(r, c, il, p))
+            lambda r=reply, p=path: self._on_tendie_preview(r, p))
 
-    def _on_tendie_preview(self, reply, card, icon_lbl, path):
+    def _on_tendie_preview(self, reply, path):
         self._tendie_preview_replies = [
-            (r, c, i, p) for (r, c, i, p) in self._tendie_preview_replies
-            if r is not reply]
+            (r, p) for (r, p) in self._tendie_preview_replies if r is not reply]
+        self._preview_pending.discard(path)
         data = bytes(reply.readAll())
         reply.deleteLater()
         if reply.error() != QNetworkReply.NetworkError.NoError or not data:
-            return
-        if not self._widget_is_valid(icon_lbl):
             return
         try:
             with open(path, "wb") as f:
                 f.write(data)
         except OSError:
             return
-        self._set_tendie_thumbnail(icon_lbl, path)
-
-    def _set_tendie_thumbnail(self, icon_lbl, path):
-        if not self._widget_is_valid(icon_lbl):
-            return
-        size = icon_lbl.width() or TendieRow.THUMB
-        try:
-            image = QImageReader(path).read()
-            pixmap = QPixmap.fromImage(image) if not image.isNull() else QPixmap(path)
-            if pixmap.isNull():
-                return
-            scaled = pixmap.scaled(
-                size, size, Qt.KeepAspectRatioByExpanding, Qt.SmoothTransformation)
-            x = (scaled.width() - size) // 2
-            y = (scaled.height() - size) // 2
-            icon_lbl.setPixmap(scaled.copy(x, y, size, size))
-        except Exception:
-            pass
-
-    def _widget_is_valid(self, widget) -> bool:
-        import shiboken6
-        try:
-            return shiboken6.isValid(widget)
-        except RuntimeError:
-            return False
+        view = getattr(self, "tendie_view", None)
+        if view is not None:
+            view.bump_icons()
 
     def _delete_tendie(self, tendie):
-        from src.tweaks.tweaks import TweakID, tweaks
         if tendie in tweaks[TweakID.PosterBoard].tendies:
             tweaks[TweakID.PosterBoard].tendies.remove(tendie)
         self.refresh_tendies()

@@ -250,9 +250,32 @@ class LiquidExperience(QObject):
         self.window.body_row.setContentsMargins(left,top,right,bottom)
         dock.position()
 
+    def _sync_home_action_hover(self):
+        """Keep the Apply/Restore pills out of the dock popup.
+
+        ``LiquidActionButton`` paints its hover bulge through a window-level
+        copy (``ActionStretchSurface``) that it raises above every sibling, so
+        a hovered Apply/Restore pill drew over the open dock popup. Locking the
+        hover hides that copy; the drawer and sheet locks stay in force while
+        they are open.
+        """
+        popup=getattr(self.window.bottom_navigation,'popup',None)
+        open_=popup is not None and popup.isVisible()
+        self.home.apply_btn.set_hover_locked(open_ or self.restore.isVisible())
+        self.restore_button.set_hover_locked(open_ or self.restore_changes_panel.isVisible())
+
     def eventFilter(self,target,event):
         kind=event.type()
         panel=getattr(self,'restore_changes_panel',None)
+        if kind in (QEvent.Show,QEvent.Hide):
+            popup=getattr(self.window.bottom_navigation,'popup',None)
+            if target is popup:
+                self._sync_home_action_hover()
+            elif target is self.restore or (panel is not None and target is panel):
+                # Deferred: the drawer/sheet sets its own lock in its show/hide
+                # handler, which runs after the filter, and the last word must
+                # be ours.
+                QTimer.singleShot(0,self._sync_home_action_hover)
         if panel is not None and panel.isVisible():
             if kind==QEvent.MouseButtonPress and isinstance(target,QWidget):
                 point=event.globalPosition().toPoint()

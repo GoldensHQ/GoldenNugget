@@ -29,7 +29,6 @@ from src.gui.ios.preset_menu import (
     load_preset_flow,
     partial_export_preset_flow,
     preset_subtitle,
-    rollback_preset_flow,
     save_preset_flow,
 )
 from src.gui.theme import ColorThemeManager, t
@@ -113,7 +112,7 @@ class IOSPresetsPage(QWidget):
         actions.setSpacing(6)
         for title, handler in [
             ("Load", self._load), ("Preview", self._preview), ("Delete", self._delete),
-            ("Refresh", self.refresh), ("Rollback Last Apply", self._rollback),
+            ("Refresh", self.refresh),
         ]:
             actions.addWidget(self._mini_button(title, handler, danger=title == "Delete"))
         actions.addStretch()
@@ -238,9 +237,6 @@ class IOSPresetsPage(QWidget):
         name = self._require_selection("Delete Preset")
         if name and delete_preset_flow(self, self.preset_manager, name):
             self.refresh()
-
-    def _rollback(self):
-        rollback_preset_flow(self, self.window, self.preset_manager)
 
     def _export(self):
         name = self._require_selection("Export Preset")

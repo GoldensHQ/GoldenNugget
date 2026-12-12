@@ -52,7 +52,7 @@ class PBHelpDialog(QDialog):
 
 
 # App version
-from src.gui.theme import FONT_FAMILY, ColorThemeManager, t
+from src.gui.theme import ColorThemeManager, t
 from src.gui.version import display_version
 
 
@@ -85,7 +85,6 @@ class AboutProgramDialog(QDialog):
         
         app_name = QLabel("GoldenNugget")
         app_name_font = QFont()
-        app_name_font.setFamily(FONT_FAMILY)
         app_name_font.setPointSize(28)
         app_name_font.setBold(True)
         app_name.setFont(app_name_font)

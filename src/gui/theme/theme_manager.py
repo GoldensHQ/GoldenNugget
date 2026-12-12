@@ -2,7 +2,7 @@ from PySide6.QtCore import QEvent, QObject, Qt, Signal
 from PySide6.QtGui import QColor, QGuiApplication, QPalette
 
 from src.gui.theme.colors import ACCENT_PRESETS, DARK, ThemeColors
-from src.gui.theme.styles import FONT_FAMILY, STYLES
+from src.gui.theme.styles import STYLES
 from src.utils.settings import Settings
 
 
@@ -110,7 +110,7 @@ class ColorThemeManager(QObject):
         # hand-drawn switches and liquid CTAs).
         if hasattr(app, "setStyleSheet"):
             app.setStyleSheet(STYLES["message_box"].format_map(
-                {**self._colors.__dict__, "font_family": FONT_FAMILY}))
+                self._colors.__dict__))
         if self._pinned_app is not app:
             self._pinned_app = app
             if hasattr(hints, "colorSchemeChanged"):

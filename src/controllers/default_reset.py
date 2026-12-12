@@ -108,6 +108,16 @@ def preference_reset_plan(entries, pages):
         for location, keys in _spec_reset_paths(tweak, entry['value']).items():
             paths[location].update(keys)
 
+    # Daemons are a dynamic set: make sure every daemon GoldenNugget could
+    # have disabled is reset, even without an apply-preview record.
+    if Page.Daemons in pages:
+        try:
+            from src.tweaks.daemons_tweak import INTERFACE_KEYS
+            paths[FileLocation.disabledDaemons].update(
+                (key,) for key in INTERFACE_KEYS)
+        except Exception:
+            pass
+
     for spec in SPECS:
         if spec.section not in selected or spec.id.name in recorded:
             continue

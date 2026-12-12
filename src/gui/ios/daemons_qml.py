@@ -22,13 +22,12 @@ from src.controllers.favorites import TweakFavorites
 from src.gui.ios.components import (
     IOSSearchField,
     IOSSegmentedFilter,
-    IOSSettingsAction,
     LiquidCard,
     LiquidSwitch,
 )
 from src.gui.theme import ColorThemeManager
 from src.tweaks.daemon_descriptions import DAEMON_DESCRIPTIONS
-from src.tweaks.daemons_tweak import NOTIFICATION_RECOVERY_DAEMONS, Daemon
+from src.tweaks.daemons_tweak import Daemon
 from src.tweaks.tweak_loader import load_daemons
 from src.tweaks.tweaks import TweakID, tweaks
 
@@ -99,13 +98,6 @@ class QmlDaemonsContent(QWidget):
             "font-size: 13px; background-color: transparent;")
         top.addWidget(self._disabled_hint)
 
-        self.recover_notifications_button = IOSSettingsAction(
-            QCoreApplication.translate("Nugget", "Restore Call Notification Services"))
-        self.recover_notifications_button.setToolTip(QCoreApplication.translate(
-            "Nugget", "Re-enable Spotlight and services disabled by the previous Recommended set. "
-            "Apply changes and reboot your device afterwards. Safety rules still apply."))
-        self.recover_notifications_button.clicked.connect(self._restore_notification_services)
-        top.addWidget(self.recover_notifications_button)
         layout.addLayout(top)
 
         from src.gui.ios.control_list_view import ControlListView
@@ -420,7 +412,8 @@ class QmlDaemonsContent(QWidget):
         self.model.refresh_all()
         self._apply_filter()
 
-    def _apply_filter(self):
+    def _apply_filter(self, *_args, preserve_scroll=False):
+        saved = self.view.save_scroll() if preserve_scroll else None
         mode = self.filter_control.currentData()
         for row in self._rows:
             if row.payload and row.payload.get("kind") == "screen-time":
@@ -434,6 +427,8 @@ class QmlDaemonsContent(QWidget):
         row = self.model.row_for_key("analytics-all")
         if row is not None:
             self.model.refresh_row(row)
+        if preserve_scroll and saved is not None:
+            self.view.restore_scroll(saved)
 
     # ---------- actions ----------
 
@@ -510,7 +505,9 @@ class QmlDaemonsContent(QWidget):
             if daemon is Daemon.Location:
                 self._warn_location_daemon()
         self._guide_counts_refresh()
-        self._apply_filter()
+        if (self.filter_control.currentData() != "all"
+                or self.search.text().strip()):
+            self._apply_filter(preserve_scroll=True)
 
     def _on_screen_time_toggled(self, checked: bool) -> None:
         row = self.model.row_for_key("screen-time")
@@ -540,23 +537,9 @@ class QmlDaemonsContent(QWidget):
             if row is not None:
                 row.checked = bool(checked)
         self._guide_counts_refresh()
-        self._apply_filter()
-
-    def _restore_notification_services(self) -> None:
-        if not self.daemons_tweak.enabled:
-            self.master_switch.setChecked(True)
-            if not self.daemons_tweak.enabled:
-                return
-        for daemon in NOTIFICATION_RECOVERY_DAEMONS:
-            if daemon.name in self._forced_daemons:
-                continue
-            self.daemons_tweak.set_multiple_values(daemon.value, value=False)
-        self.refresh_from_tweaks()
-        QMessageBox.information(
-            self, QCoreApplication.translate("Nugget", "Call Notification Services"),
-            QCoreApplication.translate(
-                "Nugget", "Service settings are ready. Apply changes and reboot your device "
-                "to re-enable them. Services locked by safety rules remain disabled."))
+        if (self.filter_control.currentData() != "all"
+                or self.search.text().strip()):
+            self._apply_filter(preserve_scroll=True)
 
     def _show_daemon_info(self, title, information, daemon) -> None:
         from src.gui.dialogs.confirmation import ConfirmationDialog
