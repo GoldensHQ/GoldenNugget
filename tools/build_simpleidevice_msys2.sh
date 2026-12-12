@@ -129,6 +129,8 @@ sed -i '1924s/.*/#ifdef _MSC_VER/' "$sid_src/3rd_party/zsign/src/common/json.cpp
 sed -i 's/^typedef int ssize_t;.*/#ifndef __MINGW32__\ntypedef int ssize_t;\n#endif/' "$sid_src/3rd_party/zsign/src/certcheck.cpp"
 # certcheck.cpp: pragma comment is MSVC-only.
 sed -i '/#pragma comment(lib, "ws2_32.lib")/d' "$sid_src/3rd_party/zsign/src/certcheck.cpp"
+# minizip: MinGW does not define the MSVC fopen64 helpers.
+sed -i '/#if defined(USE_FILE32API)/i #ifdef __MINGW32__\n#define fopen64 fopen\n#define ftello64 ftello\n#define fseeko64 fseeko\n#endif' "$sid_src/3rd_party/zsign/src/third-party/minizip/ioapi.h"
 
 echo "[+] building simpleidevice engine (Windows UCRT64)"
 (
