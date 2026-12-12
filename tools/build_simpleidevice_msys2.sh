@@ -119,14 +119,23 @@ cat > "$zsign_common/common_win32.h" <<'EOF'
 EOF
 # bundle.cpp: fopen_s and the iconv codepage helpers are MSVC-only.
 sed -i 's/#ifdef _WIN32/#ifdef _MSC_VER/g' "$sid_src/3rd_party/zsign/src/bundle.cpp"
-# json.cpp: only the first #ifdef _WIN32 (fopen_s) is MSVC-only.
+# archive.cpp: localtime_s and the iconv codepage helpers are MSVC-only.
+sed -i 's/#ifdef _WIN32/#ifdef _MSC_VER/g' "$sid_src/3rd_party/zsign/src/common/archive.cpp"
+# json.cpp: the fopen_s block is MSVC-only; keep the rest of the _WIN32 blocks.
 sed -i '0,/#ifdef _WIN32/s//#ifdef _MSC_VER/' "$sid_src/3rd_party/zsign/src/common/json.cpp"
+# json.cpp: localtime_s is MSVC-only; use localtime_r on MinGW.
+perl -0pi -e 's/#ifdef _WIN32(\s*\n\tlocaltime_s\(&ft, &t\);)/#ifdef _MSC_VER$1/' "$sid_src/3rd_party/zsign/src/common/json.cpp"
+# certcheck.cpp: ssize_t is already provided by the MinGW headers.
+sed -i 's/^typedef int ssize_t;$/#ifndef __MINGW32__\ntypedef int ssize_t;\n#endif/' "$sid_src/3rd_party/zsign/src/certcheck.cpp"
+# certcheck.cpp: pragma comment is MSVC-only.
+sed -i '/#pragma comment(lib, "ws2_32.lib")/d' "$sid_src/3rd_party/zsign/src/certcheck.cpp"
 
 echo "[+] building simpleidevice engine (Windows UCRT64)"
 (
   export CFLAGS="-O2 -DDLL_EXPORT -DSIMPLEIDEVICE_BUILD"
   export CXXFLAGS="-O2 -DDLL_EXPORT -DSIMPLEIDEVICE_BUILD"
   export LDFLAGS=""
+  export LIBS="-lws2_32 ${LIBS:-}"
   cd "$sid_src"
   if [ -f Makefile ] && [ -f config.status ]; then
     make distclean >/dev/null 2>&1 || true
