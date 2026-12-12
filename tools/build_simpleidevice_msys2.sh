@@ -124,9 +124,9 @@ sed -i 's/#ifdef _WIN32/#ifdef _MSC_VER/g' "$sid_src/3rd_party/zsign/src/common/
 # json.cpp: the fopen_s block is MSVC-only; keep the rest of the _WIN32 blocks.
 sed -i '0,/#ifdef _WIN32/s//#ifdef _MSC_VER/' "$sid_src/3rd_party/zsign/src/common/json.cpp"
 # json.cpp: localtime_s is MSVC-only; use localtime_r on MinGW.
-perl -0pi -e 's/#ifdef _WIN32(\s*\n\tlocaltime_s\(&ft, &t\);)/#ifdef _MSC_VER$1/' "$sid_src/3rd_party/zsign/src/common/json.cpp"
+sed -i '1924s/.*/#ifdef _MSC_VER/' "$sid_src/3rd_party/zsign/src/common/json.cpp"
 # certcheck.cpp: ssize_t is already provided by the MinGW headers.
-sed -i 's/^typedef int ssize_t;$/#ifndef __MINGW32__\ntypedef int ssize_t;\n#endif/' "$sid_src/3rd_party/zsign/src/certcheck.cpp"
+sed -i 's/^typedef int ssize_t;.*/#ifndef __MINGW32__\ntypedef int ssize_t;\n#endif/' "$sid_src/3rd_party/zsign/src/certcheck.cpp"
 # certcheck.cpp: pragma comment is MSVC-only.
 sed -i '/#pragma comment(lib, "ws2_32.lib")/d' "$sid_src/3rd_party/zsign/src/certcheck.cpp"
 
