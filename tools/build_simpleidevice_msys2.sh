@@ -95,6 +95,33 @@ export PKG_CONFIG_PATH="$prefix/lib/pkgconfig:/ucrt64/lib/pkgconfig:${PKG_CONFIG
 touch "$sid_src"/aclocal.m4 "$sid_src"/configure
 find "$sid_src" -name 'Makefile.in' -exec touch {} +
 
+# zsign is written for MSVC. Provide a MinGW-compatible common_win32.h and
+# guard the MSVC-only constructs so it builds with the UCRT64 toolchain.
+zsign_common="$sid_src/3rd_party/zsign/src/common"
+cat > "$zsign_common/common_win32.h" <<'EOF'
+#pragma once
+
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#include <shlobj.h>
+#include <shlwapi.h>
+#include <shellapi.h>
+#include <direct.h>
+#include <getopt.h>
+
+#ifndef PATH_MAX
+#define PATH_MAX 4096
+#endif
+
+#define _fopen64(fp, path, mode) { fp = fopen(path, mode); }
+#define _fseeki64 fseeko
+#define _ftelli64 ftello
+EOF
+# bundle.cpp: fopen_s and the iconv codepage helpers are MSVC-only.
+sed -i 's/#ifdef _WIN32/#ifdef _MSC_VER/g' "$sid_src/3rd_party/zsign/src/bundle.cpp"
+# json.cpp: only the first #ifdef _WIN32 (fopen_s) is MSVC-only.
+sed -i '0,/#ifdef _WIN32/s//#ifdef _MSC_VER/' "$sid_src/3rd_party/zsign/src/common/json.cpp"
+
 echo "[+] building simpleidevice engine (Windows UCRT64)"
 (
   export CFLAGS="-O2 -DDLL_EXPORT -DSIMPLEIDEVICE_BUILD"

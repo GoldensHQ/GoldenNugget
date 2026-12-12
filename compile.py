@@ -153,6 +153,14 @@ args = [
     '--hidden-import=simpleidevice.services.springboard',
     '--add-data=files/:files',
     '--hidden-import=_cffi_backend',
+    # QML-backed pages (Daemons/Status Bar/PosterBoard prefs/Icon themes)
+    # pull these in lazily, so PyInstaller's static analysis does not always
+    # see them; pin them so the frozen bundle can render QML control lists.
+    '--hidden-import=PySide6.QtCore',
+    '--hidden-import=PySide6.QtGui',
+    '--hidden-import=PySide6.QtQml',
+    '--hidden-import=PySide6.QtQuick',
+    '--hidden-import=PySide6.QtQuickWidgets',
     '--collect-all=cffi',
     '--add-data=src/qt:src/qt',
     # Liquid glass panel icons are loaded at RUNTIME from the installed
