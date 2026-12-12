@@ -18,8 +18,11 @@
 #                                        two builds of the same ABI).
 #   licenses/
 #
-# Everything else — OpenSSL, libusbmuxd, libimobiledevice-glue, libtatsu — is
-# linked statically, so a user machine needs nothing installed.
+# Everything else — OpenSSL, curl, libusbmuxd, libimobiledevice-glue, libtatsu —
+# is linked statically, so a user machine needs nothing installed. System libzip
+# is not used at all: the engine reads IPA archives with the minizip copy in
+# 3rd_party/zsign (only the ideviceinstaller tool needs libzip, and that is
+# optional).
 #
 # compile.py bundles the folder with --add-binary=idevice;idevice, which lands
 # it in sys._MEIPASS/idevice. simpleidevice/_library.py and src/__init__.py look
@@ -252,6 +255,23 @@ else
   cp -R "$build_root/openssl-$(uname -m)/." "$openssl_prefix/"
 fi
 
+# --------------------------------------------------------------------- curl
+# Apple ID / anisette HTTP and the anisette V3 WebSocket ride libcurl. A system
+# copy would drag the host's curl, its TLS backend and every library curl links
+# into the bundle, so curl is built here static against the OpenSSL above, with
+# only HTTP/HTTPS and WebSockets enabled and every optional dependency off.
+build_component curl 8.14.1 \
+  "https://curl.se/download/curl-8.14.1.tar.bz2" \
+  "5760ed3c1a6aac68793fc502114f35c3e088e8cd5c084c2d044abdf646ee48fb" \
+  --disable-shared --enable-static \
+  --with-openssl="$openssl_prefix" \
+  --enable-websockets --disable-manual \
+  --without-libpsl --without-zlib --without-brotli --without-zstd \
+  --without-nghttp2 --without-ngtcp2 --without-libidn2 --without-libssh2 \
+  --disable-ldap --disable-ldaps --disable-rtsp --disable-dict \
+  --disable-telnet --disable-tftp --disable-pop3 --disable-imap \
+  --disable-smtp --disable-gopher --disable-mqtt --disable-smb
+
 # ------------------------------------------------- the libimobiledevice stack
 # Order matters: libusbmuxd needs libimobiledevice-glue, and libimobiledevice
 # needs everything. Versions are the ones libimobiledevice 1.4.0 was released
@@ -429,6 +449,7 @@ copy_license "$sid_src/COPYING" libimobiledevice-LGPL-2.1.txt
 copy_license "$build_root/libplist-2.7.0/COPYING" libplist-LGPL-2.1.txt
 copy_license "$build_root/libusbmuxd-2.1.1/COPYING" libusbmuxd-LGPL-2.1.txt
 copy_license "$build_root/libimobiledevice-glue-1.3.2/COPYING" libimobiledevice-glue-LGPL-2.1.txt
+copy_license "$build_root/curl-8.14.1/COPYING" curl-MIT.txt
 copy_license "$build_root/libtatsu-1.0.5/COPYING" libtatsu-LGPL-2.1.txt
 copy_license "$build_root/openssl-$openssl_version/LICENSE.txt" openssl-Apache-2.0.txt
 

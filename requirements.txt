@@ -21,3 +21,4 @@ pillow-heif==1.7.0; sys_platform == 'linux'
 # Status bar override structs are built via cffi (the generated
 # status_bar_c module imports _cffi_backend); required at runtime.
 cffi>=1.17.0
+requests
