@@ -11,6 +11,7 @@
 #   mingw-w64-ucrt-x86_64-libusbmuxd
 #   mingw-w64-ucrt-x86_64-libimobiledevice-glue
 #   mingw-w64-ucrt-x86_64-openssl
+#   mingw-w64-ucrt-x86_64-curl
 #   autoconf automake libtool make pkgconf tar bzip2
 #
 # Output: idevice/ with the fork's libimobiledevice DLL, the libplist DLL it
@@ -53,6 +54,10 @@ for tool in gcc make pkg-config; do
     exit 1
   fi
 done
+if ! pkg-config --exists 'libcurl >= 7.86'; then
+  echo "error: libcurl >= 7.86 is required (install mingw-w64-ucrt-x86_64-curl)." >&2
+  exit 1
+fi
 
 jobs="${GOLDENNUGGET_BUILD_JOBS:-$(nproc)}"
 if ! [[ "$jobs" =~ ^[1-9][0-9]*$ ]]; then

@@ -247,6 +247,7 @@ jobs:
             mingw-w64-ucrt-x86_64-libusbmuxd
             mingw-w64-ucrt-x86_64-libimobiledevice-glue
             mingw-w64-ucrt-x86_64-openssl
+            mingw-w64-ucrt-x86_64-curl
             autoconf automake libtool make pkgconf tar bzip2
       - name: Resolve simpleidevice commit
         id: sid
