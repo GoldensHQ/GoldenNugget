@@ -83,8 +83,11 @@ def _read_host_pair_record(udid: str) -> dict:
 from simpleidevice.exceptions import AppNotInstalledError
 from simpleidevice.services.house_arrest import HouseArrestService
 from simpleidevice.services.installation_proxy import InstallationProxyService
+from simpleidevice.apple_id import Anisette, AppleID
+from simpleidevice.developer import Developer
 
 from src.devicemanagement.session import lockdown_session
+from typing import Any
 from src.exceptions.nugget_exception import NuggetException
 
 log = logging.getLogger("GoldenNugget.mobile_helper")
@@ -204,6 +207,111 @@ async def sign_ipa(
             "zsign failed: " + (stdout.decode("utf-8", "replace").strip() or "no output"))
     log.info("signed %s -> %s", input_path, output_path)
     return output_path
+
+
+def _normalize_app_id_name(name: str) -> str:
+    """Mirror isideload's ``normalize_app_names``: ASCII alphanumeric only."""
+    result = "".join(c for c in (name or "") if c.isascii() and c.isalnum())
+    return result or "App"
+
+
+def _device_display_name(udid: str) -> str:
+    """Best-effort device name from lockdown; falls back to ``iPhone``."""
+    try:
+        import asyncio
+        import concurrent.futures
+
+        async def _read() -> str:
+            async with lockdown_session(udid) as ld:
+                value = await ld.get_value(key="DeviceName")
+                return str(value).strip() if value else ""
+
+        try:
+            loop = asyncio.get_event_loop()
+            if loop.is_running():
+                with concurrent.futures.ThreadPoolExecutor(max_workers=1) as ex:
+                    return ex.submit(asyncio.run, _read()).result(timeout=10) or "iPhone"
+            return asyncio.run(_read()) or "iPhone"
+        except RuntimeError:
+            return asyncio.run(_read()) or "iPhone"
+    except Exception:
+        return "iPhone"
+
+
+def sign_ipa_with_apple_id(
+    input_path: str,
+    apple_id: str,
+    password: str,
+    udid: str,
+    bundle_id: str = "com.awesomenull.goldennugget",
+    two_factor: Any = None,
+    machine_name: str = "GoldenNugget",
+    team_id: str | None = None,
+) -> str:
+    """Sign an IPA using a free Apple ID developer account.
+
+    Performs GrandSlam sign-in, creates/reuses a development certificate,
+    ensures an App ID, downloads a provisioning profile and then signs with
+    zsign.  ``two_factor`` is an optional callable receiving a
+    ``TwoFactorRequest`` and returning the answer string (or ``None`` to
+    abort).
+    """
+    import asyncio
+    import os
+    import tempfile
+
+    anisette = Anisette()
+    account = AppleID(apple_id, anisette, two_factor=two_factor)
+    try:
+        account.login(password)
+        developer = Developer(apple_id=account)
+        try:
+            teams = developer.list_teams() or []
+            if not teams:
+                raise NuggetException("No developer teams available for this Apple ID.")
+            if team_id is None:
+                team_id = teams[0].get("teamId") or teams[0].get("teamID")
+            if not team_id:
+                raise NuggetException("Could not determine the developer team id.")
+            device_name = _device_display_name(udid)
+            developer.register_device(team_id, udid, device_name, "ios")
+            cert_pem, key_pem = developer.create_certificate(team_id, machine_name)
+            app_id_id = developer.ensure_app_id(
+                team_id, bundle_id, _normalize_app_id_name("GoldenNugget"))
+            profile = developer.download_profile(team_id, app_id_id)
+
+            tmp = tempfile.mkdtemp(prefix="gn_appleid_")
+            try:
+                cert_path = os.path.join(tmp, "cert.pem")
+                key_path = os.path.join(tmp, "key.pem")
+                profile_path = os.path.join(tmp, "profile.mobileprovision")
+                with open(cert_path, "w", encoding="utf-8") as f:
+                    f.write(cert_pem)
+                with open(key_path, "w", encoding="utf-8") as f:
+                    f.write(key_pem)
+                with open(profile_path, "wb") as f:
+                    f.write(profile)
+
+                base, ext = os.path.splitext(input_path)
+                output_path = base + "_appleid_signed" + (ext or ".ipa")
+                asyncio.run(
+                    sign_ipa(
+                        input_path,
+                        output_path,
+                        cert_file=cert_path,
+                        pkey_file=key_path,
+                        prov_file=profile_path,
+                        bundle_id=bundle_id,
+                    )
+                )
+                return output_path
+            finally:
+                shutil.rmtree(tmp, ignore_errors=True)
+        finally:
+            developer.close()
+    finally:
+        account.close()
+        anisette.close()
 
 
 def is_remote_pairing_record(record: dict) -> bool:
