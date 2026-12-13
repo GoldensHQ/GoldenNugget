@@ -586,9 +586,7 @@ class IOSSettingsPage(QWidget):
             )
 
     def _on_mobile_helper_clicked(self):
-        from src.gui.dialogs.mobile_helper_dialog import MobileHelperDialog
-        dialog = MobileHelperDialog(self.window)
-        dialog.exec()
+        self.window.show_ios_page(16)
 
     def _on_restore_data_clicked(self):
         reply = ask_confirmation(self.window,

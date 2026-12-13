@@ -5,7 +5,7 @@ FEATURE_ICONS = {
     "PosterBoard": ":/icon/features/posterboard.png",
     "Templates": ":/icon/file-earmark-text.svg",
     "Daemons": ":/icon/features/daemons.png",
-    "GoldenNugget Mobile": ":/icon/features/goldennugget-mobile.png",
+    "Mobile": ":/icon/features/goldennugget-mobile.png",
     "Status Bar": ":/icon/features/status-bar.png",
     "Icon Themes": ":/icon/features/icon-themes.png",
     "Passcode Theme": ":/icon/features/passcode-theme.png",
@@ -23,4 +23,5 @@ FEATURE_PAGE_ICONS = {
     11: FEATURE_ICONS["Passcode Theme"],
     13: FEATURE_ICONS["Community Catalog"],
     15: FEATURE_ICONS["Supervision"],
+    16: FEATURE_ICONS["Mobile"],
 }

@@ -42,6 +42,7 @@ from src.gui.ios.connect_placeholder import ConnectDevicePlaceholder
 from src.gui.ios.daemons import IOSDaemonsPage
 from src.gui.ios.home import IOSHomePage
 from src.gui.ios.icon_themes import IOSIconThemesPage
+from src.gui.dialogs.mobile_helper_dialog import IOSMobileHelperPage
 from src.gui.ios.passcode_theme import IOSPasscodeThemePage
 from src.gui.ios.posterboard import IOSPosterboardPage
 from src.gui.ios.presets import IOSPresetsPage
@@ -252,6 +253,7 @@ class MainWindow(QtWidgets.QMainWindow, DeviceBarMixin, SettingsMixin,
         self._reserve_page("ios_catalog", lambda: IOSCatalogPage(self))
         self._reserve_page("ios_templates", lambda: IOSTemplatesPage(self))
         self._reserve_page("ios_supervision", lambda: IOSSupervisionPage(self))
+        self._reserve_page("ios_mobilehelper", lambda: IOSMobileHelperPage(self))
 
         # Shared reusable header: one instance for every iOS subpage,
         # reconfigured on page change (title / back / right action).
@@ -275,6 +277,7 @@ class MainWindow(QtWidgets.QMainWindow, DeviceBarMixin, SettingsMixin,
             13: QCoreApplication.translate("Nugget", "Community Catalog"),
             14: QCoreApplication.translate("Nugget", "Templates"),
             15: QCoreApplication.translate("Nugget", "Supervision"),
+            16: QCoreApplication.translate("Nugget", "Mobile"),
         }
         self._nav_right_actions = {
             # Resolved lazily: the action belongs to a page that may not be

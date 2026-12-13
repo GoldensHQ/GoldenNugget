@@ -35,25 +35,27 @@ from pathlib import Path
 
 from PySide6.QtCore import (
     QCoreApplication,
+    QObject,
+    Property,
     Qt,
     QThread,
     QUrl,
     Signal,
+    Slot,
 )
+from PySide6.QtQuickWidgets import QQuickWidget
+from PySide6.QtQml import QQmlContext
 from PySide6.QtNetwork import QNetworkAccessManager, QNetworkReply, QNetworkRequest
 from PySide6.QtWidgets import (
     QDialog,
-    QDialogButtonBox,
+    QWidget,
     QFileDialog,
-    QGridLayout,
     QInputDialog,
     QLabel,
     QLineEdit,
     QMessageBox,
     QProgressDialog,
-    QPushButton,
     QVBoxLayout,
-    QWidget,
 )
 
 from src.devicemanagement import mobile_helper as mh
@@ -133,7 +135,63 @@ class _MobileHelperThread(QThread):
                 "app": installed["display_name"], "version": installed["version"]}
 
 
-class MobileHelperDialog(QDialog):
+class _MobileHelperController(QObject):
+    """QML-facing controller for the mobile helper page.
+
+    Thin adapter over :class:`IOSMobileHelperPage`: it owns the two pieces of
+    UI state QML binds to (``statusText`` and ``busy``) and forwards button
+    clicks to the page's existing action methods.
+    """
+
+    statusTextChanged = Signal(str)
+    busyChanged = Signal(bool)
+
+    def __init__(self, page, parent=None):
+        super().__init__(parent)
+        self._page = page
+        self._status_text = ""
+        self._busy = False
+
+    # --- properties ---
+    def get_status_text(self):
+        return self._status_text
+
+    def set_status_text(self, v):
+        if v != self._status_text:
+            self._status_text = v
+            self.statusTextChanged.emit(v)
+
+    statusText = Property(str, get_status_text, set_status_text, notify=statusTextChanged)
+
+    def get_busy(self):
+        return self._busy
+
+    def set_busy(self, v):
+        if v != self._busy:
+            self._busy = v
+            self.busyChanged.emit(v)
+
+    busy = Property(bool, get_busy, set_busy, notify=busyChanged)
+
+    # --- slots ---
+    @Slot()
+    def downloadDirect(self):
+        self._page._download_direct()
+
+    @Slot()
+    def installFromFile(self):
+        self._page._install_from_file()
+
+    @Slot()
+    def pairRemote(self):
+        self._page._pair_remote()
+
+    @Slot()
+    def closeDialog(self):
+        self._page.window._go_back()
+
+
+class IOSMobileHelperPage(QWidget):
     """Install and pairing delivery."""
 
     _PROGRESS_RE = re.compile(r"PROGRESS (\d{1,3})")
@@ -141,10 +199,8 @@ class MobileHelperDialog(QDialog):
 
     def __init__(self, window, parent=None):
         super().__init__(parent)
-        ColorThemeManager.instance().theme_changed.connect(self._retheme)
         self.window = window
         self.setWindowTitle(QCoreApplication.translate("Nugget", "GoldenNugget Mobile Helper"))
-        self.setModal(True)
         self.resize(560, 480)
 
         self._thread = None
@@ -165,78 +221,34 @@ class MobileHelperDialog(QDialog):
         self._eng_result_error = None       # text from the last RESULT ERROR line
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(16, 16, 16, 16)
-        layout.setSpacing(10)
+        layout.setContentsMargins(0, 0, 0, 0)
 
-        title = QLabel(QCoreApplication.translate("Nugget", "GoldenNugget Mobile Helper"), self)
-        title.setObjectName("mhTitle")
-        layout.addWidget(title)
+        self._quick = QQuickWidget(self)
+        self._quick.setResizeMode(QQuickWidget.ResizeMode.SizeRootObjectToView)
+        from PySide6.QtGui import QColor
+        self._quick.setClearColor(QColor(ColorThemeManager.instance().colors.bg_elevated))
+        layout.addWidget(self._quick)
 
-        intro = QLabel(QCoreApplication.translate(
-            "Nugget",
-            "Install GoldenNugget Mobile on the connected iPhone and export "
-            "the pairing file into it. Connect and unlock the iPhone first — "
-            "the first run may show the Trust dialog on the phone."), self)
-        intro.setObjectName("mhIntro")
-        intro.setWordWrap(True)
-        layout.addWidget(intro)
+        self._controller = _MobileHelperController(self, parent=self._quick)
 
-        # --- App ---
-        layout.addWidget(QLabel(QCoreApplication.translate(
-            "Nugget", "1. App — install"), self))
+        ctx = self._quick.rootContext()
+        c = ColorThemeManager.instance().colors
+        self._apply_theme_context(ctx, c)
+        ctx.setContextProperty("controller", self._controller)
 
-        app_grid = QGridLayout()
-        app_grid.setSpacing(8)
-        self.install_download_btn = QPushButton(
-            QCoreApplication.translate("Nugget", "Download && Install"), self)
-        self.install_download_btn.setObjectName("mhSecondary")
-        self.install_download_btn.clicked.connect(self._download_direct)
-        app_grid.addWidget(self.install_download_btn, 0, 0)
-        self.install_ipa_btn = QPushButton(
-            QCoreApplication.translate("Nugget", "Install from .ipa File…"), self)
-        self.install_ipa_btn.setObjectName("mhSecondary")
-        self.install_ipa_btn.clicked.connect(self._install_from_file)
-        app_grid.addWidget(self.install_ipa_btn, 0, 1)
-        app_grid.setColumnStretch(0, 1)
-        app_grid.setColumnStretch(1, 1)
-        layout.addLayout(app_grid)
+        import os
+        qml_path = os.path.abspath(os.path.join(
+            os.path.dirname(__file__), "..", "qml", "mobile_helper.qml"))
+        self._quick.setSource(QUrl.fromLocalFile(qml_path))
 
-        # --- Pairing ---
-        layout.addWidget(QLabel(QCoreApplication.translate("Nugget", "2. Pairing"), self))
-        self.remote_pair_send_btn = QPushButton(
-            QCoreApplication.translate(
-                "Nugget", "Send Remote Pairing"), self)
-        self.remote_pair_send_btn.setObjectName("mhPrimary")
-        self.remote_pair_send_btn.clicked.connect(self._pair_remote)
-        layout.addWidget(self.remote_pair_send_btn)
+        ColorThemeManager.instance().theme_changed.connect(self._retheme)
 
-        hint = QLabel(QCoreApplication.translate(
-            "Nugget",
-            "GoldenNugget Mobile reads the pairing file at launch — send it "
-            "while the app is closed, then reopen it. Pairing takes a few "
-            "seconds and needs nothing on the phone."),
-            self)
-        hint.setObjectName("mhHint")
-        hint.setWordWrap(True)
-        layout.addWidget(hint)
-
-        self.status_lbl = QLabel("", self)
-        self.status_lbl.setObjectName("mhStatus")
-        self.status_lbl.setWordWrap(True)
-        layout.addWidget(self.status_lbl, 1)
-
-        close_btn = QPushButton(QCoreApplication.translate("Nugget", "Close"), self)
-        close_btn.setObjectName("mhClose")
-        close_btn.clicked.connect(self.reject)
-        layout.addWidget(close_btn)
-
-        self._retheme()
-        self._fit_window(resize=True)
+        self.resize(560, 480)
 
     # --- helpers ---
 
     def _report(self, text: str):
-        self.status_lbl.setText(text)
+        self._controller.set_status_text(text)
 
     def _udid(self) -> str | None:
         try:
@@ -253,14 +265,12 @@ class MobileHelperDialog(QDialog):
             return None
         return udid
 
-    def _action_buttons(self) -> tuple[QPushButton, ...]:
+    def _action_buttons(self) -> tuple:
         """Every action button, so one busy state disables them all."""
-        return (self.install_download_btn,
-                self.install_ipa_btn, self.remote_pair_send_btn)
+        return ()
 
     def _set_busy(self, busy: bool):
-        for btn in self._action_buttons():
-            btn.setEnabled(not busy)
+        self._controller.set_busy(busy)
 
     def _start_thread(self, action: str, payload: dict):
         udid = self._require_device()
@@ -748,23 +758,39 @@ class MobileHelperDialog(QDialog):
 
     # --- lifecycle ---
 
-    def done(self, result):
-        if (self._thread is not None and self._thread.isRunning()) or \
-                self._ipa_reply is not None or self._release_reply is not None:
-            QMessageBox.information(
-                self,
-                QCoreApplication.translate("Nugget", "Operation in progress"),
-                QCoreApplication.translate(
-                    "Nugget",
-                    "An operation is still running — closing now would kill "
-                    "it. Wait until it finishes, or cancel from its progress "
-                    "window."))
-            return
-        super().done(result)
+    def _palette_from(self, c):
+        return {
+            "bg": c.bg_primary,
+            "card": c.bg_secondary,
+            "chip": c.bg_tertiary,
+            "text": c.text_primary,
+            "muted": c.text_secondary,
+            "border": c.border,
+            "accent": c.accent,
+            "track": c.bg_tertiary,
+            "surfaceHover": c.bg_tertiary,
+            "error": c.error if hasattr(c, "error") else "#c62828",
+            "onAccent": "#ffffff",
+            "badge": "#c62828",
+        }
+
+    def _apply_theme_context(self, ctx, c):
+        ctx.setContextProperty("themeBgPrimary", c.bg_primary)
+        ctx.setContextProperty("themeBgSecondary", c.bg_secondary)
+        ctx.setContextProperty("themeBgElevated", c.bg_elevated)
+        ctx.setContextProperty("themeBgTertiary", c.bg_tertiary)
+        ctx.setContextProperty("themeTextPrimary", c.text_primary)
+        ctx.setContextProperty("themeTextSecondary", c.text_secondary)
+        ctx.setContextProperty("themeAccent", c.accent)
+        ctx.setContextProperty("themeBorder", c.border)
+        ctx.setContextProperty("themePalette", self._palette_from(c))
 
     def _retheme(self):
-        self.setStyleSheet(t("mobile_helper_dialog"))
-        self._fit_window()
+        c = ColorThemeManager.instance().colors
+        ctx = self._quick.rootContext()
+        self._apply_theme_context(ctx, c)
+        from PySide6.QtGui import QColor
+        self._quick.setClearColor(QColor(c.bg_elevated))
 
     def _fit_window(self, resize: bool = False):
         """Size the window to the layout, never below it.
@@ -787,3 +813,6 @@ class MobileHelperDialog(QDialog):
             self.resize(max(self.width(), natural.width()),
                         max(self.height(), natural.height()))
 
+
+# Backwards-compatible alias for callers that still expect a dialog.
+MobileHelperDialog = IOSMobileHelperPage

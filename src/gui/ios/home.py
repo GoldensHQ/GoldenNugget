@@ -1195,7 +1195,7 @@ class IOSHomePage(QWidget):
         self._mobile_icon.setStyleSheet("background-color: transparent;")
         row.addWidget(self._mobile_icon)
         self._mobile_title = QLabel(
-            QCoreApplication.translate("Nugget", "GoldenNugget Mobile"), card)
+            QCoreApplication.translate("Nugget", "Mobile"), card)
         self._mobile_title.setWordWrap(True)
         self._mobile_title.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         text = QVBoxLayout()
@@ -1208,11 +1208,8 @@ class IOSHomePage(QWidget):
         text.addWidget(self._mobile_caption)
         row.addLayout(text, 1)
         def open_helper(_event):
-            from src.gui.dialogs.mobile_helper_dialog import MobileHelperDialog
-            # self.window is the owning MainWindow instance (stored in
-            # __init__), not QWidget.window() — pass it straight through,
-            # exactly like the mobile promo call in main_window_mixins.
-            MobileHelperDialog(self.window).exec()
+            # Open the mobile helper as a page instead of a popup.
+            self.window.show_ios_page(16)
 
         card.mousePressEvent = open_helper
         card.setCursor(Qt.PointingHandCursor)
@@ -1347,7 +1344,7 @@ class IOSHomePage(QWidget):
         if not hasattr(self, "_mobile_icon"):
             return
         self._mobile_icon.setPixmap(theme_pixmap(
-            FEATURE_ICONS["GoldenNugget Mobile"], self._c.text_primary,
+            FEATURE_ICONS["Mobile"], self._c.text_primary,
             38, self.devicePixelRatioF()))
         self._mobile_title.setStyleSheet(t("home_tile_title") + "font-size: 18px;")
         self._mobile_caption.setStyleSheet(t("home_tile_subtitle") + "font-size: 14px;")

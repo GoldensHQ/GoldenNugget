@@ -276,8 +276,6 @@ class DeviceBarMixin(_WindowBase):
             if not debug_force:
                 return
 
-        from src.gui.dialogs.mobile_helper_dialog import MobileHelperDialog
-
         def _show():
             self._mobile_promo_shown = True
             # singleShot belongs to the app, not this window: closing the app
@@ -310,8 +308,7 @@ class DeviceBarMixin(_WindowBase):
                 self.settings.sync()
                 return
             if clicked is install_btn:
-                helper = MobileHelperDialog(self)
-                helper.exec()
+                self.show_ios_page(16)
 
         # Let the shell finish re-drawing around the new device first; the
         # pop-up should feel like a nudge, not a race with the device pages.
