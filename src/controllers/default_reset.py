@@ -115,6 +115,14 @@ def preference_reset_plan(entries, pages):
         if not isinstance(tweak, BasicPlistTweak):
             continue
         for location, keys in _spec_reset_paths(tweak, tolerate_value_error=True).items():
+            if location == FileLocation.featureflags:
+                # A static-registry feature flag was never written unless the
+                # apply record names it. Removing its keys needs the
+                # FeatureFlags/Global.plist baseline, so forcing the whole
+                # section's flags into every page reset aborted the restore for
+                # users who only changed unrelated tweaks (issue: dock glass
+                # reset). Only the applied-selection record may reset flags.
+                continue
             paths[location].update(keys)
     return {
         location: PreferenceNullify(_EMPTY_PLIST)

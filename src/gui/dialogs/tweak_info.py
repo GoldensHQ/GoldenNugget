@@ -86,8 +86,8 @@ class TweakInfoDialog(QDialog):
                       "This does not recover a previous custom value.")
         else:
             undo = tr("Turning this off stops it being included in the next apply. "
-                      "To reset changes already on the device, open Apply, choose Restore Defaults, "
-                      "and select the relevant page.")
+                      "To reset changes already on the device, open the Home screen, "
+                      "choose Restore Changes, and select the relevant section.")
         label(undo, "confirmMuted")
         body.addStretch()
         scroll.setWidget(content)
