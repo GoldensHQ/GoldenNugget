@@ -279,6 +279,7 @@ def sign_ipa_with_apple_id(
             app_id_id = developer.ensure_app_id(
                 team_id, bundle_id, _normalize_app_id_name("GoldenNugget"))
             profile = developer.download_profile(team_id, app_id_id)
+            log.info("downloaded profile: %d bytes", len(profile))
 
             tmp = tempfile.mkdtemp(prefix="gn_appleid_")
             try:
