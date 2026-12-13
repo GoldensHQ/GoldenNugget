@@ -156,11 +156,14 @@ args = [
     # QML-backed pages (Daemons/Status Bar/PosterBoard prefs/Icon themes)
     # pull these in lazily, so PyInstaller's static analysis does not always
     # see them; pin them so the frozen bundle can render QML control lists.
-    '--hidden-import=PySide6.QtCore',
-    '--hidden-import=PySide6.QtGui',
-    '--hidden-import=PySide6.QtQml',
-    '--hidden-import=PySide6.QtQuick',
-    '--hidden-import=PySide6.QtQuickWidgets',
+    # --collect-all is used (not --hidden-import) because on macOS the
+    # PySide6 hook does not always collect the abi3 extension modules when
+    # they are only referenced through --hidden-import.
+    '--collect-all=PySide6.QtCore',
+    '--collect-all=PySide6.QtGui',
+    '--collect-all=PySide6.QtQml',
+    '--collect-all=PySide6.QtQuick',
+    '--collect-all=PySide6.QtQuickWidgets',
     '--collect-all=cffi',
     '--add-data=src/qt:src/qt',
     # Liquid glass panel icons are loaded at RUNTIME from the installed
