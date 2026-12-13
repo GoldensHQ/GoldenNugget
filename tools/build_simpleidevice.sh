@@ -483,9 +483,10 @@ sys.path = [p for p in sys.path if p not in ("", ".")]
 from simpleidevice._api import lib
 from simpleidevice._library import library_path
 
-# Binding sid_backup2_run is what proves this is the fork and not a stock
-# libimobiledevice; a missing symbol raises here.
+# Binding sid_backup2_run (and the keyring entry point) is what proves this
+# is the fork and not a stock libimobiledevice; a missing symbol raises here.
 lib().sid_backup2_run
+lib().sid_keyring_available
 path = Path(library_path())
 print(f"[+] simpleidevice engine OK: {path} ({path.stat().st_size} bytes)")
 PY

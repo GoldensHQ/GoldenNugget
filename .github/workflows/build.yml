@@ -160,7 +160,8 @@ jobs:
       - name: Install pkg-config
         run: brew install pkg-config
       - name: Build Universal2 simpleidevice engine
-        if: steps.sid-cache.outputs.cache-hit != 'true'
+        env:
+          GOLDENNUGGET_FORCE_SIMPLEIDEVICE_BUILD: "1"
         run: PYTHON=python bash tools/build_simpleidevice.sh universal2
       - name: Verify Universal2 simpleidevice engine
         run: |
@@ -259,7 +260,8 @@ jobs:
           path: idevice
           key: simpleidevice-windows-ucrt64-${{ steps.sid.outputs.sha }}-${{ hashFiles('tools/build_simpleidevice_msys2.sh') }}
       - name: Build simpleidevice engine (MSYS2 UCRT64)
-        if: steps.sid-cache.outputs.cache-hit != 'true'
+        env:
+          GOLDENNUGGET_FORCE_SIMPLEIDEVICE_BUILD: "1"
         shell: msys2 {0}
         run: bash tools/build_simpleidevice_msys2.sh
       - name: Verify simpleidevice engine loads
@@ -367,7 +369,8 @@ jobs:
           path: idevice
           key: simpleidevice-linux-x64-${{ steps.sid.outputs.sha }}-${{ hashFiles('tools/build_simpleidevice.sh') }}
       - name: Build simpleidevice engine
-        if: steps.sid-cache.outputs.cache-hit != 'true'
+        env:
+          GOLDENNUGGET_FORCE_SIMPLEIDEVICE_BUILD: "1"
         run: PYTHON=.build-env/bin/python bash tools/build_simpleidevice.sh native
       - name: Verify simpleidevice engine
         run: |
@@ -482,7 +485,8 @@ jobs:
           path: idevice
           key: simpleidevice-linux-arm64-${{ steps.sid.outputs.sha }}-${{ hashFiles('tools/build_simpleidevice.sh') }}
       - name: Build simpleidevice engine
-        if: steps.sid-cache.outputs.cache-hit != 'true'
+        env:
+          GOLDENNUGGET_FORCE_SIMPLEIDEVICE_BUILD: "1"
         run: PYTHON=.build-env/bin/python bash tools/build_simpleidevice.sh native
       - name: Verify simpleidevice engine
         run: |

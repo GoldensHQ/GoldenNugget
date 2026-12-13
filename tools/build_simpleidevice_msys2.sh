@@ -251,6 +251,7 @@ try:
 except Exception as exc:
     raise SystemExit(f"[!] could not load engine: {exc}")
 lib.sid_backup2_run
+lib.sid_keyring_available
 path = Path(library_path())
 print(f"[+] simpleidevice engine OK: {path} ({path.stat().st_size} bytes)")
 PY
