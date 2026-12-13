@@ -43,7 +43,7 @@ jobs:
   build-macos-qt:
     if: ${{ github.event_name == 'push' || inputs.build_for_macos }}
     name: Shared Qt 6.12 / Python 3.15 (Universal2)
-    uses: GoldensHQ/QTBuildMacOS/.github/workflows/download.yml@f19ea88f43590be8bd3ec1ed1cc87eadf529a2ac
+    uses: GoldensHQ/QTBuildMacOS/.github/workflows/download.yml@569c7905bcee43e664a91dd790069e7aff5053ed
     with:
       release: qt-6.12.0-python-3.15-macos-14.4-v2
 
