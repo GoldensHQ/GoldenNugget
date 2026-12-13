@@ -21,6 +21,14 @@ import numpy
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 from PySide6.QtWidgets import QApplication
 
+# The control-list pages (Daemons, Tweaks, Status Bar, PosterBoard, Icon
+# Themes) render through QQuickWidget. A shared Qt wheel built without
+# QtDeclarative bundles QtWidgets but not these bindings, so the frozen app
+# only dies when a page is opened. Fail the smoke test at import instead.
+from PySide6.QtQml import QQmlEngine  # noqa: F401
+from PySide6.QtQuick import QQuickItem  # noqa: F401
+from PySide6.QtQuickWidgets import QQuickWidget  # noqa: F401
+
 cipher=Cipher(algorithms.AES(bytes(16)),modes.ECB()).encryptor()
 assert cipher.update(bytes(16))+cipher.finalize()==bytes.fromhex('66e94bd4ef8a2c3b884cfa59ca342b2e')
 assert zstd.decompress(zstd.compress(b'GoldenNugget'))==b'GoldenNugget'

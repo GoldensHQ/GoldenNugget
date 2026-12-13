@@ -4,7 +4,8 @@ certifi
 PyYAML==6.0.4; python_version >= '3.10'
 PyYAML==6.0.3; python_version < '3.10'
 # Essentials only on Windows and Linux: every Qt module the app imports
-# (Core, Gui, Widgets, Network, Test) lives there. The full PySide6
+# (Core, Gui, Widgets, Network, Svg, Qml, Quick, QuickWidgets, Test) lives
+# there in PySide6 6.12. The full PySide6
 # meta-package additionally installs Addons, WebEngine and PDF, which bloat
 # the build environment and can leak their QML plugins (and WebEngine's
 # 195 MB libQt6WebEngineCore.so) into the frozen bundle.
