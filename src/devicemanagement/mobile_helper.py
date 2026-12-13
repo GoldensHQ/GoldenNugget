@@ -54,7 +54,7 @@ def _host_pair_record_paths(udid: str) -> list[Path]:
             paths.append(Path(base) / "Apple" / "Lockdown" / f"{udid}.plist")
     else:
         for (base,) in _HOST_PAIR_RECORD_DIRS:
-            paths.append(Path(base) / "lockdown" / f"{udid}.plist")
+            paths.append(Path(base) / f"{udid}.plist")
     # pymobiledevice3's own cache folder (home directory).
     paths.append(Path.home() / f"{udid}.plist")
     return paths
@@ -120,7 +120,7 @@ LATEST_RELEASE_API = (
 )
 ZSIGN_NAME = "zsign"
 ZSIGN_BUILD_HINT = (
-    "cd src/simpleidevice && make -C tools zsign"
+    "cd src/simpleidevice && make -C 3rd_party/zsign/build/linux"
 )
 
 def _zsign_relative_candidates() -> tuple[Path, ...]:

@@ -423,6 +423,23 @@ class MobileHelperDialog(QDialog):
         self._report(QCoreApplication.translate(
             "Nugget", "Downloaded — installing on the iPhone…"))
         self._pending_ipa_path = path
+        answer = QMessageBox.question(
+            self,
+            QCoreApplication.translate("Nugget", "Sign this .ipa?"),
+            QCoreApplication.translate(
+                "Nugget",
+                "Sign this .ipa with a certificate before installing?\n\n"
+                "Yes — sign with zsign (you will pick a certificate, key and "
+                "provisioning profile).\n"
+                "No — install it as-is (only works if the IPA is already "
+                "signed)."),
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
+        if answer == QMessageBox.StandardButton.Yes:
+            signed = self._sign_ipa_with_zsign(path)
+            if not signed:
+                self._set_busy(False)
+                return
+            path = signed
         self._start_install(path)
 
     # --- direct install (already-signed IPA) ---
