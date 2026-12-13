@@ -423,18 +423,14 @@ class MobileHelperDialog(QDialog):
         self._report(QCoreApplication.translate(
             "Nugget", "Downloaded — installing on the iPhone…"))
         self._pending_ipa_path = path
-        answer = QMessageBox.question(
-            self,
-            QCoreApplication.translate("Nugget", "Sign this .ipa?"),
-            QCoreApplication.translate(
-                "Nugget",
-                "Sign this .ipa with a certificate before installing?\n\n"
-                "Yes — sign with zsign (you will pick a certificate, key and "
-                "provisioning profile).\n"
-                "No — install it as-is (only works if the IPA is already "
-                "signed)."),
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
-        if answer == QMessageBox.StandardButton.Yes:
+        method = self._prompt_sign_method()
+        if method == "apple":
+            signed = self._sign_ipa_with_apple_id(path)
+            if not signed:
+                self._set_busy(False)
+                return
+            path = signed
+        elif method == "zsign":
             signed = self._sign_ipa_with_zsign(path)
             if not signed:
                 self._set_busy(False)
@@ -452,23 +448,138 @@ class MobileHelperDialog(QDialog):
             "iOS app (*.ipa)")
         if not path:
             return
-        answer = QMessageBox.question(
-            self,
-            QCoreApplication.translate("Nugget", "Sign this .ipa?"),
-            QCoreApplication.translate(
-                "Nugget",
-                "Sign this .ipa with a certificate before installing?\n\n"
-                "Yes — sign with zsign (you will pick a certificate, key and "
-                "provisioning profile).\n"
-                "No — install it as-is (only works if the IPA is already "
-                "signed)."),
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
-        if answer == QMessageBox.StandardButton.Yes:
+        method = self._prompt_sign_method()
+        if method == "apple":
+            signed = self._sign_ipa_with_apple_id(path)
+            if not signed:
+                return
+            path = signed
+        elif method == "zsign":
             signed = self._sign_ipa_with_zsign(path)
             if not signed:
                 return
             path = signed
         self._start_install(path)
+
+    def _prompt_sign_method(self) -> str | None:
+        box = QMessageBox(self)
+        box.setWindowTitle(QCoreApplication.translate("Nugget", "Sign this .ipa?"))
+        box.setText(QCoreApplication.translate(
+            "Nugget",
+            "Sign this .ipa with a certificate before installing?\n\n"
+            "Apple ID — sign automatically with a free developer account.\n"
+            "zsign — sign manually with a certificate, key and profile.\n"
+            "Cancel — install it as-is (only works if already signed)."))
+        apple_btn = box.addButton(
+            QCoreApplication.translate("Nugget", "Apple ID"),
+            QMessageBox.ButtonRole.AcceptRole)
+        zsign_btn = box.addButton(
+            QCoreApplication.translate("Nugget", "zsign"),
+            QMessageBox.ButtonRole.AcceptRole)
+        cancel_btn = box.addButton(
+            QCoreApplication.translate("Nugget", "Cancel"),
+            QMessageBox.ButtonRole.RejectRole)
+        box.exec()
+        clicked = box.clickedButton()
+        if clicked is apple_btn:
+            return "apple"
+        if clicked is zsign_btn:
+            return "zsign"
+        return None
+
+    def _two_factor_prompt(self, request) -> str | None:
+        if getattr(request, "is_sms", False):
+            code, ok = QInputDialog.getText(
+                self, QCoreApplication.translate("Nugget", "Apple ID 2FA"),
+                QCoreApplication.translate("Nugget", "Enter the SMS code:"),
+                QLineEdit.Normal, "")
+        else:
+            code, ok = QInputDialog.getText(
+                self, QCoreApplication.translate("Nugget", "Apple ID 2FA"),
+                QCoreApplication.translate("Nugget", "Enter the code sent to your trusted devices:"),
+                QLineEdit.Normal, "")
+        if not ok:
+            return None
+        code = code.strip()
+        return code or None
+
+    def _sign_ipa_with_apple_id(self, ipa_path: str) -> str | None:
+        email, ok = QInputDialog.getText(
+            self, QCoreApplication.translate("Nugget", "Apple ID"),
+            QCoreApplication.translate("Nugget", "Apple ID email:"),
+            QLineEdit.Normal, "")
+        if not ok or not email.strip():
+            return None
+        email = email.strip()
+
+        password = None
+        # Try the system keyring first (simpleidevice provides the backend).
+        try:
+            from simpleidevice import keyring as _keyring
+            if _keyring.available():
+                try:
+                    stored = _keyring.get_secret(email, default=None)
+                except Exception:  # noqa: BLE001
+                    stored = None
+                if stored:
+                    box = QMessageBox(self)
+                    box.setWindowTitle(QCoreApplication.translate("Nugget", "Apple ID"))
+                    box.setText(QCoreApplication.translate(
+                        "Nugget",
+                        "A password for {0} is stored in the system keychain. "
+                        "Use it?\n\nChoose No to enter a different password.".format(email)))
+                    yes_btn = box.addButton(
+                        QCoreApplication.translate("Nugget", "Yes"),
+                        QMessageBox.ButtonRole.AcceptRole)
+                    no_btn = box.addButton(
+                        QCoreApplication.translate("Nugget", "No"),
+                        QMessageBox.ButtonRole.RejectRole)
+                    box.exec()
+                    if box.clickedButton() is yes_btn:
+                        password = stored
+        except Exception:  # noqa: BLE001
+            password = None
+
+        if password is None:
+            pwd, ok = QInputDialog.getText(
+                self, QCoreApplication.translate("Nugget", "Apple ID"),
+                QCoreApplication.translate("Nugget", "Password:"),
+                QLineEdit.Password, "")
+            if not ok or not pwd:
+                return None
+            password = pwd
+            # Offer to store the freshly entered password in the keychain.
+            try:
+                from simpleidevice import keyring as _keyring
+                if _keyring.available():
+                    save = QMessageBox.question(
+                        self,
+                        QCoreApplication.translate("Nugget", "Save password?"),
+                        QCoreApplication.translate(
+                            "Nugget",
+                            "Store this password in the system keychain so you "
+                            "do not have to type it again?"),
+                        QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                        QMessageBox.StandardButton.No)
+                    if save == QMessageBox.StandardButton.Yes:
+                        try:
+                            _keyring.set_secret(email, password)
+                        except Exception:  # noqa: BLE001
+                            pass
+            except Exception:  # noqa: BLE001
+                pass
+
+        udid = self._udid()
+        try:
+            signed = mh.sign_ipa_with_apple_id(
+                ipa_path, email, password, udid,
+                two_factor=self._two_factor_prompt)
+            return signed
+        except Exception as exc:  # noqa: BLE001
+            QMessageBox.critical(
+                self, QCoreApplication.translate("Nugget", "Apple ID signing failed"),
+                str(exc))
+            return None
 
     def _sign_ipa_with_zsign(self, ipa_path: str) -> str | None:
         zsign = mh.find_zsign()
