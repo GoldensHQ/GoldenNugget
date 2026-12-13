@@ -121,10 +121,16 @@ EOF
 sed -i 's/#ifdef _WIN32/#ifdef _MSC_VER/g' "$sid_src/3rd_party/zsign/src/bundle.cpp"
 # archive.cpp: localtime_s and the iconv codepage helpers are MSVC-only.
 sed -i 's/#ifdef _WIN32/#ifdef _MSC_VER/g' "$sid_src/3rd_party/zsign/src/common/archive.cpp"
+# archive.cpp: localtime_r is not available on MinGW; use standard localtime.
+sed -i 's/localtime_r(&st\.st_mtime, \&tm)/{ struct tm *_lt = localtime(\&st.st_mtime); if (_lt) tm = *_lt; }/' "$sid_src/3rd_party/zsign/src/common/archive.cpp"
 # json.cpp: the fopen_s block is MSVC-only; keep the rest of the _WIN32 blocks.
 sed -i '0,/#ifdef _WIN32/s//#ifdef _MSC_VER/' "$sid_src/3rd_party/zsign/src/common/json.cpp"
 # json.cpp: localtime_s is MSVC-only; use localtime_r on MinGW.
 sed -i '1924s/.*/#ifdef _MSC_VER/' "$sid_src/3rd_party/zsign/src/common/json.cpp"
+# json.cpp: localtime_r is not available on MinGW; use standard localtime.
+sed -i 's/localtime_r(&t, \&ft)/{ struct tm *_lt = localtime(\&t); if (_lt) ft = *_lt; }/' "$sid_src/3rd_party/zsign/src/common/json.cpp"
+# json.h: __int64 is MSVC-only; use standard headers on MinGW.
+sed -i 's/#ifdef _WIN32/#ifdef _MSC_VER/' "$sid_src/3rd_party/zsign/src/common/json.h"
 # certcheck.cpp: ssize_t is already provided by the MinGW headers.
 sed -i 's/^typedef int ssize_t;.*/#ifndef __MINGW32__\ntypedef int ssize_t;\n#endif/' "$sid_src/3rd_party/zsign/src/certcheck.cpp"
 # certcheck.cpp: pragma comment is MSVC-only.
