@@ -1,3 +1,4 @@
+import json
 from os import makedirs, path
 from os import remove as rmfile
 from shutil import copyfile
@@ -69,9 +70,42 @@ class PreferenceManager:
         if not pbc_settings.contains(udid):
             return []
         serialized_ids = pbc_settings.value(udid)
+        return PreferenceManager._pbconfig_items(serialized_ids)
+
+    def _pbconfig_items(serialized_ids) -> list[PBConfigItem]:
+        """Turn a stored value into items, skipping whatever cannot be read.
+
+        A saved value may be a list of maps, a single map, the legacy
+        ``@Variant`` blob or a JSON string. Iterating a blob (bytes) used to
+        yield integers and crash the caller with
+        ``'int' object has no attribute 'get'``, which then blocked apply.
+        """
         if serialized_ids is None:
             return []
+        if isinstance(serialized_ids, bytes):
+            try:
+                serialized_ids = serialized_ids.decode("utf-8", "replace")
+            except Exception:
+                return []
+        if isinstance(serialized_ids, str):
+            text = serialized_ids.strip()
+            if not text:
+                return []
+            try:
+                serialized_ids = json.loads(text)
+            except Exception:
+                return []
+        if isinstance(serialized_ids, dict):
+            # A single stored item, or a map keyed by uuid.
+            if "uuid" in serialized_ids or "UUID" in serialized_ids:
+                serialized_ids = [serialized_ids]
+            else:
+                serialized_ids = list(serialized_ids.values())
+        if not isinstance(serialized_ids, (list, tuple)):
+            return []
         ids: list[PBConfigItem] = []
-        for id in serialized_ids:
-            ids.append(PBConfigItem.from_dict(id))
+        for entry in serialized_ids:
+            item = PBConfigItem.from_dict(entry)
+            if item is not None:
+                ids.append(item)
         return ids

@@ -155,8 +155,14 @@ class PBConfigManager:
             return False
 
         self.database = db_data
-        # get the list of saved ids
-        self.saved_items = PreferenceManager.get_pbconfig_ids(udid)
+        # get the list of saved ids. A saved-id problem must never take the
+        # database down with it: the DB is what apply needs, the ids only
+        # describe which wallpapers were fetched before.
+        try:
+            self.saved_items = PreferenceManager.get_pbconfig_ids(udid)
+        except Exception:
+            log_warn(f"Saved PosterBoard ids for {udid} could not be read")
+            self.saved_items = []
         return True
 
     def update_database_file(self, new_db: str, udid: str,

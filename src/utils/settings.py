@@ -388,6 +388,167 @@ def _store(org: str, app: str) -> _Store:
         return store
 
 
+# --------------------------------------------------------------------------- #
+# Legacy Qt @Variant values
+# --------------------------------------------------------------------------- #
+
+
+def _unescape_qt_bytes(text: str) -> bytes:
+    """Undo Qt's ``@Variant`` text escaping (``\\0``, ``\\xHH``, ``\\n``)."""
+    out = bytearray()
+    index = 0
+    length = len(text)
+    simple = {"n": 10, "r": 13, "t": 9, "b": 8, "f": 12, "v": 11,
+              "\\": 92, '"': 34, "'": 39}
+    while index < length:
+        char = text[index]
+        if char != "\\":
+            out.extend(char.encode("utf-8", "surrogatepass"))
+            index += 1
+            continue
+        index += 1
+        if index >= length:
+            break
+        escape = text[index]
+        if escape == "x":
+            # Qt writes the shortest hex form: ``\x6`` next to ``\x6a``.
+            index += 1
+            digits = ""
+            while index < length and len(digits) < 2 and text[index] in "0123456789abcdefABCDEF":
+                digits += text[index]
+                index += 1
+            out.append(int(digits, 16) if digits else ord("x"))
+            continue
+        if escape in "01234567":
+            digits = escape
+            index += 1
+            while index < length and len(digits) < 3 and text[index] in "01234567":
+                digits += text[index]
+                index += 1
+            out.append(int(digits, 8) & 0xFF)
+            continue
+        out.append(simple.get(escape, ord(escape) & 0xFF))
+        index += 1
+    return bytes(out)
+
+
+class _QtVariantReader:
+    """Minimal QDataStream reader for the values QSettings used to store."""
+
+    def __init__(self, data: bytes):
+        self.data = data
+        self.pos = 0
+
+    def _take(self, count: int) -> bytes:
+        if count < 0 or self.pos + count > len(self.data):
+            raise ValueError("truncated Qt variant value")
+        chunk = self.data[self.pos:self.pos + count]
+        self.pos += count
+        return chunk
+
+    def _u32(self) -> int:
+        return int.from_bytes(self._take(4), "big", signed=False)
+
+    def _i32(self) -> int:
+        return int.from_bytes(self._take(4), "big", signed=True)
+
+    def _text(self) -> str:
+        raw = self._take(self._u32())
+        return raw.decode("utf-16-be", "replace")
+
+    def value(self):
+        return self._payload(self._u32())
+
+    def _payload(self, type_id: int):
+        # QMetaType ids used by QSettings' own value types.
+        if type_id == 0:
+            return None
+        if type_id == 1:
+            return self._take(1) != b"\x00"
+        if type_id == 2:
+            return self._i32()
+        if type_id == 3:
+            return self._u32()
+        if type_id == 4:
+            return int.from_bytes(self._take(8), "big", signed=True)
+        if type_id == 5:
+            return int.from_bytes(self._take(8), "big", signed=False)
+        if type_id == 6:
+            import struct
+
+            return struct.unpack(">d", self._take(8))[0]
+        if type_id == 7:  # QChar
+            return self._take(2).decode("utf-16-be", "replace")
+        if type_id == 8:  # QVariantMap / QVariantHash
+            result = {}
+            for _ in range(self._u32()):
+                key = self._text()
+                result[key] = self.value()
+            return result
+        if type_id == 9:  # QVariantList
+            return [self.value() for _ in range(self._u32())]
+        if type_id == 10:  # QString
+            return self._text()
+        if type_id in (11, 12):  # QByteArray / QBitArray
+            declared = self._u32()
+            if declared == 0xFFFFFFFF:
+                return b""
+            return self._take(declared)
+        raise ValueError(f"unsupported Qt variant type {type_id}")
+
+
+def _decode_variant_text(text: str):
+    """Decode one or more ``@Variant(...)`` parts joined by ``, ``."""
+    parts = text.split("), @Variant(")
+    values = []
+    for part in parts:
+        if part.startswith("@Variant("):
+            part = part[len("@Variant("):]
+        if part.endswith(")"):
+            part = part[:-1]
+        reader = _QtVariantReader(_unescape_qt_bytes(part))
+        value = reader.value()
+        values.append(value)
+    if not values:
+        return None
+    return values[0] if len(values) == 1 else values
+
+
+def decode_legacy_variant(value: Any) -> Any:
+    """Decode a value that a QSettings build stored as ``@Variant(...)``.
+
+    The pre-JSON settings store kept complex values (lists of maps, e.g. the
+    per-device PosterBoard ids) in Qt's own serialization: a ``@Variant`` text
+    form in the INI/registry string, or the raw QDataStream blob as bytes. The
+    JSON store has no Qt, so those values must be decoded here — handing the
+    blob to the caller made it iterate raw integers and crash with
+    ``'int' object has no attribute 'get'``. Anything that is not such a value
+    is returned unchanged; a value that cannot be decoded is returned as it is.
+    """
+    if isinstance(value, (list, tuple)):
+        decoded = []
+        for item in value:
+            plain = item if isinstance(item, (dict, list)) else decode_legacy_variant(item)
+            decoded.append(plain)
+        return decoded
+    if isinstance(value, bytes):
+        if value.startswith(b"@Variant("):
+            try:
+                return _decode_variant_text(value.decode("utf-8", "replace"))
+            except Exception:
+                return value
+        try:
+            return _QtVariantReader(value).value()
+        except Exception:
+            return value
+    if isinstance(value, str) and value.startswith("@Variant("):
+        try:
+            return _decode_variant_text(value)
+        except Exception:
+            return value
+    return value
+
+
 def _coerce(value: Any, wanted: type | None) -> Any:
     if wanted is None:
         return value
@@ -458,9 +619,9 @@ class Settings:
 
     def value(self, key: str, defaultValue=None, type=None):  # noqa: A002 - QSettings API
         if self._primary.contains(key):
-            return _coerce(self._primary.raw(key), type)
+            return _coerce(decode_legacy_variant(self._primary.raw(key)), type)
         if self._legacy.contains(key):
-            return _coerce(self._legacy.raw(key), type)
+            return _coerce(decode_legacy_variant(self._legacy.raw(key)), type)
         return defaultValue
 
     def setValue(self, key: str, value):  # noqa: N802 - QSettings API
