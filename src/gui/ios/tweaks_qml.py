@@ -86,6 +86,7 @@ class TweakListView(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
 
+        self._model = model
         self._quick = QQuickWidget(self)
         self._quick.setResizeMode(QQuickWidget.ResizeMode.SizeRootObjectToView)
         engine = self._quick.engine()
@@ -131,6 +132,9 @@ class TweakListView(QWidget):
 
     def set_empty_hint(self, text: str) -> None:
         self._quick.engine().rootContext().setContextProperty("emptyHint", text)
+
+    def set_whole_card_toggle(self, enabled: bool) -> None:
+        self._model._set_whole_card_toggle(bool(enabled))
 
     def set_guide(self, title: str, description: str, favorite: str,
                   cautions: str) -> None:
@@ -221,6 +225,7 @@ class QmlTweaksContent(QWidget):
         self._favorites.changed.connect(self._on_favorites_changed)
         ColorThemeManager.instance().theme_changed.connect(self._retheme)
         self._retheme()
+        self._sync_whole_card_toggle()
 
     # ---------- lifecycle ----------
 
@@ -619,6 +624,18 @@ class QmlTweaksContent(QWidget):
             self.filter_control._retheme()
         except RuntimeError:
             pass
+
+    def _sync_whole_card_toggle(self):
+        enabled = False
+        try:
+            enabled = bool(
+                self.window.settings.value("tweak_click_anywhere", False, type=bool))
+        except Exception:
+            enabled = False
+        self.view.set_whole_card_toggle(enabled)
+
+    def set_whole_card_toggle(self, enabled: bool) -> None:
+        self.view.set_whole_card_toggle(bool(enabled))
 
     def _offer_untested_tweaks(self):
         from src.devicemanagement.constants import Version

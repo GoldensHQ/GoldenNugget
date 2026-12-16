@@ -228,6 +228,14 @@ Item {
                 border.color: themePalette.accent
                 opacity: rowEnabled ? 1.0 : 0.55
 
+                MouseArea {
+                    anchors.fill: parent
+                    z: -1
+                    enabled: rowEnabled && showToggle && controlModel.wholeCardToggle
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: controlModel.toggle(index, !rowChecked)
+                }
+
                 Row {
                     id: cardRow
                     anchors.left: parent.left

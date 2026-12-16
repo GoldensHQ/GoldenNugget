@@ -876,11 +876,30 @@ class IOSSettingsPage(QWidget):
             self.window.settings.value("liquid/simple_glass", False, type=bool),
             self._on_simple_glass_toggled)
 
+        self._make_switch(
+            QCoreApplication.translate("Nugget", "Tap anywhere on cards to toggle switches"),
+            self.window.settings.value("tweak_click_anywhere", False, type=bool),
+            self._on_tweak_click_anywhere_toggled)
+
     def _on_simple_glass_toggled(self, checked):
         self.window.settings.setValue("liquid/simple_glass", checked)
         QApplication.instance().setProperty("liquid_simple_glass", checked)
         from awesomeui.liquid.controls import refresh_card_highlights
         refresh_card_highlights()
+
+    def _on_tweak_click_anywhere_toggled(self, checked):
+        self.window.settings.setValue("tweak_click_anywhere", checked)
+        self.window._sync_settings()
+        built_page = getattr(self.window, "built_page", None)
+        if built_page is None:
+            return
+        for name in ("ios_tweaks", "ios_daemons", "ios_statusbar"):
+            page = built_page(name)
+            if page is None:
+                continue
+            content = getattr(page, "content", None)
+            if content is not None and hasattr(content, "set_whole_card_toggle"):
+                content.set_whole_card_toggle(checked)
 
     def _make_pb_setup_section(self):
         self.content_layout.addWidget(IOSSectionHeader(

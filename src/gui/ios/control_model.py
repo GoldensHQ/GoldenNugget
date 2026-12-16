@@ -13,7 +13,7 @@ and asks the model to repaint it.
 
 from __future__ import annotations
 
-from PySide6.QtCore import QAbstractListModel, QModelIndex, QSize, Qt, Slot
+from PySide6.QtCore import Property, QAbstractListModel, QModelIndex, QSize, Qt, Signal, Slot
 from PySide6.QtQuick import QQuickImageProvider
 
 HEADER = 0
@@ -142,6 +142,8 @@ class ControlRow:
 class ControlListModel(QAbstractListModel):
     """Visible rows only; filtering rebuilds this list, not the widgets."""
 
+    wholeCardToggleChanged = Signal()
+
     def __init__(self, owner, parent=None):
         super().__init__(parent)
         self._owner = owner
@@ -149,6 +151,19 @@ class ControlListModel(QAbstractListModel):
         self._visible: list[ControlRow] = []
         self._query = ""
         self._mode = "all"
+        self._whole_card_toggle = False
+
+    def _get_whole_card_toggle(self):
+        return self._whole_card_toggle
+
+    def _set_whole_card_toggle(self, value):
+        value = bool(value)
+        if value != self._whole_card_toggle:
+            self._whole_card_toggle = value
+            self.wholeCardToggleChanged.emit()
+
+    wholeCardToggle = Property(bool, _get_whole_card_toggle, _set_whole_card_toggle,
+                               notify=wholeCardToggleChanged)
 
     # ---------- Qt model API ----------
 

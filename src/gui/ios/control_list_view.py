@@ -39,6 +39,7 @@ class ControlListView(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
 
+        self._model = model
         self._quick = QQuickWidget(self)
         self._quick.setResizeMode(QQuickWidget.ResizeMode.SizeRootObjectToView)
         engine = self._quick.engine()
@@ -124,6 +125,9 @@ class ControlListView(QWidget):
 
     def set_empty_hint(self, text: str) -> None:
         self._quick.engine().rootContext().setContextProperty("emptyHint", text)
+
+    def set_whole_card_toggle(self, enabled: bool) -> None:
+        self._model._set_whole_card_toggle(bool(enabled))
 
     def set_guide(self, title: str, description: str, favorite: str,
                   cautions: str) -> None:

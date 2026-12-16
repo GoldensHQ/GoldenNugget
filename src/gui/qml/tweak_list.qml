@@ -209,6 +209,14 @@ Item {
                 border.width: rowChecked ? 1 : 0
                 border.color: themePalette.accent
 
+                MouseArea {
+                    anchors.fill: parent
+                    z: -1
+                    enabled: rowEnabled && tweakModel.wholeCardToggle
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: tweakModel.toggle(index, !rowChecked)
+                }
+
                 Row {
                     id: cardRow
                     anchors.left: parent.left
