@@ -577,15 +577,15 @@ def _coerce(value: Any, wanted: type | None) -> Any:
     if wanted is int:
         try:
             return int(value)
-        except TypeError, ValueError:
+        except (TypeError, ValueError):
             try:
                 return int(float(value))
-            except TypeError, ValueError:
+            except (TypeError, ValueError):
                 return 0
     if wanted is float:
         try:
             return float(value)
-        except TypeError, ValueError:
+        except (TypeError, ValueError):
             return 0.0
     try:
         return wanted(value)
