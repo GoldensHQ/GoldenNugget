@@ -13,10 +13,69 @@ from PyInstaller.utils.osx import set_dylib_dependency_paths, sign_binary
 ROOT = Path(__file__).resolve().parents[1]
 DIST = ROOT / 'dist'
 APP = DIST / 'GoldenNugget.app'
+ICON_CATALOG = ROOT / 'src/qt/AppIcon.xcassets'
+ICON_SOURCE = ICON_CATALOG / 'AppIcon.icon'
+ICON_NAME = 'AppIcon'
 
 
 def run(*args):
     subprocess.run([str(a) for a in args], check=True)
+
+
+def install_macos_icon_stack():
+    """Compile the mobile `.icon` document into the bundle's macOS icon stack.
+
+    A legacy `.icns` is one flat bitmap: macOS 26 Tahoe can only offer Clear,
+    Dark and Tinted for an icon that ships as a compiled asset catalog. The
+    mobile app already authors its icon as an Icon Composer document, so the
+    same source is compiled here with actool for the macosx platform and the
+    resulting `Assets.car` + `CFBundleIconName` are what the Dock reads. The
+    `.icns` fallback (replaced with actool's macOS render when it emits one)
+    still serves macOS 14/15, which know nothing about icon stacks.
+    """
+    resources = APP / 'Contents/Resources'
+    if not resources.is_dir():
+        raise RuntimeError(f'Missing macOS bundle resources directory: {resources}')
+    with tempfile.TemporaryDirectory() as directory:
+        out = Path(directory) / 'icon-out'
+        out.mkdir()
+        partial = out / 'AppIcon-partial.plist'
+        # The document declares macOS support (see src/qt/APP_ICON.md); actool
+        # refuses to emit macOS renditions from an iOS-only icon otherwise. It
+        # is passed as a sibling of the catalog on purpose: actool does not
+        # discover Icon Composer documents inside an .xcassets.
+        try:
+            run('xcrun', '--sdk', 'macosx', 'actool',
+                '--compile', out,
+                '--platform', 'macosx',
+                '--minimum-deployment-target', '14.4',
+                '--app-icon', ICON_NAME,
+                '--product-type', 'com.apple.product-type.application',
+                '--target-device', 'mac',
+                '--output-partial-info-plist', partial,
+                '--notices', '--warnings',
+                ICON_CATALOG, ICON_SOURCE)
+        except subprocess.CalledProcessError as exc:
+            raise RuntimeError(
+                'actool could not compile the macOS icon stack. Icon Composer '
+                'documents need Xcode 26 or newer on the build host.') from exc
+        car = out / 'Assets.car'
+        if not car.is_file() or car.stat().st_size == 0:
+            raise RuntimeError(
+                f'actool did not compile the icon stack at {ICON_SOURCE}; '
+                'the bundle would ship without Clear/Dark/Tinted support')
+        shutil.copy2(car, resources / 'Assets.car')
+        # actool also renders the light appearance as an .icns for pre-Tahoe
+        # macOS; install it under the name Info.plist already points at.
+        actool_icns = out / 'AppIcon.icns'
+        plist = APP / 'Contents/Info.plist'
+        data = plistlib.loads(plist.read_bytes())
+        icon_file = data.get('CFBundleIconFile', 'mobile_icon.icns')
+        if actool_icns.is_file():
+            shutil.copy2(actool_icns, resources / icon_file)
+        data['CFBundleIconName'] = ICON_NAME
+        plist.write_bytes(plistlib.dumps(data))
+    print('[+] macOS icon stack: Assets.car + CFBundleIconName installed')
 
 
 def main():
@@ -45,6 +104,7 @@ def main():
     data.update(CFBundleShortVersionString=namespace['App_Version'],
                 CFBundleVersion=namespace['App_Version'], LSMinimumSystemVersion='14.4')
     plist.write_bytes(plistlib.dumps(data))
+    install_macos_icon_stack()
     run('codesign', '--force', '--sign', '-', APP)
     validation = subprocess.run([sys.executable, str(ROOT / 'tools/validate_macos.py'),
                                  str(APP)], capture_output=True, text=True)

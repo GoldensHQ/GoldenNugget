@@ -49,10 +49,10 @@ not just a personal working copy for a PR), you **must**:
 The following are **not covered by the GPLv3 license grant on the code**
 and must be removed or replaced with your own if you fork and rebrand:
 
-- **Logo and app icon** (`src/qt/credits/small_nugget.png`, `.ico`/`.icns`
-  files, and any other GoldenNugget branding assets). These are creative
-  assets, not source code — forking the code does not grant rights to the
-  branding.
+- **Logo and app icon** (`src/qt/credits/small_nugget.png`,
+  `src/qt/AppIcon.xcassets`, `.ico`/`.icns` files, and any other GoldenNugget
+  branding assets). These are creative assets, not source code — forking the
+  code does not grant rights to the branding.
 - **The GoldenNugget name** itself, if your fork is a distinct, independently
   branded project (e.g. renamed with a new identity). If you keep the name
   "GoldenNugget" or a confusingly similar variant, you must keep the

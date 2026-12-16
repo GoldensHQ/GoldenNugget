@@ -288,8 +288,10 @@ def main() -> int:
     from PySide6.QtGui import QIcon
     base_dir = getattr(sys, "_MEIPASS", os.path.dirname(__file__))
     if sys.platform == "darwin":
-        # macOS wears the GoldenNugget-mobile app icon (user request); the
-        # .icns ships via --add-data=src/qt and doubles as the bundle icon.
+        # macOS wears the GoldenNugget-mobile app icon (user request); the PNG
+        # covers the window icon, the .icns covers macOS 14/15, and the
+        # bundled app's Dock icon on macOS 26 comes from the compiled
+        # src/qt/AppIcon.xcassets stack (tools/package_macos.py).
         icon_path = os.path.join(base_dir, "src", "qt", "mobile_icon.png")
     else:
         icon_path = os.path.join(base_dir, "nugget.ico")
