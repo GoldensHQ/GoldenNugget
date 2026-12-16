@@ -58,7 +58,7 @@ Need support? Join our [Discord Server][server].
 [GoldenNugget Mobile][mobile] runs on your device without a computer.
 
 ## Make your own templates
-[Batter Builder](https://github.com/GoldensHQ/GoldenNugget-TemplateBuilder/releases/latest)
+[TemplateBuild](https://github.com/GoldensHQ/templatebuild)
 is a visual editor for `.batter` templates with community tweaks: switches,
 sliders, text boxes and choice lists, no JSON by hand. It checks the template
 with GoldenNugget's rules, previews it on a virtual iPhone and submits it to the
@@ -74,7 +74,7 @@ with GoldenNugget's rules, previews it on a virtual iPhone and submits it to the
   - Device-Specific wallpapers in MercuryPoster can be installed
   - See documentation on the structure of tendies and batter files in [documentation.md](documentation.md)
 - Templates: Custom Operations and file editing
-  - Make your own with [Batter Builder](https://github.com/GoldensHQ/GoldenNugget-TemplateBuilder/releases/latest), a visual editor for templates with community tweaks
+  - Make your own with [TemplateBuild](https://github.com/GoldensHQ/templatebuild), a visual editor for templates with community tweaks
   - See documentation on the structure of batter files in [documentation.md](documentation.md)
 - Status Bar
   - iOS 26:

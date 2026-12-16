@@ -2796,8 +2796,8 @@ They will NOT be loaded, so applying may not match the preset's intended state.<
             <translation>Создать свой шаблон</translation>
         </message>
         <message>
-            <source>Batter Builder makes switches, sliders and lists without writing JSON</source>
-            <translation>Batter Builder создаёт переключатели, слайдеры и списки без ручного JSON</translation>
+            <source>TemplateBuild makes switches, sliders and lists without writing JSON</source>
+            <translation>TemplateBuild создаёт переключатели, слайдеры и списки без ручного JSON</translation>
         </message>
     </context>
     <context>

@@ -7,7 +7,7 @@ from awesomeui.liquid.controls import PAGE_BOTTOM_INSET, LiquidActionButton, Liq
 from src.gui.theme import ColorThemeManager, t
 from src.tweaks.tweaks import TweakID, tweaks
 
-BATTER_BUILDER_URL = "https://github.com/GoldensHQ/GoldenNugget-TemplateBuilder/releases/latest"
+BATTER_BUILDER_URL = "https://github.com/GoldensHQ/templatebuild"
 
 
 class IOSTemplatesPage(QWidget):
@@ -58,7 +58,7 @@ class IOSTemplatesPage(QWidget):
         return self._templates_scroll
 
     def _create_builder_card(self) -> QWidget:
-        """A row that opens Batter Builder's download page, for people who
+        """A row that opens TemplateBuild's download page, for people who
         want to make a template of their own instead of writing JSON."""
         card = LiquidCard()
         card.setCursor(Qt.PointingHandCursor)
@@ -80,7 +80,7 @@ class IOSTemplatesPage(QWidget):
         self._builder_title = QLabel(QCoreApplication.translate("Nugget", "Create Your Own Template"))
         text_col.addWidget(self._builder_title)
         self._builder_subtitle = QLabel(QCoreApplication.translate(
-            "Nugget", "Batter Builder makes switches, sliders and lists without writing JSON"))
+            "Nugget", "TemplateBuild makes switches, sliders and lists without writing JSON"))
         self._builder_subtitle.setWordWrap(True)
         text_col.addWidget(self._builder_subtitle)
         inner.addLayout(text_col, 1)
