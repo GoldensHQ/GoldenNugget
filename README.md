@@ -21,10 +21,10 @@ For a packaged app, download the archive for your platform from the
 See the [installation guide](https://github.com/GoldensHQ/GoldenNugget/wiki/Installation-and-first-launch) for setup help.
 
 ## Running from source
-Requirements
-Python 3.14 (older cloud also work)
-QT 6.9.6+ (6.12 is recommended)
-C++ compiler
+Requirements:
+- Python 3.14 (older cloud also work)
+- QT 6.9.6+ (6.12 is recommended)
+- C++ compiler
 
 1. Install the device connection tools listed in [Requirements](#requirements).
 2. Create and activate a virtual environment:
