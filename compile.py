@@ -167,6 +167,9 @@ args = [
     '--collect-all=PySide6.QtQuick',
     '--collect-all=PySide6.QtQuickWidgets',
     '--collect-all=cffi',
+    # cryptography is imported by simpleidevice.ca and skip_setup27; its
+    # Rust _rust extension and lazily-loaded hazmat backends must be bundled.
+    '--collect-all=cryptography',
     '--add-data=src/qt:src/qt',
     # Liquid glass panel icons are loaded at RUNTIME from the installed
     # package directory (Path(__file__).parent/'assets') by dock.py,
