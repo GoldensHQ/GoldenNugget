@@ -45,6 +45,11 @@ logger = logging.getLogger("GoldenNugget.migration")
 #: conflict.
 DECLINED_MARKER = ".migration_declined"
 
+#: Other Qt apps that historically wrote inside the legacy ``GoldenNugget``
+#: roots because they shared the same Qt organization name. They are not our
+#: data — leave them where they are (and never migrate them).
+FOREIGN_APP_NAMES = ("TemplateBuild",)
+
 
 @dataclass(frozen=True)
 class Move:
@@ -168,14 +173,22 @@ def _root_pairs() -> list[tuple[Path, Path, frozenset[Path]]]:
     # layout has no nesting, so those children belong at the top of the new
     # folder: plan them first, and keep the outer walk from moving the
     # wrapper folder itself.
+    brand_roots = set(legacy_app_data_dirs()) | set(legacy_cache_dirs())
     result: list[tuple[Path, Path, frozenset[Path]]] = []
     for source, target in pairs:
-        nested = frozenset(
-            child for child in (source / name for name in LEGACY_APP_NAMES)
-            if child.is_dir() and child != target)
-        for child in sorted(nested):
+        brand_nested = {child for child in (source / name for name in LEGACY_APP_NAMES)
+                        if child.is_dir() and child != target}
+        ignore = set(brand_nested)
+        # Sibling Qt apps (same org name) parked their cache/data under the
+        # legacy GoldenNugget root (e.g. TemplateBuild -> .../GoldenNugget/TemplateBuild).
+        # Not ours — keep them in place, otherwise migration keeps re-triggering.
+        if source in brand_roots:
+            ignore.update(source / name for name in FOREIGN_APP_NAMES
+                          if (source / name).exists())
+        ignore = frozenset(ignore)
+        for child in sorted(brand_nested):
             result.append((child, target, frozenset()))
-        result.append((source, target, nested))
+        result.append((source, target, ignore))
     return result
 
 
