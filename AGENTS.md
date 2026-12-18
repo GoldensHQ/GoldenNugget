@@ -994,137 +994,29 @@ PosterBoard,Backups}`. The recovery tools (`apply_worker.py`,
 
 - Main restore orchestration
 - Builds a `backup.Backup` object from the `FileToRestore` list
-- Always delegates to `_restore_ios27()` (six-phase) — all supported devices (26.2+) go through this path
+- Always delegates to `_restore_ios27()` — all supported devices (26.2+) go through this path
 
-### `_restore_ios27()` — Six-Phase Restore
-
-> The code executes **six** phases; the older docs summarised it as three, but
-> Phase 3 ends at 90% and the last 10% belongs to a reboot-before-skip, the
-> setup skip and a final reboot.
+### `_restore_ios27()` — Restore Phases
 
 **Phase 1 (0-40%)**: Protective Backup
 
-- With `prepared_backup_root` (cached master -> snapshotted, then pruned + tweak-injected **in place** and used as the restore source; fresh Phase-0 live backup -> pruned in place, no copy): no device backup runs here. Without it: `perform_protective_backup()` runs live. With `skip_protective_backup`: the phase is skipped entirely (user opted out on low disk space)
-- Otherwise: `perform_protective_backup()` — selective backup of photos, Apple ID, settings
-- `clean_backup_for_restore()` — prunes manifest to protective files only
-- Injects ALL the apply's tweak files (`inject_files` from `restore_files`) into
-  the pruned manifest when the prepared backup is unencrypted
-  (`inject_all` in `restore_files`, plaintext injection) — the sparse pass
-  (Phase 2) then has nothing left to deliver. Encrypted prepared backups can't
-  hold plaintext-injected rows (per-file wrapped keys → MBErrorDomain/205), so
-  on those the tweaks still ride the sparse pass; PosterBoard-only edge cases
-  keep injecting just the AppDomain rows.
-- **Sparse-delivered files are held out of the restore copy** (issue #98).
-  When the tweaks ride Phase 2 (encrypted backup), they land BEFORE the Phase 3
-  protective restore, and the backup was captured before them: its rows for
-  those exact paths are pre-apply state, and the preference retention rule kept
-  them, so Phase 3 replayed e.g. `DatabaseDomain/com.apple.xpc.launchd/disabled.plist`
-  over the freshly applied daemons change while the apply reported success.
-  `restore_files` therefore passes the exact `(domain, relative path)` pairs it
-  delivers to `clean_backup_for_restore(live_paths=...)`, whose row loop in
-  `_prune_manifest_rows` drops just those rows from the restore copy — on both
-  the plain and the encrypted prune paths, before the payload check (their
-  pre-apply payload is exactly what the prune deletes). Apply targets only:
-  every other preference baseline is still captured/restored, and the inject-all
-  path passes nothing (injection already replaced those rows with the new
-  payloads). The prune also fills an `outcome` dict (`protected` / `absent`
-  path labels, or a `reason` when it could not run — encrypted without a
-  password, unreadable manifest) which `_restore_ios27` forwards to
-  `apply_delivery_report` (`src/restore/delivery_report.py`);
-  `device_manager.start_restore` turns a reason into an explicit "could not
-  confirm the tweaks survived the data restore" line in the success dialog, so
-  "backup restored" and "tweak verified" are never conflated.
-- **Preference baselines** (`_prepare_preference_merges` in `src/restore/inject.py`):
-  every preference tweak (`is_preference_file` targets) is MERGED onto the
-  device's current file from the backup. A file with NO manifest row does not
-  exist on the device — the protective capture keeps every preference file in
-  these domains — so the tweak payload is delivered as a NEW file (recorded in
-  `preference_baseline_creates` and listed in the apply summary), never an
-  apply abort (Commit 399853a's hard ValueError broke applies on any device
-  without e.g. `com.apple.backboardd.plist` managed policy — do not reinstate).
-  Preference resets (`PreferenceKeyReset`) against a missing row are skipped
-  (nothing to reset, recorded in `preference_baseline_skips`); a
-  FeatureFlags/Global.plist RESET still raises `FeatureFlagBaselineUnavailable`
-  with its explicit instruction; rows that EXIST but have a missing payload or
-  unreadable content abort with the payload size recorded for triage — EXCEPT
-  `ManagedPreferencesDomain`, where an unreadable/missing baseline degrades to
-  whole-payload delivery (recorded in `preference_baseline_creates` + log):
-  managed files carry pushed policy, not user data, the tweak/reset payload IS
-  the whole intended file, and re-capturing after a retry yields the same
-  unreadable payload (issue #85: iOS 26.6 → 27.0.1 upgrade, e.g.
-  `mobile/com.apple.Accessibility.plist` / `mobile/com.apple.springboard.plist`),
-  so the abort made the apply unrecoverable.
+- With `prepared_backup_root` (cached master -> disposable view, pruned + tweak-injected there; fresh Phase-0 live backup -> pruned in place): no device backup runs here. Without it: `perform_protective_backup()` runs live. With `skip_protective_backup`: the phase is skipped entirely (user opted out on low disk space).
+- `clean_backup_for_restore()` prunes manifest to protective files only.
+- Tweak payloads are injected into the pruned protective backup (`inject_files`), so the protective restore delivers them. No sparse restore / Phase 2 pass.
+- `live_paths` drops the pre-apply rows of files this apply delivers, so the later protective restore cannot replay them (issue #98). The prune outcome is reported to `apply_delivery_report`.
+- **Preference baselines** (`_prepare_preference_merges` in `src/restore/inject.py`): preference tweaks are merged onto the device's current file from the backup; missing rows are delivered as NEW files (never a hard abort, except FeatureFlags reset without a baseline). See `default_reset.py` / `inject.py` for the exact rules.
 
-**Phase 2 (40-60%)**: Sparse Restore — **no reboot** (default, merged phases)
+**Phase 2 (60-90%)**: Protective Restore
 
-- `perform_restore()` applies tweaks via sparse restore with `reboot=not merge_phases`; if it drops at 0% it waits 25 s and retries once on a fresh connection.
-- **Default (`merge_phases=True`, merged phases)**: the device is NOT rebooted
-  after the sparse restore, so it never enters the iOS 27 "safe state recovery"
-  and never wipes. The Phase 3 protective restore then lands on the
-  still-live device in the same session — the same delivery the
-  PosterBoard-only path already used (to iOS it looks like a normal full
-  restore, not a tamper). One session, no 20-minute wait, no data wipe.
-- **`GOLDENNUGGET_NO_MERGE_PHASES=1`** restores the classic flow: sparse
-  restore → reboot → "safe state recovery" wipe → reconnect → restore.
-- **Skipped when everything is injected**: on an unencrypted prepared backup
-  `restore_files()` diverts every payload to `inject_files`, drops the
-  incidental iOS 27 scaffolding files (HomeDomain `.GlobalPreferences.plist`
-  copy + skip-setup plists — `_is_ios27_scaffolding`), and Phase 2 sees an
-  empty sparse list, so the protective restore (Phase 3) delivers the tweaks
-  right after Phase 1 — no partial restore, no wipe.
-- **Skipped for unchanged tweaks + new wallpapers**: the apply record in
-  `lastapply.json` (`src/restore/lastapply.py`, per-UDID under the persistent
-  app-data store) holds the sha1 signature of the last successfully applied
-  sparse payload. When the freshly generated sparse signature matches it AND
-  wallpapers are pending (`inject_files` non-empty), Phase 2 is skipped the
-  same way — the device already carries the (unchanged) tweak files and Phase
-  3 delivers the wallpapers. The record is written after every successful
-  apply and cleared after a reset; `sparse_signature` excludes PosterBoard
-  AppDomain files and the iOS 27 scaffolding, so only real tweak content is
-  compared.
+- Reuses the live lockdown session when available; on a dead session falls back to reconnect + `_wait_for_device()`.
+- `_wait_for_device()` timeout: with a GUI `prompt_choice` callback shows Abort/Resume and restarts the wait cycle on Resume; without it raises.
+- `_restore_protective_backup()` restores the Phase 1 backup (with password for encrypted backups where supported), retries **18 times at fixed 3 s** for transient errors only.
 
-**Phase 3 (60-90%)**: Protective Restore
+**Phase 3 (90-95%)**: Reboot before media restore / setup skip when needed.
 
-- Merged mode (default): reuses the SAME live `lockdown_client` from Phase 2 —
-  no reconnect, no `_wait_for_device`. If the device still rebooted itself
-  (a tweak that demands the security recovery), the dead session is caught
-  (`ConnectionTerminatedError`/`OSError`/`TimeoutError`), it falls back to
-  the classic reconnect path below, and the apply continues.
-- Classic mode (`GOLDENNUGGET_NO_MERGE_PHASES=1`): `_wait_for_device()` —
-  reconnects after reboot (default 20 min timeout). On
-  timeout it no longer aborts the restore outright: if the caller passed a
-  `prompt_choice` callback (apply/reset from the GUI do), it shows an
-  **Abort/Resume** pop-up ("device too long without unlock after the security
-  recovery"), and **Resume restarts a fresh waiting cycle** instead of killing
-  the restore. Without the callback the classic `DeviceNotFoundError` is raised.
-  The pop-up text distinguishes between the device "keeps asking for passcode"
-  case (`PasswordRequiredError` seen during the cycle) and a plain no-show.
-- `_restore_protective_backup()` — restores the Phase 1 backup, with password if encrypted; retries **18 times at fixed 3 s**, only for `_is_transient_restore_error` results
+**Phase 4 (95-98%)**: Reconnect if rebooted, push AFC media back (`restore_media_via_afc`), then run `skip_all_setup27()` when skip-setup is requested. `CloudConfigurationAlreadyPresentError` is treated as already-handled.
 
-**Phase 4 (90-95%)**: `reboot_device()` — **before** the media restore and
-setup skip, so `restore_media_via_afc()` and `skip_all_setup27` run on a
-freshly-booted device (Phase 5). A merged still-live session would
-otherwise already carry a cloud configuration and only raise
-`CloudConfigurationAlreadyPresentError`.
-
-**Phase 5 (95-98%)**: `_wait_for_device()` reconnects (only after a Phase 4
-reboot; the reused live session is closed first), then
-`restore_media_via_afc()` pushes the AFC-pulled photos/videos back (media
-travels only on that channel — it was excluded from the backup), then
-`skip_all_setup27()` — runs whenever skip-setup is requested, on every
-apply including the Phase 2-skipped ones (PosterBoard-only / unchanged
-tweaks + added wallpapers). The media push is the rescue path, so it runs on
-whatever store exists, but it **raises** instead of reporting success when
-the store is missing/empty or any file failed to land (the pre-apply
-`_require_media_copy` gate is what should have prevented the wipe). When the
-device was never wiped it
-typically already carries a cloud configuration and
-`SetCloudConfiguration` raises `CloudConfigurationAlreadyPresentError`,
-which is caught and treated as success (setup already handled) instead of
-aborting the apply.
-
-**Phase 6 (98-100%)**: `reboot_device()` — only when auto-reboot is on, so
-the skipped setup takes effect on the next boot.
+**Phase 5 (98-100%)**: Final reboot when auto-reboot is on.
 
 ### `perform_protective_backup()` (src/restore/protective.py)
 
@@ -1314,8 +1206,7 @@ update_label (UI)
 | ----------------------------- | ----------- | ------------------------ | ----------------------------- |
 | Protective Backup connect     | 5           | 2s, 4s, 8s, 15s          | Connection                    |
 | PosterBoard Backup            | 3           | 2s, 4s                   | Connection, Device Locked     |
-| Phase 2 Sparse Restore        | 2           | 25s once (if drop at 0%) | Transient                     |
-| Phase 3 Restore               | 18          | 3s fixed                 | Transient (service not ready) |
+| Phase 2 Restore (protective)  | 18          | 3s fixed                 | Transient (service not ready) |
 | InstallationProxy (AppDomain) | 3           | 2s, 4s, 8s               | Any Exception                 |
 
 ## Data Flow Summary
@@ -1340,19 +1231,11 @@ _apply_changes()
          |_ start_restore(prepared_backup_root)
 |_ restore_files()
                     |_ _restore_ios27()
-                         Phase 1 (0-40%):  cache master -> snapshot, then prune + inject tweaks in place (restore source)
-                                          + clean_backup_for_restore() + inject ALL tweak files (inject_files, unencrypted only)
-                                          (skipped entirely if the user opted out on low disk space)
-                         Phase 2 (40-60%): perform_restore() (sparse) -> NO reboot (default, merged phases)
-                                          (skipped when everything rides Phase 1's inject; encrypted backups keep sparse)
-                                          (25s+retry if drop at 0%); GOLDENNUGGET_NO_MERGE_PHASES=1 restores the classic reboot+wipe
-                        Phase 3 (60-90%): [merged] reuse live session -> _restore_protective_backup(password) [18x3s]
-                                         [classic] _wait_for_device() -> _restore_protective_backup(password) [18x3s]
-                                         (skipped when data protection was opted out)
-                        Phase 4 (90-95%): reboot before media restore + skip-setup (only if reboot + skip-setup)
-                        Phase 5 (95-98%): reconnect (if rebooted) + restore_media_via_afc() (AFC photos/videos,
-                                          only when media_dir set) + skip_all_setup27()     (only if skip-setup)
-                        Phase 6 (98-100%): reboot_device()                  (only if auto_reboot)
+                         Phase 1 (0-40%):  prepare/prune backup + inject tweak files
+                         Phase 2 (60-90%):  restore protective backup (tweaks + data)
+                         Phase 3 (90-95%):  reboot before media/setup (if needed)
+                         Phase 4 (95-98%):  push AFC media + skip setup (if requested)
+                         Phase 5 (98-100%): final reboot (if auto-reboot)
 ```
 
 ## Logging

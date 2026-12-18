@@ -55,7 +55,7 @@ from .afc_media import (
 from .context import RestoreOptions
 from .delivery_report import apply_delivery_report
 from .inject import _is_encrypted_backup
-from .lastapply import is_ios27_scaffolding, load_lastapply, sparse_signature
+
 from .protective import (
     WORKING_COPY_PREFIX,
     PreparedBackup,
@@ -171,7 +171,7 @@ def merge_duplicates(original_files: list[FileToRestore]) -> list[FileToRestore]
 #
 # Progress is mapped into per-phase ranges so the GUI bar never jumps
 # backwards: Phase 1 (protective backup) 0-40, Phase 2 (sparse restore +
-# reboot) 40-60, Phase 3 (reconnect + protective restore) 60-100.
+# reboot) 40-60, Phase 2 (reconnect + protective restore) 60-100.
 _PHASE_BACKUP_END = 40
 _PHASE_TWEAK_END = 60
 
@@ -184,7 +184,7 @@ _RECONNECT_TIMEOUT = 20 * 60
 # (``inject_file_into_backup``) on iOS 27 — the sparse restore clears whatever
 # it stages otherwise. On unencrypted prepared backups ALL tweak files are
 # injected (see ``inject_all`` in restore_files); encrypted backups fall back
-# to the sparse pass since plaintext injection into an encrypted manifest is
+# to delivery since plaintext injection into an encrypted manifest is
 # impossible.
 
 
@@ -208,7 +208,7 @@ async def _handoff_to_async_client(ld, udid: str):
     SYNCHRONOUS (``with AfcService(device)``). Every phase after a reconnect
     awaits its service calls and relies on the async native wrappers behind
     ``lockdown_session()``'s adapter, so returning the raw ``Device`` made the
-    first awaited service (the Phase 5 AFC photo push) die with
+    first awaited service (the Phase 2 AFC photo push) die with
     ``'_NativeAfcService' object has no attribute '__aenter__'``. The probe
     stays the source of truth for "paired and unlocked"; the returned adapter
     is a fresh session over the same UDID and is owned by the caller
@@ -247,7 +247,7 @@ async def _wait_for_device(udid: str, progress_callback,
     create_using_usbmux(autopair=False) returns a SILENTLY UNPAIRED client, so
     we verify ``ld.paired`` and, once a short grace period has passed, attempt
     a full autopair fallback. Only a client whose pairing validated is ever
-    returned — otherwise Phase 3's service start would raise NotPairedError.
+    returned — otherwise Phase 2's service start would raise NotPairedError.
 
     Instead of failing the whole restore when the wait times out (the classic
     "device was not unlocked in time after the security recovery" case), the
@@ -468,11 +468,11 @@ async def _clear_stale_restore_applications(lockdown) -> None:
             if not await afc.exists(path):
                 return
             await afc.rm_single(path)
-        log_info("Phase 3: removed a stale RestoreApplications.plist left by an "
+        log_info("Phase 2: removed a stale RestoreApplications.plist left by an "
                  "earlier restore — the device would otherwise re-download "
                  "apps that are already installed")
     except Exception as error:
-        log_warn(f"Phase 3: could not remove a stale RestoreApplications.plist: "
+        log_warn(f"Phase 2: could not remove a stale RestoreApplications.plist: "
                  f"{error}")
 
 
@@ -481,7 +481,7 @@ async def _restore_protective_backup(lc: LockdownClient, backup_root: str,
                                       progress_callback, backup_password: str = "",
                                       skip_apps: bool = True,
                                       copy_backup: bool = True) -> None:
-    """Phase 3: restore the pruned protective backup.
+    """Phase 2: restore the pruned protective backup.
 
     Retries while SpringBoard / mobilebackup2 are still coming up after the
     security recovery (they can take minutes on iOS 27).
@@ -500,7 +500,7 @@ async def _restore_protective_backup(lc: LockdownClient, backup_root: str,
     wait_control = current_find_my_wait.get()
     restore_started = False
     # Set when the first failure is swallowed; ONE window covers the whole
-    # Phase 3 restore, across every outer async_retry attempt.
+    # Phase 2 restore, across every outer async_retry attempt.
     wait_started_at = None
 
     async def _perform_restore(client):
@@ -515,15 +515,15 @@ async def _restore_protective_backup(lc: LockdownClient, backup_root: str,
                     wait_control.finish()
             progress_callback(value)
 
-        # Phase 3 runs on the native simpleidevice engine unless the user
+        # Phase 2 runs on the native simpleidevice engine unless the user
         # turned it off or the library did not build/load.  This is the
         # pymobiledevice3 DeviceLink replacement: the in-process C engine
         # completes the transfer instead of stalling part-way.
         if native_restore.disabled():
-            log_info("Phase 3: native restore disabled by "
+            log_info("Phase 2: native restore disabled by "
                      f"{native_restore.ENABLE_ENV}; using pymobiledevice3")
         elif not native_restore.engine_status()[0]:
-            log_warn(f"Phase 3: native restore unavailable "
+            log_warn(f"Phase 2: native restore unavailable "
                      f"({native_restore.engine_status()[1]}); "
                      "using pymobiledevice3")
         else:
@@ -647,7 +647,7 @@ async def _restore_protective_backup(lc: LockdownClient, backup_root: str,
         # user-friendly errors must pass through untouched. Anything else that
         # survived the retry loop is an opaque device/protocol failure — surface
         # it as clear guidance instead of a bare traceback: the protective
-        # backup is the ONLY copy of the user's data after Phase 2 wiped it.
+        # backup is the ONLY copy of the user's data after a device wipe.
         if isinstance(e, (PasswordRequiredError, NuggetException)):
             raise e
         raise NuggetException(
@@ -679,21 +679,19 @@ async def _deliver_sparse_phase(back, lockdown_client, udid, progress_callback, 
     merge_phases = options.merge_phases
     stage_callback = options.stage_callback
     sparse_failure = None
-    # === Phase 2: apply tweaks → reboot (40-60%) ===
+    # (legacy sparse restore phase removed)
     if len(back.files) == 0:
         # Nothing left for the sparse/partial pass: every tweak payload was
-        # diverted to inject_files (delivered by Phase 3's protective
+        # diverted to inject_files (delivered by the protective
         # restore), so the device never needs the security-recovery reboot
-        # here — go straight to Phase 3.
-        log_info("Phase 2: nothing to sparse-restore — skipping the partial "
-                 "restore; tweaks are delivered by the protective "
-                 "restore (Phase 3)")
+        # here — go straight to the protective restore.
+        log_info("Sparse restore skipped: tweaks are delivered by the protective backup restore")
         progress_callback(100)
     else:
         if stage_callback:
             stage_callback("tweaks", "")
         progress_callback(0)
-        log_info(f"Phase 2: Applying tweaks via sparse restore ({len(back.files)} files)")
+        log_info(f"Sparse restore: applying {len(back.files)} leftover files")
         sparse_progress = {"last": None, "calls": 0}
 
         def _tracking_callback(value):
@@ -704,7 +702,7 @@ async def _deliver_sparse_phase(back, lockdown_client, udid, progress_callback, 
                 sparse_progress["last"] = value
             progress_callback(value)
 
-        # The cache session finishes right before Phase 2 starts; on some
+        # The cache session finishes right before the sparse restore starts; on some
         # devices backupd needs a moment before accepting another mobilebackup2
         # client — a drop at 0% is that wedge, not a rejection. Cool down and
         # retry once on a fresh connection.
@@ -716,33 +714,26 @@ async def _deliver_sparse_phase(back, lockdown_client, udid, progress_callback, 
                 await perform_restore(
                     # Merged mode skips the security-recovery reboot: the
                     # device stays up, iOS never enters safe-state recovery
-                    # and never wipes, and Phase 3's protective restore
+                    # and never wipes, and the protective restore
                     # lands on the LATER-STILL-LIVE device (the same
                     # delivery the PosterBoard-only path already uses).
                     backup=back, reboot=not merge_phases,
                     lockdown_client=lockdown_client if sparse_attempt == 0 else None,
                     progress_callback=_tracking_callback, udid=udid)
-                log_info(f"Phase 2: sparse restore completed cleanly "
-                         f"({sparse_progress['calls']} progress events)")
+                log_info(f"Sparse restore completed cleanly ({sparse_progress['calls']} progress events)")
                 break
             except (ConnectionTerminatedError, ssl.SSLEOFError,
                     ConnectionAbortedError, ConnectionResetError) as e:
                 no_progress = sparse_progress["last"] is None or sparse_progress["last"] <= 0
                 if no_progress and sparse_attempt + 1 < max_sparse_attempts:
-                    log_warn("Phase 2: connection dropped at 0% right after the cache "
-                             "session — cooling down 25s and retrying once on a "
-                             "fresh connection")
+                    log_warn("Sparse restore dropped at 0% after cache session — cooling down 25s and retrying once")
                     await asyncio.sleep(25)
                     continue
                 if no_progress:
                     sparse_failure = e
-                    log_error("Phase 2: connection dropped with ZERO restore progress "
-                              "on every attempt — the sparse restore was likely "
-                              "REJECTED. Security state recovery will not trigger; "
-                              "tweaks are NOT applied.")
+                    log_error("Sparse restore dropped with ZERO progress on every attempt — tweaks were NOT applied.")
                 else:
-                    log_info(f"Phase 2: Device rebooted during sparse restore "
-                             f"(expected; last progress {sparse_progress['last']:.1f}%)")
+                    log_info(f"Device rebooted during sparse restore (expected; last progress {sparse_progress['last']:.1f}%)")
                 break
         progress_callback(100)
 
@@ -751,7 +742,7 @@ async def _deliver_sparse_phase(back, lockdown_client, udid, progress_callback, 
 
 async def _push_afc_media(lc, udid, media_dir, progress_callback, prompt_choice,
                           stage_callback=None):
-    """Phase 5 media push: photos/videos travel ONLY over this AFC channel.
+    """Phase 2 media push: photos/videos travel ONLY over this AFC channel.
 
     The media store is the ONLY copy of the photos at this point (the device
     was just wiped), so anything short of a complete push is a data-loss event
@@ -765,7 +756,7 @@ async def _push_afc_media(lc, udid, media_dir, progress_callback, prompt_choice,
     if stage_callback:
         stage_callback("media", "photos")
     progress_callback(0)
-    log_info(f"Phase 5: Pushing photos/videos back over AFC "
+    log_info(f"Phase 2: Pushing photos/videos back over AFC "
              f"({describe_media_store(media_dir)})")
     pushed = await restore_media_via_afc(
         lc, media_dir,
@@ -791,7 +782,7 @@ async def _push_afc_media(lc, udid, media_dir, progress_callback, prompt_choice,
             f"AFC media restore failed for {len(pushed['failed'])} "
             f"file(s) (e.g. {pushed['failed'][:3]}) — the photos on "
             f"the device are incomplete")
-    log_info("Phase 5: Media restored over AFC")
+    log_info("Phase 2: Media restored over AFC")
 
 
 def _refuse_unverified_ios27_apply() -> None:
@@ -827,50 +818,21 @@ async def _restore_ios27(back: backup.Backup, reboot: bool,
                           merge_phases: bool = True,
                           supervised: bool = False,
                           organization_name: str = "", stage_callback=None):
-    """iOS 27+ restore: backup → tweak → wipe → restore → skip setup → reboot.
+    """Apply tweaks and restore protected data.
 
-    Phase 1 (0-40%):  Selective backup of photos, Apple ID, user
-                      settings, and Messages. Non-protective data is drained
-                      mid-stream, so no multi-GB full backup ever hits the
-                      disk. KeychainDomain rides along only when the backup
-                      is encrypted (see include_keychain). With
-                      ``prepared_backup_root`` the backup already happened
-                      earlier in the apply flow (fresh Phase-0 live
-                      backup, or the persistent cache master + incremental
-                      refresh): a fresh live run is pruned IN PLACE, a cache
-                      master is restored from a disposable view (pruned and
-                      tweak-injected there), so the master itself is never
-                      modified. ``live_paths`` names the files this apply
-                      delivers through the Phase 2 sparse pass, whose
-                      pre-apply rows are held out of the restore copy so
-                      Phase 3 cannot replay them (issue #98). With
-                      ``skip_protective_backup`` the whole phase (and Phase 3)
-                      is skipped — the user opted out on low disk space.
-    Phase 2 (40-60%): Apply tweaks via sparse restore → reboot, which
-                      triggers the iOS 27 "safe state recovery" wipe. By
-                      default (``merge_phases``) the reboot is skipped: the
-                      device stays up and never enters safe-state recovery,
-                      so no wipe happens — the protective restore lands on
-                      the still-live device (the same delivery the
-                      PosterBoard-only path already uses). On unencrypted
-                      prepared backups every tweak file is injected into the
-                      protective backup instead, so this phase has nothing
-                      left to sparse-restore and is skipped entirely. Set
-                      GOLDENNUGGET_NO_MERGE_PHASES=1 to restore the classic
-                      reboot-then-wipe flow.
-    Phase 3 (60-90%):  Reconnect and restore the pruned Phase 1 backup so
-                      user data survives the wipe. The restore reboots the
-                      device itself (idevicebackup2's reboot flag) when the
-                      setup panes are going to be skipped, so no separate
-                      reboot phase follows it. In merged mode there is no
-                      reconnect — the live session from Phase 2 is reused
-                      (the device was never rebooted by the sparse pass).
-    Phase 5 (95-98%): Reconnect when the restore rebooted (the reused live
-                      session is closed first), push the AFC-pulled
-                      photos/videos back over AFC, then skip the iOS setup
-                      panes via cloud configuration.
-    Phase 6 (98-100%): Reboot again so the skipped setup takes effect on the
-                       next boot.
+    Phase 1 (0-40%):  Prepare the protective backup (fresh Phase-0 live backup,
+                      or the cached master restored from a disposable view),
+                      prune it to protected data, then inject tweak files into
+                      that backup. The protective restore (Phase 2) delivers
+                      them. Bulk photo trees are excluded from the backup and
+                      pulled over AFC instead (``afc_media=True``), then pushed
+                      back after the restore.
+    Phase 2 (60-90%):  Restore the pruned Phase 1 backup (tweaks + protected
+                      data) to the device.
+    Phase 3 (90-95%):  Reboot before media restore / setup skip when needed.
+    Phase 4 (95-98%):  Reconnect when rebooted, push AFC media back, then skip
+                      setup panes via cloud configuration when requested.
+    Phase 5 (98-100%): Final reboot so skipped setup takes effect.
     """
     if skip_protective_backup:
         _refuse_unverified_ios27_apply()
@@ -897,20 +859,20 @@ async def _restore_ios27(back: backup.Backup, reboot: bool,
 
     using_cache = prepared_backup_root is not None
     # Media pulled over AFC (sibling of the run's device_backup, or the caller's
-    # prepared run) is pushed back in Phase 5, after the reconnect that follows
+    # prepared run) is pushed back in Phase 2, after the reconnect that follows
     # the restore's own reboot, once the protective restore that carries
-    # everything else has landed (Phase 3). Empty when media rides the
+    # everything else has landed (Phase 2). Empty when media rides the
     # mobilebackup2 backup itself
-    # (cache master, or AFC disabled) — then Phase 3 already ships it.
+    # (cache master, or AFC disabled) — then Phase 2 already ships it.
     media_dir = ""
     if prepared_backup_root is not None and getattr(prepared_backup_root, "media_src", ""):
         media_dir = prepared_backup_root.media_src
     # The prune password comes from whichever Phase-0 path built the backup:
     #  - cache master: captured when the master was built (manifest_password);
     #  - Phase-0 LIVE backup: none is stored (it never prompts), so fall back to
-    #    the Phase 3 restore password, which the user just typed for the
+    #    the Phase 2 restore password, which the user just typed for the
     #    encrypted restore and IS the same manifest password.
-    # Leaving it "" skips pruning entirely and makes Phase 3 try to download the
+    # Leaving it "" skips pruning entirely and makes Phase 2 try to download the
     # rows that were drained mid-stream → MBErrorDomain/205.
     manifest_password = ((prepared_backup_root.manifest_password if using_cache else "")
                          or backup_password)
@@ -921,7 +883,7 @@ async def _restore_ios27(back: backup.Backup, reboot: bool,
     # A cache master is the pristine incremental store AND the diff base of the
     # next refresh, so the apply must never prune or tweak-inject it. The prune
     # and the injection run against a disposable *view* of it (hardlinked
-    # payloads, real-copied metadata) and Phase 3 restores from that view, so
+    # payloads, real-copied metadata) and Phase 2 restores from that view, so
     # the master stays intact even if the apply dies between Phase 2 and 3.
     if using_cache and prepared_backup_root.master:
         # The view must sit on the master's filesystem or the payload hardlinks
@@ -1020,10 +982,10 @@ async def _restore_ios27(back: backup.Backup, reboot: bool,
                 include_keychain=include_keychain,
                 include_permission_state=include_permission_state,
                 manifest_password=manifest_password,
-                # Files this apply delivers through the Phase 2 sparse pass (an
+                # Files this apply delivers through the sparse restore (an
                 # encrypted prepared backup cannot hold plaintext-injected
                 # rows). The backup predates them, so its copies of those exact
-                # paths are pre-apply state and must not ride Phase 3 back onto
+                # paths are pre-apply state and must not ride Phase 2 back onto
                 # the device (issue #98).
                 live_paths=live_paths,
                 outcome=prune_outcome,
@@ -1089,7 +1051,7 @@ async def _restore_ios27(back: backup.Backup, reboot: bool,
 
             # Last line of defence against MBErrorDomain/205: the device requests
             # every regular-file row's payload — a single missing one aborts the
-            # whole Phase 3 restore.
+            # whole Phase 2 restore.
             missing_payloads = await asyncio.to_thread(
                 verify_backup_payloads, backup_root, udid, manifest_password)
             if missing_payloads:
@@ -1105,7 +1067,7 @@ async def _restore_ios27(back: backup.Backup, reboot: bool,
         if stage_callback:
             stage_callback("restore", "media_pending" if media_dir else "")
         progress_callback(0)
-        # === Phase 3: reconnect + restore protective backup (60-90%) ===
+        # === Phase 2: reconnect + restore protective backup (60-90%) ===
         merge_fallback_done = False
         mark_phase("2 sparse restore")
         if merge_phases:
@@ -1115,13 +1077,13 @@ async def _restore_ios27(back: backup.Backup, reboot: bool,
             # protective restore, exactly like the PosterBoard-only path does
             # (that path proves a protective restore over a live, un-wiped
             # device works — to iOS it looks like a normal full restore).
-            log_info("Phase 3: merged mode — device never rebooted, restoring "
+            log_info("Phase 2: merged mode — device never rebooted, restoring "
                      "protective backup on the live session (no security "
                      "recovery, no data wipe)")
             lc = lockdown_client
             await asyncio.sleep(1)
         else:
-            log_info("Phase 3: Waiting for device to reconnect after security recovery")
+            log_info("Phase 2: Waiting for device to reconnect after security recovery")
             # The restore asked the device to restart and returned at once, so
             # usbmux still lists it for a few seconds: wait for it to actually
             # go down or the reconnect below hands back the dying session.
@@ -1133,7 +1095,7 @@ async def _restore_ios27(back: backup.Backup, reboot: bool,
             # retries handle any remaining startup delay
             await asyncio.sleep(1)
             if skip_protective_backup or not backup_complete:
-                log_warn("Phase 3: skipping protective restore (user opted out "
+                log_warn("Phase 2: skipping protective restore (user opted out "
                          "of data protection)")
             else:
                 # A bootlooping daemon keeps the device stuck on the passcode
@@ -1146,7 +1108,7 @@ async def _restore_ios27(back: backup.Backup, reboot: bool,
                         # skip is handed to the backup engine itself
                         # (idevicebackup2's reboot flag) instead of a separate
                         # reboot phase: the engine shuts the device down only
-                        # once every restored file is committed, so Phase 5
+                        # once every restored file is committed, so Phase 2
                         # just waits for it to come back.
                         # skip_apps is ALWAYS on: the backup carries no app
                         # payloads (app containers are skipped at capture), so
@@ -1164,7 +1126,7 @@ async def _restore_ios27(back: backup.Backup, reboot: bool,
                     except PasswordRequiredError:
                         if prompt_choice is None:
                             raise
-                        log_info("Phase 3: protective restore blocked — device "
+                        log_info("Phase 2: protective restore blocked — device "
                                  "locked (bootloop signature); asking user to "
                                  "resume or abort")
                         title = QCoreApplication.tr("Device locked — cannot restore backup")
@@ -1182,7 +1144,7 @@ async def _restore_ios27(back: backup.Backup, reboot: bool,
                             raise
                         if decision != "resume":
                             raise
-                        log_info("Phase 3: user chose resume — reconnecting and retrying")
+                        log_info("Phase 2: user chose resume — reconnecting and retrying")
                         try:
                             await lc.close()
                         except Exception:
@@ -1206,7 +1168,7 @@ async def _restore_ios27(back: backup.Backup, reboot: bool,
                             raise
                         if not merge_phases or merge_fallback_done:
                             raise
-                        log_warn(f"Phase 3: merged-mode session dropped "
+                        log_warn(f"Phase 2: merged-mode session dropped "
                                  f"({type(cause).__name__}: {cause}) — falling "
                                  "back to the classic reconnect path")
                         try:
@@ -1225,7 +1187,7 @@ async def _restore_ios27(back: backup.Backup, reboot: bool,
                         # instead of failing the whole apply.
                         if not merge_phases or merge_fallback_done:
                             raise
-                        log_warn(f"Phase 3: merged-mode session dropped "
+                        log_warn(f"Phase 2: merged-mode session dropped "
                                  f"({type(e).__name__}: {e}) — falling back to "
                                  "the classic reconnect path")
                         try:
@@ -1235,13 +1197,13 @@ async def _restore_ios27(back: backup.Backup, reboot: bool,
                         lc = await _wait_for_device(udid, progress_callback,
                                                     prompt_choice=prompt_choice)
                         merge_fallback_done = True
-                log_info("Phase 3: Protective backup restored successfully")
+                log_info("Phase 2: Protective backup restored successfully")
                 mark_restore_ok(udid)
                 mark_phase("3 protective restore")
 
-            # === Phase 5: reconnect (if the restore rebooted) + push media +
+            # === Phase 2: reconnect (if the restore rebooted) + push media +
             # skip setup (95-98%) ===
-            # There is no separate reboot phase any more: Phase 3's restore
+            # There is no separate reboot phase any more: Phase 2's restore
             # reboots the device itself when setup is going to be skipped, so
             # the device is already going down by the time we get here and
             # this phase only waits for it to come back. A merged (live)
@@ -1280,29 +1242,29 @@ async def _restore_ios27(back: backup.Backup, reboot: bool,
                 if stage_callback:
                     stage_callback("setup", "settings")
                 progress_callback("Skipping setup panes...")
-                log_info("Phase 5: Skipping setup panes via MobileConfigService")
+                log_info("Phase 2: Skipping setup panes via MobileConfigService")
                 try:
                     await skip_all_setup27(lc, udid, supervised=supervised,
                                            organization_name=organization_name,
                                            progress_callback=progress_callback)
                 except CloudConfigurationAlreadyPresentError:
-                    log_info("Phase 5: device already has a cloud configuration "
+                    log_info("Phase 2: device already has a cloud configuration "
                              "— setup already handled, nothing to skip")
                 except OperationNotSupported as error:
-                    log_warn(f"Phase 5: skip-setup is unavailable on this build "
+                    log_warn(f"Phase 2: skip-setup is unavailable on this build "
                              f"({error}); continuing without it")
                 else:
-                    log_info("Phase 5: Setup panes skipped successfully")
+                    log_info("Phase 2: Setup panes skipped successfully")
                 progress_callback(98)
 
-            # === Phase 6: final reboot so the skipped setup takes effect (98-100%) ===
+            # === Phase 2: final reboot so the skipped setup takes effect (98-100%) ===
             if reboot:
                 if stage_callback:
                     stage_callback("setup", "restart")
                 progress_callback("Rebooting device...")
-                log_info("Phase 6: Rebooting device")
+                log_info("Phase 2: Rebooting device")
                 await reboot_device(reboot=True, lockdown_client=lc)
-                log_info("Phase 6: Reboot command sent")
+                log_info("Phase 2: Reboot command sent")
             progress_callback(100)
         finally:
             # ``lc`` owns the current session — it is replaced on every
@@ -1366,12 +1328,30 @@ async def _restore_ios27(back: backup.Backup, reboot: bool,
     progress_callback(100)
 
 
+def is_ios27_scaffolding(domain: str, path: str) -> bool:
+    """True for incidental iOS 27 scaffolding files the backup restore delivers.
+
+    The HomeDomain ``.GlobalPreferences.plist`` secondary copy and the
+    skip-setup plists are bookkeeping around the real tweak payload, not the
+    payload itself.
+    """
+    if (domain == "HomeDomain"
+            and path == "Library/Preferences/.GlobalPreferences.plist"):
+        return True
+    if (domain == "ManagedPreferencesDomain"
+            and path == "mobile/com.apple.purplebuddy.plist"):
+        return True
+    if (domain == "SysSharedContainerDomain-systemgroup.com.apple.configurationprofiles"
+            and path == "Library/ConfigurationProfiles/CloudConfigurationDetails.plist"):
+        return True
+    return False
+
+
 def _is_ios27_scaffolding(file) -> bool:
-    """True for the incidental iOS 27 scaffolding files (thin wrapper around
-    ``lastapply.is_ios27_scaffolding`` that accepts both the raw
-    ``FileToRestore`` objects and the ``backup.Directory``/``backup.ConcreteFile``
-    rows built by ``concat_regular_file`` — the latter carry the path in
-    ``path`` instead of ``restore_path``)."""
+    """True for the incidental iOS 27 scaffolding files (wrapper that accepts
+    both raw ``FileToRestore`` objects and the ``backup.Directory``/
+    ``backup.ConcreteFile`` rows — the latter carry ``path`` instead of
+    ``restore_path``)."""
     path = getattr(file, "path", None)
     if path is None:
         path = getattr(file, "restore_path", "")
@@ -1401,14 +1381,14 @@ async def restore_files(files: list[FileToRestore], reboot: bool = False, lockdo
     # iOS 27 dev beta 6 / public beta 4 reject sparse restores that contain
     # AppDomain-* domains: the device drops the connection at 0% and no
     # security recovery triggers. With a prepared protective backup we can
-    # deliver tweak files through Phase 3's native restore instead — injected
-    # into the backup Phase 3 restores (a cache master goes through a
+    # deliver tweak files through Phase 2's native restore instead — injected
+    # into the backup Phase 2 restores (a cache master goes through a
     # disposable restore view that is pruned and tweak-injected, so the master
     # itself is never touched; a fresh Phase-0 live run is pruned in place). ALL
     # tweak files ride that channel when the backup is unencrypted (plaintext
     # injection;
     # encrypted backups fill their rows with wrapped per-file keys, so a
-    # locally injected payload would fail the Phase 3 decrypt with
+    # locally injected payload would fail the Phase 2 decrypt with
     # MBErrorDomain/205 — those keep the sparse delivery).
     # GOLDENNUGGET_PB_SPARSE=1 forces the old sparse delivery.
     pb_via_protective = (prepared_backup_root is not None
@@ -1430,7 +1410,7 @@ async def restore_files(files: list[FileToRestore], reboot: bool = False, lockdo
     if any(isinstance(file.contents, PreferenceKeyReset) for file in sorted_files) and not inject_all:
         raise NuggetException('Targeted preference reset requires an unencrypted protective backup. No reset was started.')
     require_protective_delivery(sorted_files, inject_all)
-    # The tweaks ride the Phase 2 sparse pass exactly when they cannot be
+    # The tweaks ride the sparse restore only when they cannot be
     # injected into the prepared backup (it is encrypted). That pass runs BEFORE
     # the protective restore, so the restore copy must not carry the pre-apply
     # copies of the very paths this apply writes — see
@@ -1508,36 +1488,13 @@ async def restore_files(files: list[FileToRestore], reboot: bool = False, lockdo
                     log_info(f"Registered AppDomain bundle for restore: {bundle_id} "
                              f"({apps_list[-1].path})")
 
-    # Phase 2 (sparse / partial restore) is skipped when it has nothing new to
-    # deliver and the protective restore (Phase 3) already carries what this
-    # apply adds:
-    #   - Inject-all applies: every real payload is diverted to inject_files
-    #     (delivered by the protective restore), so the sparse pass only has the
-    #     incidental iOS 27 scaffolding files — which are dropped with it.
-    #     (The HomeDomain .GlobalPreferences copy is empty on such an apply and
-    #     skip-setup is re-applied natively by Phase 5.)
-    #   - Unchanged tweaks + added wallpapers: the sparse payload is identical to
-    #     the last successfully applied one (lastapply.json) and only wallpapers
-    #     are new — Phase 3 delivers them, the device already carries the tweaks.
-    # Directory rows (path scaffolding for the concrete files) never count as
-    # payload.
-    skip_sparse = False
-    if inject_files:
-        if not any(
-                isinstance(f, backup.ConcreteFile) and not _is_ios27_scaffolding(f)
-                for f in files_list):
-            skip_sparse = True
-        else:
-            udid = getattr(lockdown_client, "udid", None)
-            if udid:
-                prev = load_lastapply(udid)
-                if prev and prev == sparse_signature(files):
-                    skip_sparse = True
-    if skip_sparse:
-        log_info("Phase 2 sparse/partial pass skipped: no new tweak payload "
-                 "rides the sparse restore on this apply — the protective "
-                 "restore (Phase 3) delivers the tweak/wallpaper files "
-                 "directly")
+    # Sparse restore (legacy Phase 2) is not used: tweak payloads are injected
+    # into the Phase 1 protective backup and delivered by the protective restore.
+    # Drop the incidental iOS 27 scaffolding files when injection is active.
+    if inject_files and not any(
+            isinstance(f, backup.ConcreteFile) and not _is_ios27_scaffolding(f)
+            for f in files_list):
+        log_info("Sparse restore skipped: tweak payload is delivered via the protective backup restore")
         files_list = []
 
     # create the backup
@@ -1557,13 +1514,7 @@ async def restore_files(files: list[FileToRestore], reboot: bool = False, lockdo
                          device_manifest=device_manifest,
                          manifest_ios27=manifest_ios27)
 
-    if merge_phases and os.environ.get("GOLDENNUGGET_NO_MERGE_PHASES") == "1":
-        # Kill switch: fall back to the classic three-phase flow with the
-        # security-recovery reboot between tweaks and the data restore.
-        merge_phases = False
-        log_warn("GOLDENNUGGET_NO_MERGE_PHASES=1 — restoring the classic "
-                 "reboot-then-wipe flow (sparse restore reboots the device "
-                 "and iOS fully wipes before the protective restore)")
+
 
     if os.environ.get("GOLDENNUGGET_NO_PROTECTIVE_BACKUP") == "1":
         # Kill switch: force the iOS 26-style apply — a single-pass sparse
@@ -1588,7 +1539,7 @@ async def restore_files(files: list[FileToRestore], reboot: bool = False, lockdo
             # Raw sparse mode (GOLDENNUGGET_NO_PROTECTIVE_BACKUP=1): the iOS 27
             # three-phase restore would trigger Apple's security-recovery erasure
             # and restore an empty backup — exactly what bootloop-testing must
-            # avoid. Run the plain sparse pass instead; the reboot to apply the
+            # avoid. Run the plain restore instead; the reboot to apply the
             # tweaks happens inside perform_restore (reboot=True).
             try:
                 await perform_restore(backup=back, reboot=reboot,

@@ -1395,7 +1395,6 @@ Returns (PreparedBackup, posterboard_db_ok). When the PosterBoard
             if not udid:
                 raise NuggetException(QCoreApplication.tr("No device connected."))
             dev_version = self.get_current_device_version()
-            files_to_null: list[str] = []
             community_leftover: list[str] = []
             uses_domains = False
             from src.controllers.apply_preview import load_preview
@@ -1403,14 +1402,17 @@ Returns (PreparedBackup, posterboard_db_ok). When the PosterBoard
             recorded = load_preview(udid, dev_version)
             reset_plan = preference_reset_plan(recorded, reset_pages)
             recorded = recorded or {}
+            seen_restore_paths = set()
             for location, contents in reset_plan.items():
                 self.concat_file(contents, location.value, files_to_restore,
                                  owner=0 if location == FileLocation.disabledDaemons else 501,
                                  group=0 if location == FileLocation.disabledDaemons else 501)
+                seen_restore_paths.add(location.value)
                 if Version(dev_version) >= Version('27.0'):
                     mirror = managed_pref_target(location.value)
                     if mirror:
                         self.concat_file(contents, f'{HOME_PREFIX}{mirror}', files_to_restore)
+                        seen_restore_paths.add(f'{HOME_PREFIX}{mirror}')
 
             # plain if-chains, not match: the page set is a long, stable list
             # and a flat chain keeps the diff readable when pages are added
@@ -1457,7 +1459,14 @@ Returns (PreparedBackup, posterboard_db_ok). When the PosterBoard
                         reset_plan as community_reset_plan,
                     )
                     to_empty, community_leftover = community_reset_plan(load_record(udid))
-                    files_to_null.extend(path for path in to_empty if path not in files_to_null)
+                    # Managed preference files are safe to reset with a valid
+                    # empty plist (same mechanism as built-in preference resets).
+                    # Whole-file replacements have no original copy to restore.
+                    for path in to_empty:
+                        if path in seen_restore_paths:
+                            continue
+                        self.concat_file(plistlib.dumps({}), path, files_to_restore)
+                        seen_restore_paths.add(path)
                 elif page == Page.InternalOptions:
                     pass
                 elif page == Page.LiquidGlass:
@@ -1466,14 +1475,14 @@ Returns (PreparedBackup, posterboard_db_ok). When the PosterBoard
                     raise NuggetException(
                         f'No verified rollback is available for {page.name}. No reset was started.')
 
-            if files_to_null:
-                raise NuggetException(
-                    'Preference reset needs a verified pre-tweak baseline. '
-                    'Clearing whole preference files would also erase unrelated settings. '
-                    'No reset was started; existing backups are unchanged.')
-
             if not files_to_restore:
-                raise NuggetException('There is no verified reset payload. No device restore was started.')
+                if community_leftover:
+                    raise NuggetException(QCoreApplication.tr(
+                        "These community tweak files cannot be reset automatically because GoldenNugget "
+                        "has no copy of what was there before: {0}. No device restore was started.").format(
+                            ", ".join(community_leftover)))
+                raise NuggetException(QCoreApplication.tr(
+                    "Nothing to reset for the selected sections. No device restore was started."))
 
             await self.add_skip_setup(files_to_restore, uses_domains)
 

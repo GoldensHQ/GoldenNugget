@@ -409,96 +409,21 @@ real free space and never deletes user data to satisfy a purge. A subsequent
 MBErrorDomain/105 becomes an actionable host-storage error with the backup path;
 the apply path preserves it instead of reporting a missing PosterBoard DB.
 
-### `restore.py` — six-phase restore (`_restore_ios27`)
+### `restore.py` — restore (`_restore_ios27`)
 All supported devices (26.2+) take this path:
 
 ```
-Phase 0 (in device_manager): protective backup + PosterBoard DB
-                  (fresh live perform_protective_backup(), or the persistent
-                   cache master + incremental refresh when the experimental
-                   cache is enabled)
-Phase 1 (0-40%):  cache master → a disposable restore VIEW (pruned manifest
-                  copy + hardlinked payloads), pruned + tweak-injected; the
-                  master itself is never modified, so it keeps its full
-                  manifest for the next incremental refresh and a crashed
-                  apply cannot leave it half-pruned; a fresh Phase-0 live
-                  backup is pruned IN PLACE (no /tmp copy ever)
-                  → clean_backup_for_restore() prune
-                  → inject PosterBoard files (pb_inject_files, AppDomain)
-Phase 2 (40-60%): perform_restore() sparse restore → reboot
-                  → iOS 27 "safe state recovery" wipes data volume
-                  (SKIPPED when Phase 2 has nothing new to deliver and the
-                  protective restore already carries the apply:
-                  • PosterBoard-only applies — every payload is diverted to
-                    pb_inject_files, the incidental scaffolding files are
-                    dropped, the sparse list is empty
-                  • unchanged tweaks + added wallpapers — the generated
-                    sparse payload matches lastapply.json (per-device record
-                    of the last successfully applied tweak set, written after
-                    every successful apply, cleared on reset), so the device
-                    already has those tweak files and Phase 3's protective
-                    restore delivers the wallpapers right after Phase 1 —
-                    no partial restore, no wipe)
-Phase 3 (60-90%): _wait_for_device() (20 min budget, _RECONNECT_TIMEOUT);
-                  on timeout the GUI gets an Abort/Resume pop-up — Resume
-                  restarts a fresh waiting cycle instead of aborting (no
-                  callback → classic DeviceNotFoundError)
-                  → _restore_protective_backup() puts user data back
-                  (max_retries=18, fixed 3s sleep, only for transient errors)
-Phase 4 (90-95%): reboot_device()  — before the media restore and setup skip,
-                  so skip runs on a freshly-booted device (a merged still-live
-                  session would otherwise already carry a cloud config and
-                  SetCloudConfiguration only raises AlreadyPresent)
-Phase 5 (95-98%): _wait_for_device() reconnects (only after a Phase 4 reboot),
-                  then restore_media_via_afc() pushes the AFC-pulled
-                  photos/videos back (they were excluded from the backup) —
-                  as a DIFF against the device's own media tree, so only the
-                  files the device actually lacks are transferred; the
-                  explicit recovery restores pass diff=False so the store's
-                  copy always wins
-                  then skip_all_setup27()  — if skip-setup requested, on every
-                  apply including Phase 2-skipped ones; a device that was never
-                  wiped may still hit CloudConfigurationAlreadyPresentError
-                  (treated as success)
-Phase 6 (98-100%): reboot_device()  — only if auto_reboot (default on iOS 27),
-                  so the skipped setup takes effect on the next boot
+Phase 0 (device_manager): prepare protective backup + PosterBoard DB
+Phase 1 (0-40%):  prepare/prune backup + inject tweak files (no sparse restore)
+Phase 2 (60-90%): restore protective backup (tweaks + protected data)
+Phase 3 (90-95%): reboot before media/setup when needed
+Phase 4 (95-98%): reconnect if rebooted, push AFC media back, skip setup if requested
+Phase 5 (98-100%): final reboot when auto-reboot is on
 ```
 
-`prepared_backup_root` is a `PreparedBackup(root, manifest_password)`; when
-absent (encrypted-without-password / kill switch), Phase 1 falls back to an
-in-place `perform_protective_backup()`.
-
-The AFC media cache skips a file only when the previous pull was verified and
-both its size and device modification time match. Older markers without file
-times trigger a fresh pull on the next cache refresh. Transfers stream through
-bounded buffers, verify sizes (after closing the remote file on writes), and
-reject files that change while being pulled. Local payloads and completion
-markers use unique temporary files followed by an atomic rename. Cancellation
-closes file handles and services and joins the parallel media task; resuming a
-paused media restore opens a fresh lockdown session.
-
-Progress ranges are the real `_PHASE_BACKUP_END=40`, `_PHASE_TWEAK_END=60`,
-and the hardcoded `95`/`98`/`100` bounds in `_restore_ios27` — the old
-"Phase 3 = 60-100%" summary is simplified: the last 10% belongs to the
-reboot-before-skip, the setup skip and the final reboot.
-
-Phase 3 details: `perform_protective_backup` itself has **no** retry loop —
-the only retry is `ProtectiveBackupService.connect()` with **5** attempts
-(backoff 2, 4, 8, 15 s). Phase 3 restore retries transient errors only
-(`_is_transient_restore_error`: ConnectionTerminatedError/OSError, ssl,
-"InvalidService", "SpringBoard ... ready for a restore", "start ... service").
-
-Phase 2 has its own guard: if the sparse restore drops at 0% it waits 25 s and
-retries once on a fresh connection (`max_sparse_attempts = 2`).
-
-A 1-hour stale-working-copy GC removes old `nugget_protective_*` temp dirs at
-the start of `_restore_ios27`.
-
-Sparse staging itself lives in `backup.py` (Status.plist `Version: 3.3` +
-sqlite `Manifest.db`, the same format as the protective backup) and
-`__init__.py::perform_restore` (with `GOLDENNUGGET_KEEP_SPARSE` debug copy
-support). `_Mobilebackup2NoEscrow` is used when a fresh post-wipe re-pair
-carries no EscrowBag.
+- Protective backup keeps user data (Photos/Contacts/Messages/Calendar, selected preferences, etc.); bulk media travels over AFC, not mobilebackup2.
+- Tweak payloads are injected into the protective backup and delivered by Phase 2.
+- The AFC media push is a rescue path: an incomplete/missing media store is an error, not a silent success.
 
 ### The `restore/` package — protective backup, injection and the cache
 The protective backup pipeline lives in `protective.py` (live backup,
