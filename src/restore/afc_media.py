@@ -332,81 +332,95 @@ async def backup_media_via_afc(lockdown_client, media_root: str,
 async def _backup_media_tree(afc_lockdown_client, root: str, diff: bool,
                              on_error: str, progress_callback) -> BackupTransferResult:
     tally = {"files": 0, "bytes": 0, "skipped": 0}
-    async with _media_service(afc_lockdown_client) as afc:
-        entries: list = []
-        failed: list[str] = []
-        root_children = await afc.listdir("/")
-        for name in sorted(root_children):
-            if name in (".", ".."):
-                continue
-            if name not in AFC_MEDIA_TREES:
-                log_info(f"AFC media: leaving {name} to the mobilebackup2 "
-                         "backup (out of AFC scope)")
-                continue
-            st = await afc.stat(f"/{name}")
-            if _is_afc_link(st):
-                log_info(f"AFC media: skipping symlink /{name}")
-                continue
-            if st.get("st_ifmt") != "S_IFDIR":
-                raise NuggetException(f"AFC media: /{name} is not a directory")
-            await _list_afc_tree(afc, f"/{name}", entries, on_error, failed)
+    from simpleidevice.device import Device as _NativeDevice
+    serial = (getattr(afc_lockdown_client, "identifier", None)
+              or getattr(afc_lockdown_client, "udid", None)
+              or getattr(afc_lockdown_client, "serial", None))
+    afc_device = _NativeDevice(serial=serial)
+    try:
+        async with _media_service(afc_device) as afc:
+            entries: list = []
+            failed: list[str] = []
+            root_children = await afc.listdir("/")
+            for name in sorted(root_children):
+                if name in (".", ".."):
+                    continue
+                if name not in AFC_MEDIA_TREES:
+                    log_info(f"AFC media: leaving {name} to the mobilebackup2 "
+                             "backup (out of AFC scope)")
+                    continue
+                st = await afc.stat(f"/{name}")
+                if _is_afc_link(st):
+                    log_info(f"AFC media: skipping symlink /{name}")
+                    continue
+                if st.get("st_ifmt") != "S_IFDIR":
+                    raise NuggetException(f"AFC media: /{name} is not a directory")
+                await _list_afc_tree(afc, f"/{name}", entries, on_error, failed)
 
-        total_files = len(entries)
-        total_bytes = sum(entry.size for entry in entries)
+            total_files = len(entries)
+            total_bytes = sum(entry.size for entry in entries)
 
-        done_files = 0
-        done_bytes = 0
-        skipped = 0
-        async def pull(entry):
-            nonlocal skipped, done_files, done_bytes
-            rel, src = entry.relative, entry.source
-            st = {"st_size": entry.size, "st_mtime": entry.mtime}
-            dst = str(await _disk_io(_local_media_path, root, rel))
-            # A local file already at the device's size is the same photo: the
-            # diff only has to pull what is new or was rewritten.
-            if diff:
+            done_files = 0
+            done_bytes = 0
+            skipped = 0
+            async def pull(entry):
+                nonlocal skipped, done_files, done_bytes
+                rel, src = entry.relative, entry.source
+                st = {"st_size": entry.size, "st_mtime": entry.mtime}
+                dst = str(await _disk_io(_local_media_path, root, rel))
+                # A local file already at the device's size is the same photo: the
+                # diff only has to pull what is new or was rewritten.
+                if diff:
+                    try:
+                        if os.path.getsize(dst) == int(st.get("st_size", 0)):
+                            skipped += 1
+                            done_files += 1
+                            done_bytes += int(st["st_size"])
+                            if done_files % 25 == 0 or done_files == total_files:
+                                progress_callback(_progress_str(
+                                    "Backing up photos/videos over AFC", done_files,
+                                    total_files, done_bytes, total_bytes))
+                            return
+                    except OSError:
+                        pass  # file missing locally -> pull it
+                await _disk_io(os.makedirs, os.path.dirname(dst), exist_ok=True)
+                n = 0
                 try:
-                    if os.path.getsize(dst) == int(st.get("st_size", 0)):
-                        skipped += 1
-                        done_files += 1
-                        done_bytes += int(st["st_size"])
-                        if done_files % 25 == 0 or done_files == total_files:
-                            progress_callback(_progress_str(
-                                "Backing up photos/videos over AFC", done_files,
-                                total_files, done_bytes, total_bytes))
-                        return
-                except OSError:
-                    pass  # file missing locally -> pull it
-            await _disk_io(os.makedirs, os.path.dirname(dst), exist_ok=True)
-            n = 0
-            try:
-                n = await _pull_one(afc, src, dst, st)
-            except Exception as e:
-                msg = f"AFC media: failed to pull {src}: {e}"
-                if on_error == "warn":
-                    log_warn(msg)
-                    failed.append(src)
-                else:
-                    raise NuggetException(msg) from e
-            done_files += 1
-            done_bytes += n
-            if done_files % 25 == 0 or done_files == total_files:
-                progress_callback(_progress_str(
-                    "Backing up photos/videos over AFC", done_files,
-                    total_files, done_bytes, total_bytes))
+                    n = await _pull_one(afc, src, dst, st)
+                except Exception as e:
+                    msg = f"AFC media: failed to pull {src}: {e}"
+                    if on_error == "warn":
+                        log_warn(msg)
+                        failed.append(src)
+                    else:
+                        raise NuggetException(msg) from e
+                done_files += 1
+                done_bytes += n
+                if done_files % 25 == 0 or done_files == total_files:
+                    progress_callback(_progress_str(
+                        "Backing up photos/videos over AFC", done_files,
+                        total_files, done_bytes, total_bytes))
 
-        await _run_workers(entries, pull, _afc_concurrency(afc))
+            await _run_workers(entries, pull, _afc_concurrency(afc))
 
-        log_info(f"AFC media pull complete: {total_files} files, "
-                 f"{total_bytes / (1024 * 1024):.1f} MB"
-                 + (f" ({skipped} already present, skipped)" if skipped else ""))
-        tally["files"] = total_files
-        tally["bytes"] = total_bytes
-        tally["skipped"] = skipped
-        if failed:
-            log_warn(f"AFC media pull: {len(failed)} files skipped on error "
-                     f"(e.g. {failed[:3]})")
-            tally["failed"] = failed
+            log_info(f"AFC media pull complete: {total_files} files, "
+                     f"{total_bytes / (1024 * 1024):.1f} MB"
+                     + (f" ({skipped} already present, skipped)" if skipped else ""))
+            tally["files"] = total_files
+            tally["bytes"] = total_bytes
+            tally["skipped"] = skipped
+            if failed:
+                log_warn(f"AFC media pull: {len(failed)} files skipped on error "
+                         f"(e.g. {failed[:3]})")
+                tally["failed"] = failed
+    finally:
+        # sid_device_free touches usbmux/global state; run it off the event
+        # loop so it cannot overlap a concurrent free from the mobilebackup2
+        # path (which closes its own device in a worker thread).
+        try:
+            await asyncio.to_thread(afc_device.close)
+        except Exception as error:
+            log_warn(f"AFC media: could not close dedicated device: {error}")
     return tally
 
 

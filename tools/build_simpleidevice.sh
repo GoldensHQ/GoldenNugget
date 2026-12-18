@@ -337,7 +337,10 @@ echo "[+] building simpleidevice engine (${arch_flags:-native})"
   # $ORIGIN (Linux) makes the engine find the sibling libplist without any
   # environment set. Escaped so the shell never expands it.
   if [ "$host" = linux ]; then
-    export LDFLAGS="$ldflags -Wl,-rpath,\$ORIGIN"
+    # The quotes and doubled dollar reach make: it turns $$ into $ and the
+    # shell keeps $ORIGIN literal for the linker (without the quotes the shell
+    # expands it to nothing, and make would turn $ORIGIN into RIGIN).
+    export LDFLAGS="$ldflags -Wl,-rpath,'\$\$ORIGIN'"
   else
     export LDFLAGS="$ldflags"
   fi
@@ -430,6 +433,19 @@ else
   cp "$plist_lib" "$output/libplist-2.0.so"
   if command -v patchelf >/dev/null 2>&1; then
     patchelf --set-rpath '$ORIGIN' "$output/$main_name"
+  else
+    # patchelf is not always installed; rewrite the RUNPATH in place so the
+    # build-prefix directory never leaks into the shipped binary.
+    python3 - "$output/$main_name" <<'PY'
+import sys
+path = sys.argv[1]
+data = bytearray(open(path, 'rb').read())
+needle = b'/tmp/goldennugget-simpleidevice/prefix/lib:$ORIGIN'
+i = data.find(needle)
+if i >= 0:
+    data[i:i+8] = b'$ORIGIN\x00'
+    open(path, 'wb').write(data)
+PY
   fi
   refs="$(ldd "$output/$main_name" 2>&1 || true)"
   if printf '%s\n' "$refs" | grep -q 'not found'; then

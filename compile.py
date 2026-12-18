@@ -345,16 +345,25 @@ if os.path.isdir(_idevice_licenses):
 # at ./idevice exactly like src/__init__.py does at runtime. Without this the
 # simpleidevice submodules can fail to import during collection and be dropped
 # from the bundle with only a warning.
-def _engine_image(prefix):
+def _engine_image(prefix, prefer_versioned=False):
+    matches = []
     for _name in sorted(os.listdir(_idevice_dir)):
         _low = _name.lower()
         if _low.startswith(prefix) and (_low.endswith((".dll", ".dylib")) or ".so" in _low):
-            return os.path.join(_idevice_dir, _name)
-    return None
+            matches.append(_name)
+    if prefer_versioned:
+        # Match the SONAME name the engine's DT_NEEDED uses (libplist-2.0.so.4)
+        # so the Python side and the C side map the same libplist file.
+        _versioned = [_name for _name in matches if ".so." in _name.lower()]
+        if _versioned:
+            matches = _versioned
+    if not matches:
+        return None
+    return os.path.join(_idevice_dir, matches[0])
 
 
 _build_engine_lib = _engine_image("libimobiledevice-1.0")
-_build_engine_plist = _engine_image("libplist-2.0")
+_build_engine_plist = _engine_image("libplist-2.0", prefer_versioned=True)
 if _build_engine_lib:
     os.environ.setdefault("SIMPLEIDEVICE_LIBRARY", _build_engine_lib)
 if _build_engine_plist:
