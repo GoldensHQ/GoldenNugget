@@ -30,24 +30,16 @@ C++ compiler
 2. Create and activate a virtual environment:
 
 ```bash
-python -m venv .venv
-# Windows PowerShell
-.\.venv\Scripts\Activate.ps1
-# macOS/Linux
-source .venv/bin/activate
-```
-or do it via uv
-```bash
 uv venv
 # Linux/macOS
 source .venv/bin/activate 
 # PowerShell (Windows)
 .\.venv\Scripts\Activate.ps1
-3. Install the pinned dependencies and start GoldenNugget:
-```
-
-```bash
-python -m pip install -r requirements.txt # replace with legacy if needed
+git submodule init
+git submodule update --recursive
+# installing dependencies
+uv pip install -r requirements.txt
+./tools/build_simpleidevice.sh # requires gcc or clang
 python main_app.py
 ```
 
@@ -208,8 +200,6 @@ Want to see your name here? Open a [Pull Request](https://github.com/GoldensHQ/G
 
 <details>
 <summary>For Running Python</summary>
-
-  - [pymobiledevice3][pymobiledevice3GitHub]
   - [PySide6][PySide6Doc] (PySide6-Essentials on non-Linux, selected automatically)
   - [ffmpeg-python](https://pypi.org/project/ffmpeg-python/) (video wallpapers)
   - [opencv-python](https://pypi.org/project/opencv-python/) (video wallpapers)
