@@ -107,6 +107,13 @@ def _translate(error: BaseException) -> Exception:
     lowered = text.casefold()
     if code == sid_errors.SID_E_NOT_FOUND and ("device" in lowered or "usbmux" in lowered):
         return NativeConnectionError(text)
+    # The mobilebackup2 loop leaves result_code at its -1 sentinel when it ends
+    # without a device verdict, so "device error code 1" means the transport
+    # died mid-restore (USB drop, reboot, backupd crash) rather than the device
+    # rejecting the backup. An ErrorCode 1 sent by the device itself (SpringBoard
+    # not ready for a restore) is the same wait-and-retry situation.
+    if code == sid_errors.SID_E_IO and "restore failed (device error code 1)" in lowered:
+        return NativeConnectionError(text)
     if code == sid_errors.SID_E_DEVICE_LOCKED or "password protected" in lowered:
         # The caller catches pymobiledevice3's PasswordRequiredError to offer
         # the "unlock and resume" prompt; keep that contract.
@@ -149,15 +156,12 @@ def _run_blocking(
     log_cb: Optional[Callable[[str], None]],
 ) -> None:
     """Performs the restore; called on a worker thread by :func:`restore`."""
+    from simpleidevice import errors as sid_errors
     from simpleidevice.backup2 import Mobilebackup2Service
     from simpleidevice.device import Connection
 
-    from simpleidevice import errors as sid_errors
-
     # A restore runs over the USB link (the reference CLI used idevicebackup2's
     # default USB lookup as well); a Wi-Fi session is not a restore transport.
-    service = Mobilebackup2Service(udid=udid, connection=int(Connection.USB))
-
     def on_progress(percent: float) -> None:
         if progress_cb is not None:
             progress_cb(percent)
@@ -170,6 +174,10 @@ def _run_blocking(
             log_cb(text)
 
     try:
+        # Inside the try: a rebooting device makes the constructor itself fail
+        # with a device-not-found error, which must be translated (and thus
+        # retried) like any other connection loss.
+        service = Mobilebackup2Service(udid=udid, connection=int(Connection.USB))
         service.restore_sync(
             backup_root,
             system=True,

@@ -261,7 +261,6 @@ class RestoreCacheThread(PromptRelayMixin, QThread):
     async def _restore(self):
         from pathlib import Path
 
-        from src.devicemanagement.session import lockdown_session
         from src.restore.afc_media import (
             describe_media_store,
             recovery_media_dir,
@@ -273,7 +272,10 @@ class RestoreCacheThread(PromptRelayMixin, QThread):
             make_protective_working_copy,
             verify_backup_payloads,
         )
-        from src.restore.restore import _restore_protective_backup
+        from src.restore.restore import (
+            _restore_protective_backup,
+            recovery_lockdown_session,
+        )
 
         udid = self.manager.get_current_device_udid()
         if not udid:
@@ -336,9 +338,12 @@ class RestoreCacheThread(PromptRelayMixin, QThread):
         self.update_label(
             f"Prepared backup (-{prepared.removed_rows} pruned rows). Connecting to device...")
 
-        lc = None
-        async with lockdown_session(udid) as _ld:
-            lc = _ld
+        # A device that just dropped off USB (the usual state right after a
+        # failed restore) is waited for instead of failing the recovery
+        # instantly with "no device found".
+        async with recovery_lockdown_session(
+                udid, self._progress_cb,
+                prompt_choice=self.prompt_user_choice) as lc:
             # the retry loop inside _restore_protective_backup reconnects as
             # needed after the wipe-induced lock and drops
             await _restore_protective_backup(

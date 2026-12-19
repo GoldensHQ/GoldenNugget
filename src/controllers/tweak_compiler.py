@@ -2,6 +2,7 @@
 import inspect
 import logging
 import plistlib
+import time
 from dataclasses import dataclass, field
 from functools import singledispatch
 from tempfile import TemporaryDirectory
@@ -58,11 +59,26 @@ class TweakArtifacts:
 
     def close(self):
         for directory in self.temporary_dirs:
+            self._discard(directory)
+        self.temporary_dirs.clear()
+
+    @staticmethod
+    def _discard(directory):
+        # A leftover temp dir is not an app failure: Windows keeps files
+        # locked briefly after close (mmap handles, antivirus scans), so a
+        # failed rmtree is retried before giving up with a warning instead of
+        # an ERROR traceback in the user's log.
+        for attempt in range(3):
             try:
                 directory.cleanup()
-            except OSError:
-                log.exception("Could not remove temporary tweak artifacts")
-        self.temporary_dirs.clear()
+                return
+            except OSError as error:
+                if attempt == 2:
+                    log.warning(
+                        "Could not remove temporary tweak artifacts at %s: %s",
+                        directory.name, error)
+                else:
+                    time.sleep(0.2)
 
 
 @dataclass

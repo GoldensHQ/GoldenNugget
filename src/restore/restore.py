@@ -13,6 +13,7 @@ import shutil
 import ssl
 import tempfile
 import time
+from contextlib import AsyncExitStack, asynccontextmanager
 from pathlib import Path
 
 from simpleidevice.exceptions import (
@@ -27,7 +28,6 @@ from simpleidevice.services.installation_proxy import InstallationProxyService
 from simpleidevice.services.lockdown_service import LockdownService
 from simpleidevice.services.mobilebackup2 import Mobilebackup2Service
 from simpleidevice.usbmux import wait_for_reboot
-
 from src.devicemanagement.progress_status import (
     REBOOT_WAIT_MESSAGE,
     OperationStatus,
@@ -55,7 +55,6 @@ from .afc_media import (
 from .context import RestoreOptions
 from .delivery_report import apply_delivery_report
 from .inject import _is_encrypted_backup
-
 from .protective import (
     WORKING_COPY_PREFIX,
     PreparedBackup,
@@ -233,7 +232,9 @@ async def _handoff_to_async_client(ld, udid: str):
 async def _wait_for_device(udid: str, progress_callback,
                            timeout: float = _RECONNECT_TIMEOUT,
                            prompt_choice=None,
-                           require_unlock: bool = False) -> LockdownClient:
+                           require_unlock: bool = False,
+                           prompt_context: str = "after the security recovery"
+                           ) -> LockdownClient:
     """Wait for the device to return after the iOS 27 security recovery.
 
     Polls usbmux with capped exponential backoff. Fully async — the caller's
@@ -259,6 +260,10 @@ async def _wait_for_device(udid: str, progress_callback,
     whose device still sits on the lock screen: pairing validates there, but
     every service start would answer PasswordProtected, so the wait keeps
     polling — with the unlock message — until the phone is actually usable.
+
+    ``prompt_context`` names what the device is recovering from ("after the
+    security recovery", "after the restore"); it is interpolated into the
+    Abort/Resume prompt so the question matches the operation that asked.
     """
     from simpleidevice.exceptions import (
         ConnectionFailedError,
@@ -385,25 +390,24 @@ async def _wait_for_device(udid: str, progress_callback,
         title = QCoreApplication.tr("Device took too long to unlock")
         if saw_password_required:
             text = QCoreApplication.tr(
-                "The device has not been unlocked for too long after the "
-                "security recovery \u2014 it keeps asking for your passcode.\n\n"
+                "The device has not been unlocked for too long {0} \u2014 it "
+                "keeps asking for your passcode.\n\n"
                 "Unlock it, enter the passcode and tap \"Trust\" if prompted, "
                 "then choose:\n\n"
-                "  \u2022 Resume \u2014 keep waiting (restarts the \"Waiting for "
-                "device to reconnect after security recovery\" cycle).\n"
+                "  \u2022 Resume \u2014 keep waiting (restarts the reconnect "
+                "wait).\n"
                 "  \u2022 Abort \u2014 stop now. Tweaks may not be applied and "
-                "data protection stays incomplete.")
+                "data protection stays incomplete.").format(prompt_context)
         else:
             text = QCoreApplication.tr(
-                "The device has not been unlocked for too long after the "
-                "security recovery.\n\n"
+                "The device has not been unlocked for too long {0}.\n\n"
                 "Unlock it, enter the passcode, tap \"Trust\" if the computer "
                 "trust prompt appears, and make sure it stays connected via "
                 "USB, then choose:\n\n"
-                "  \u2022 Resume \u2014 keep waiting (restarts the \"Waiting for "
-                "device to reconnect after security recovery\" cycle).\n"
+                "  \u2022 Resume \u2014 keep waiting (restarts the reconnect "
+                "wait).\n"
                 "  \u2022 Abort \u2014 stop now. Tweaks may not be applied and "
-                "data protection stays incomplete.")
+                "data protection stays incomplete.").format(prompt_context)
         log_info("Reconnect wait timed out; asking the user whether to resume or abort")
         try:
             decision = prompt_choice(title, text)
@@ -413,6 +417,59 @@ async def _wait_for_device(udid: str, progress_callback,
         if decision != "resume":
             raise err
         log_info("User chose to resume — restarting the reconnect wait cycle")
+
+
+async def _close_quietly(client) -> None:
+    """Close a recovery session without masking the restore's own outcome."""
+    try:
+        await client.close()
+    except Exception as error:
+        log_warn(f"Could not close the recovery session: {error}")
+
+
+@asynccontextmanager
+async def recovery_lockdown_session(udid: str, progress_callback,
+                                    prompt_choice=None):
+    """Lockdown session for the manual restore-recovery path.
+
+    A failed restore usually leaves the device rebooting, so clicking
+    "Restore Data From Backup" right after it used to die instantly with
+    "no device found". Opening the session goes through the same reconnect
+    wait as the apply's Phase 2 instead: a device that is not reachable yet
+    is waited for (Abort/Resume after ``_RECONNECT_TIMEOUT``), handed to the
+    caller, and closed afterwards.
+    """
+    from simpleidevice.errors import DeviceNotFoundError
+    from simpleidevice.exceptions import (
+        ConnectionFailedError,
+        ConnectionTerminatedError,
+        LockdownError,
+        MissingValueError,
+        MuxException,
+        PasswordRequiredError,
+    )
+    from src.devicemanagement.session import lockdown_session
+
+    not_ready = (
+        DeviceNotFoundError, PasswordRequiredError,
+        ConnectionFailedError, ConnectionTerminatedError, MuxException,
+        LockdownError, MissingValueError, ConnectionError, OSError,
+        asyncio.TimeoutError,
+    )
+    async with AsyncExitStack() as stack:
+        try:
+            client = await stack.enter_async_context(lockdown_session(udid))
+        except not_ready as error:
+            log_warn(f"Restore recovery: device is not reachable yet "
+                     f"({type(error).__name__}: {error}) \u2014 waiting for it")
+            client = await _wait_for_device(
+                udid, progress_callback,
+                prompt_choice=prompt_choice,
+                require_unlock=True,
+                prompt_context="after the restore",
+            )
+            stack.push_async_callback(_close_quietly, client)
+        yield client
 
 
 class _Mobilebackup2NoEscrow(Mobilebackup2Service):
@@ -648,7 +705,11 @@ async def _restore_protective_backup(lc: LockdownClient, backup_root: str,
         # survived the retry loop is an opaque device/protocol failure — surface
         # it as clear guidance instead of a bare traceback: the protective
         # backup is the ONLY copy of the user's data after a device wipe.
-        if isinstance(e, (PasswordRequiredError, NuggetException)):
+        # NativeRestoreError is a NuggetException only so callers can tell an
+        # engine failure apart; its message is the device's raw verdict
+        # ("restore failed (device error code 1)"), not user guidance.
+        if isinstance(e, (PasswordRequiredError, NuggetException)) \
+                and not isinstance(e, native_restore.NativeRestoreError):
             raise e
         raise NuggetException(
             QCoreApplication.tr(
