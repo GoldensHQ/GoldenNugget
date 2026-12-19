@@ -1,100 +1,59 @@
+"""Settings page.
+
+The page content is drawn by QML (``src/gui/qml/settings_list.qml``) from a
+:class:`SettingsListModel`; this module owns every behavior: what a switch
+does, which dialog opens, which value is persisted. The QML controller in
+``src/gui/ios/settings_qml.py`` only forwards the row actions back here.
+"""
+
+from __future__ import annotations
+
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import (
-    QCoreApplication,
-    QEasingCurve,
-    QPropertyAnimation,
-    QSize,
-    Qt,
-    QTimer,
-)
+from PySide6.QtCore import QCoreApplication, Qt, QTimer
 from PySide6.QtWidgets import (
-    QAbstractButton,
-    QApplication,
-    QDialog,
     QFileDialog,
-    QGraphicsOpacityEffect,
-    QHBoxLayout,
-    QInputDialog,
     QLabel,
-    QListWidget,
-    QListWidgetItem,
     QMessageBox,
     QProgressDialog,
-    QPushButton,
-    QScrollArea,
     QVBoxLayout,
     QWidget,
 )
 
-from awesomeui.controls import IOSSearchEmpty, IOSSectionHeader, IOSSettingsAction
-from awesomeui.liquid.choice_editor import GlassComboBox as QComboBox
-from awesomeui.liquid.controls import PAGE_BOTTOM_INSET, LiquidCard, LiquidSwitch
 from src.controllers.hotload import HotLoad
 from src.controllers.preset_manager import PresetManager
 from src.controllers.video_handler import set_ignore_frame_limit
 from src.devicemanagement.device_capabilities import device_os_name
 from src.exceptions.nugget_exception import NuggetException
 from src.gui.dialogs.confirmation import ask_confirmation
+from src.gui.ios.settings_model import (
+    ACCENT,
+    ACTION,
+    BUTTONS,
+    COLLAPSE,
+    COMBO,
+    LIST,
+    NOTE,
+    SECTION,
+    SWITCH,
+    TEXTFIELD,
+    VALUE,
+    SettingsListModel,
+    SettingsRow,
+)
+from src.gui.ios.settings_qml import SettingsController, SettingsListView
 from src.gui.pages.main.settings import available_languages
-from src.gui.theme import AccentPicker, ColorThemeManager, t, theme_icon
+from src.gui.theme import ColorThemeManager
+from src.gui.theme.accent_picker import _ACCENT_NAMES
+from src.gui.theme.colors import ACCENT_PRESETS
 from src.gui.thread_workers.apply_worker import ResetPairingThread
-from src.gui.widgets import IOSCollapsibleSection, IOSSearchField
+from src.gui.widgets import IOSSearchField
 from src.tweaks.tweaks import TweakID, tweaks
 
 
-def _searchable_text(widget) -> str:
-    """All label/button text under ``widget`` (and its own), one tree walk.
-
-    The index used to call ``findChildren`` twice (once for QLabel, once for
-    QAbstractButton) on every row, i.e. two full subtree walks per node.
-    """
-    parts = [item.text() for item in widget.findChildren(QWidget)
-             if isinstance(item, (QLabel, QAbstractButton))]
-    if isinstance(widget, (QLabel, QAbstractButton)):
-        parts.append(widget.text())
-    return ' '.join(parts)
-
-
-def _fade_in_row(widget, owner, animations: list, delay: int) -> None:
-    """Fade a freshly inserted list row in after ``delay`` milliseconds.
-
-    The effect belongs to the row and dies with it (``QListWidget.clear()`` on
-    a history refresh), while the animation is parented to the long-lived page
-    and may outlive its target. Starting such a targetless animation is a Qt
-    warning, so the deferred start verifies the target is still there.
-    """
-    effect = QGraphicsOpacityEffect(widget)
-    widget.setGraphicsEffect(effect)
-    effect.setOpacity(0.0)
-    animation = QPropertyAnimation(effect, b"opacity", owner)
-    animation.setStartValue(0.0)
-    animation.setEndValue(1.0)
-    animation.setDuration(220)
-    animation.setEasingCurve(QEasingCurve.Type.OutCubic)
-    animations.append(animation)
-
-    def start():
-        try:
-            if animation.targetObject() is not None:
-                animation.start()
-        except RuntimeError:
-            # The page itself is gone (shutdown); the timer is just late.
-            pass
-
-    QTimer.singleShot(delay, start)
-
-
-def _cancel_row_fades(animations: list) -> None:
-    """Stop and release the pending row fades before their rows are removed."""
-    for animation in animations:
-        try:
-            animation.stop()
-            animation.deleteLater()
-        except RuntimeError:
-            pass
-    animations.clear()
+def _tr(text: str) -> str:
+    return QCoreApplication.translate("Nugget", text)
 
 
 class IOSSettingsPage(QWidget):
@@ -104,377 +63,456 @@ class IOSSettingsPage(QWidget):
         self.setObjectName("iosContainer")
         self.setFocusPolicy(Qt.ClickFocus)
         self._first_show = True
-        self.lang_indexes = []
+        self.lang_indexes: list[str] = []
         self.preset_manager = PresetManager()
         self._tm = ColorThemeManager.instance()
-        from src.gui.ios.visibility_batch import VisibilityBatch
-        # Search filters hundreds of rows at once; the batch keeps the page
-        # from relaying out and repainting after every setVisible.
-        self._visibility_batch = VisibilityBatch(self)
+        self._applied_theme_revision = self._tm.revision
+        self._hotload = HotLoad(self.window.settings)
+
+        self._all_rows: list[SettingsRow] = []
+        self._rows: dict[str, SettingsRow] = {}
+        self._advanced_expanded = bool(
+            self.window.settings.value("advanced_settings_expanded", False, type=bool))
+        self._history_built = False
+        self._history_query = ""
+        self._history_mode = "all"
+        self._history_result = "all"
+        self._reset_pairing_thread = None
+        self._pb_rebuild_thread = None
+
+        # The PosterBoard wizard writes its status into a QLabel; keep one as
+        # an off-screen data holder so the wizard's API stays unchanged.
+        self.pb_db_lbl = QLabel(_tr("sqlite: None"), self)
+        self.pb_db_lbl.hide()
+
+        self._developer = None
+        if not getattr(sys, "frozen", False):
+            from src.gui.ios.developer import DeveloperWatcher
+
+            self._developer = DeveloperWatcher(self.window, self)
+            self._developer.statusChanged.connect(self._on_developer_status)
+            self._developer.autoReloadChanged.connect(self._sync_developer_row)
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
 
         self.search = IOSSearchField(self)
-        self.search.setPlaceholderText(QCoreApplication.translate("Nugget", "Search settings…"))
+        self.search.setPlaceholderText(_tr("Search settings…"))
         self.search.setAccessibleName(self.search.placeholderText())
         search_wrap = QWidget(self)
         search_layout = QVBoxLayout(search_wrap)
-        search_layout.setContentsMargins(16, 16, 16, 0)
+        search_layout.setContentsMargins(16, 16, 16, 8)
         search_layout.addWidget(self.search)
         layout.addWidget(search_wrap)
-        self.search_empty = IOSSearchEmpty(self)
-        layout.addWidget(self.search_empty)
 
-        self._scroll = QScrollArea()
-        self._scroll.setWidgetResizable(True)
-        self.scroll_area = self._scroll
-        content = QWidget()
-        self._scroll.setWidget(content)
-        layout.addWidget(self._scroll)
+        self.model = SettingsListModel(self)
+        self.controller = SettingsController(self, self)
+        self.view = SettingsListView(self.model, self.controller, self)
+        layout.addWidget(self.view, 1)
+        self.view.set_whole_card_toggle(bool(
+            self.window.settings.value("tweak_click_anywhere", False, type=bool)))
 
-        self.content_layout = QVBoxLayout(content)
-        self.content_layout.setContentsMargins(16, 16, 16, PAGE_BOTTOM_INSET)
-        self.content_layout.setSpacing(10)
+        self._build_rows()
+        self.model.set_rows(self._all_rows)
+        self.search.connect_filter(self._apply_filter)
+        self._retheme()
+
+    # ------------------------------------------------------------------
+    # rows
+    # ------------------------------------------------------------------
+
+    def _add(self, row: SettingsRow) -> SettingsRow:
+        self._all_rows.append(row)
+        if row.key:
+            self._rows[row.key] = row
+        return row
+
+    def _add_section(self, title: str, owner: str = "") -> SettingsRow:
+        return self._add(SettingsRow(
+            SECTION, key="section:" + title, title=title, owner=owner))
+
+    def _add_switch(self, key: str, title: str, checked: bool,
+                    owner: str = "", subtitle: str = "") -> SettingsRow:
+        return self._add(SettingsRow(
+            SWITCH, key=key, title=title, subtitle=subtitle,
+            checked=bool(checked), owner=owner))
+
+    def _build_rows(self) -> None:
+        """(Re)build every row from the current state.
+
+        Also runs after a language change: the titles are translated when the
+        rows are created, and QML has no widget tree for the live-translation
+        pass to walk.
+        """
+        self._all_rows = []
+        self._rows = {}
+        self.lang_indexes = []
+
+        pref = self.window.device_manager.pref_manager
+        settings = self.window.settings
+
+        self._switch_handlers = {
+            "simple_glass": self._on_simple_glass_toggled,
+            "click_anywhere": self._on_tweak_click_anywhere_toggled,
+            "hotload": self._hotload.set_enabled,
+            "incompatible_tweaks": self._on_incompatible_tweaks_toggled,
+            "auto_reboot": self._setting_handler("auto_reboot"),
+            "ignore_pb_frame_limit": self._on_ignore_pb_frame_limit,
+            "disable_tendies_limit": self._setting_handler("disable_tendies_limit"),
+            "auto_refresh_posterboard": self._setting_handler("auto_refresh_posterboard"),
+            "use_backup_cache": self._on_backup_cache_toggled,
+            "use_afc_media": self._on_afc_media_toggled,
+            "skip_setup": self._setting_handler("skip_setup"),
+        }
+        if self._developer is not None:
+            self._switch_handlers["developer_autoreload"] = self._on_developer_autoreload
+
+        self._action_handlers = {
+            "reset_pairing": self._on_reset_pairing_clicked,
+            "mobile_helper": self._on_mobile_helper_clicked,
+            "pb_get_db": self._on_pb_get_db,
+            "pb_select_db": self._on_pb_select_db,
+            "pb_rebuild": self._on_pb_rebuild,
+            "restore_data": self._on_restore_data_clicked,
+            "app_log": self.window.ios_home.open_logs,
+            "about": self.show_about,
+        }
+        if self._developer is not None:
+            self._action_handlers["developer_restart"] = self._developer.restart
+
+        self._button_handlers = {
+            "backup_location": [self._on_backup_location_browse,
+                                self._on_backup_location_reset],
+            "data_migration": [self._on_migrate_data_clicked],
+            "saved_ids": [self._on_clear_saved_ids, self._on_remove_selected_id],
+        }
+
+        self._option_handlers = {
+            "language": self._on_lang_selected,
+            "accent": self._on_accent_selected,
+            "history_mode": self._on_history_mode_selected,
+            "history_result": self._on_history_result_selected,
+        }
 
         # --- Appearance ---
-        self.content_layout.addWidget(IOSSectionHeader(QCoreApplication.translate("Nugget", "Appearance")))
+        self._add_section(_tr("Appearance"))
+        accent_names = list(ACCENT_PRESETS)
+        accent_labels = [
+            _tr(_ACCENT_NAMES.get(name, name.capitalize())) for name in accent_names]
+        current = self._tm.accent_name
+        self._add(SettingsRow(
+            ACCENT, key="accent", title=_tr("Accent Color"),
+            value=accent_labels[accent_names.index(current)]
+            if current in accent_names else "",
+            items=accent_labels,
+            colors=[ACCENT_PRESETS[name][0] for name in accent_names]))
 
-        accent_row_card = LiquidCard()
-        accent_row = QHBoxLayout(accent_row_card)
-        accent_row.setContentsMargins(16, 12, 16, 12)
-        accent_row.setSpacing(12)
-        accent_label = QLabel(QCoreApplication.translate("Nugget", "Accent Color"))
-        self._style_label(accent_label, 'row_title')
-        accent_label.setWordWrap(True)
-        accent_row.addWidget(accent_label, 1)
-        self._accent_picker = AccentPicker()
-        accent_row.addWidget(self._accent_picker)
-        self.content_layout.addWidget(accent_row_card)
+        # --- Interface ---
+        self._add_section(_tr("Interface"))
+        self._add_switch(
+            "simple_glass", _tr("Simple Glass (Experimental)"),
+            settings.value("liquid/simple_glass", False, type=bool))
+        self._add_switch(
+            "click_anywhere", _tr("Tap anywhere on cards to toggle switches"),
+            settings.value("tweak_click_anywhere", False, type=bool))
 
-        # --- Interface (merged from the liquid "App Settings" drawer) ---
-        self.content_layout.addWidget(IOSSectionHeader(QCoreApplication.translate("Nugget", "Interface")))
-        self._make_interface_rows()
+        # --- Safety ---
+        self._add_section(_tr("Safety"))
+        self._add_switch(
+            "hotload", _tr("Apply automatic safety rules (warns on dangerous features)"),
+            self._hotload.is_enabled())
+        self._add_switch(
+            "incompatible_tweaks", _tr("Enable incompatible tweaks"),
+            settings.value("enable_incompatible_tweaks", False, type=bool))
 
-        # TEMP: Classic UI removed — the "iOS-style Interface" and "Show
-        # Sidebar" switches are gone with them; the app is pinned to the
-        # sidebar-less iOS interface until Classic returns.
+        # --- App Language ---
+        self._add_section(_tr("App Language"))
+        language_options = []
+        for language, code in available_languages.items():
+            self.lang_indexes.append(code)
+            language_options.append(_tr(language))
+        if settings.contains("locale_code"):
+            try:
+                lang_index = self.lang_indexes.index(
+                    settings.value("locale_code", "", type=str) or "")
+            except ValueError:
+                lang_index = 0
+        else:
+            lang_index = 0
+        self._add(SettingsRow(
+            COMBO, key="language", title=_tr("App Language"),
+            options=language_options,
+            value=language_options[lang_index] if language_options else ""))
 
-        # HotLoad safety rules
-        self.content_layout.addWidget(
-            IOSSectionHeader(QCoreApplication.translate("Nugget", "Safety")))
-        self._hotload = HotLoad(self.window.settings)
-        self._make_switch(
-            QCoreApplication.translate("Nugget",
-                "Apply automatic safety rules (warns on dangerous features)"),
-            self._hotload.is_enabled(),
-            self._make_hotload_handler(),
-        )
+        # --- Device ---
+        self._add_section(_tr("Device"))
+        self._add_switch(
+            "auto_reboot", _tr("Auto Reboot After Applying"), pref.auto_reboot)
+        self._add(SettingsRow(
+            ACTION, key="reset_pairing", title=_tr("Reset Device Pairing")))
+        self._add(SettingsRow(
+            ACTION, key="mobile_helper", title=_tr("GoldenNugget Mobile Helper"),
+            subtitle=_tr("Install GoldenNugget Mobile on the iPhone and export the "
+                         "pairing file into it.")))
 
-        self.incompatible_tweaks_switch = self._make_switch(
-            QCoreApplication.translate("Nugget", "Enable incompatible tweaks"),
-            self.window.settings.value("enable_incompatible_tweaks", False, type=bool),
-            self._on_incompatible_tweaks_toggled,
-        )
+        # --- Backup ---
+        self._add_section(_tr("Backup"))
+        self._add_switch(
+            "use_backup_cache", _tr("Use Fast Backup Cache (Experimental)"),
+            pref.use_backup_cache)
+        self._add_switch(
+            "use_afc_media", _tr("Backup Photos Over AFC (Parallel)"),
+            pref.use_afc_media)
+        custom_dir = self._custom_backup_dir_value()
+        self._add(SettingsRow(
+            VALUE, key="backup_location", title=_tr("Backup/Cache Location"),
+            value=custom_dir if custom_dir else self._default_backup_dir_text(),
+            subtitle=_tr(
+                "The protective backup cache, AFC media cache and temporary "
+                "backup/restore files for iOS 27 are stored in this folder. "
+                "Useful when the system drive is small (e.g. C: 28 GB)."),
+            buttons=[_tr("Browse")] + ([_tr("Reset to Default")] if custom_dir else [])))
+        from src.gui.dialogs.data_migration import migration_pending
 
-        # Language
-        self.content_layout.addWidget(IOSSectionHeader(QCoreApplication.translate("Nugget", "App Language")))
-        self._make_language_row()
+        if migration_pending():
+            self._add(SettingsRow(
+                BUTTONS, key="data_migration", title=_tr("Move User Data"),
+                subtitle=_tr(
+                    "Presets, wallpapers, backups and history are still in the old "
+                    "GoldenNugget folder. Move them into the new one."),
+                buttons=[_tr("Move Now")]))
+        self._add(SettingsRow(
+            ACTION, key="restore_data", title=_tr("Restore Data From Backup"),
+            subtitle=_tr(
+                "Restore photos, messages, contacts and settings from the last "
+                "protective backup. Applied tweaks and wallpapers are kept.")))
 
-        # Device
-        self.content_layout.addWidget(IOSSectionHeader(QCoreApplication.translate("Nugget", "Device")))
-        pref = self.window.device_manager.pref_manager
+        # --- Setup ---
+        self._add_section(_tr("Setup"))
+        self._add_switch(
+            "skip_setup", _tr("Skip Setup * (non-exploit files only)"), pref.skip_setup)
 
-        self._make_switch(
-            QCoreApplication.translate("Nugget", "Auto Reboot After Applying"),
-            pref.auto_reboot,
-            self._make_setting_handler("auto_reboot"),
-        )
+        # --- Advanced (collapsed) ---
+        self._add(SettingsRow(
+            COLLAPSE, key="advanced", title=_tr("Advanced"),
+            expanded=self._advanced_expanded))
+        self._add_section(_tr("PosterBoard"), owner="advanced")
+        self._add_switch(
+            "ignore_pb_frame_limit", _tr("Ignore Posterboard Frame Limit"),
+            settings.value("ignore_pb_frame_limit", False, type=bool), owner="advanced")
+        self._add_switch(
+            "disable_tendies_limit", _tr("Disable Tendies Limit"),
+            pref.disable_tendies_limit, owner="advanced")
+        self._add_switch(
+            "auto_refresh_posterboard", _tr("Force PosterBoard Refresh"),
+            pref.auto_refresh_posterboard, owner="advanced")
 
-        reset_pairing_btn = IOSSettingsAction(QCoreApplication.translate("Nugget", "Reset Device Pairing"))
-        reset_pairing_btn.clicked.connect(self._on_reset_pairing_clicked)
-        self.content_layout.addWidget(reset_pairing_btn)
+        self._add_section(_tr("PosterBoard Database"), owner="advanced")
+        self._add(SettingsRow(
+            VALUE, key="pb_database", title=_tr("Database"),
+            value=self.pb_db_lbl.text(), owner="advanced"))
+        self._add(SettingsRow(
+            ACTION, key="pb_get_db", title=_tr("Get Database from Device"),
+            owner="advanced"))
+        self._add(SettingsRow(
+            ACTION, key="pb_select_db", title=_tr("Select Database File"),
+            owner="advanced"))
+        self._add(SettingsRow(
+            ACTION, key="pb_rebuild", title=_tr("Rebuild Database (Clownfish)"),
+            owner="advanced"))
+        saved_ids = tweaks[TweakID.PosterBoard].config_manager.saved_items
+        self._add(SettingsRow(
+            LIST, key="saved_ids", title=_tr("Saved Configuration IDs"),
+            items=[item.to_str() for item in saved_ids] or [
+                QCoreApplication.translate("MainWindow", "None")],
+            enabled=bool(saved_ids),
+            buttons=[_tr("Clear"), _tr("Remove Selected")], owner="advanced"))
 
-        mobile_helper_btn = IOSSettingsAction(
-            QCoreApplication.translate("Nugget", "GoldenNugget Mobile Helper"))
-        mobile_helper_btn.setToolTip(QCoreApplication.translate(
-            "Nugget",
-            "Install GoldenNugget Mobile on the iPhone and export the "
-            "pairing file into it."))
-        mobile_helper_btn.clicked.connect(self._on_mobile_helper_clicked)
-        self.content_layout.addWidget(mobile_helper_btn)
+        # --- Developer (source builds only) ---
+        if self._developer is not None:
+            self._add_section(_tr("Developer"))
+            self._add_switch(
+                "developer_autoreload", _tr("Auto Reload (For changes)"),
+                self._developer.autoReload)
+            self._add(SettingsRow(
+                ACTION, key="developer_restart", title=_tr("Restart app")))
+            self._add(SettingsRow(NOTE, key="developer_status", title=""))
 
+        # --- Support / About ---
+        self._add_section(_tr("Support"))
+        self._add(SettingsRow(ACTION, key="app_log", title=_tr("App Log")))
+        self._add_section(_tr("About"))
+        self._add(SettingsRow(ACTION, key="about", title=_tr("About GoldenNugget")))
 
-        standard_layout = self.content_layout
-        self.advanced_section = IOSCollapsibleSection(
-            QCoreApplication.translate("Nugget", "Advanced"),
-            expanded=self.window.settings.value('advanced_settings_expanded', False, type=bool))
-        self.advanced_section.header.setFocusPolicy(Qt.StrongFocus)
-        self.advanced_section.toggled.connect(self._on_advanced_toggled)
-        self._advanced_search_state = None
-        self.content_layout = self.advanced_section.body_layout
-        # PosterBoard
-        self.content_layout.addWidget(IOSSectionHeader(QCoreApplication.translate("Nugget", "PosterBoard")))
+        if self._history_built:
+            self._add_history_rows()
 
-        self._make_switch(
-            QCoreApplication.translate("Nugget", "Ignore Posterboard Frame Limit"),
-            self.window.settings.value("ignore_pb_frame_limit", False, type=bool),
-            lambda checked: (
-                set_ignore_frame_limit(checked),
-                self.window.settings.setValue("ignore_pb_frame_limit", checked),
-                self.window._sync_settings(),
-            ),
-        )
+    def _rebuild_rows(self) -> None:
+        self._build_rows()
+        self.model.set_rows(self._all_rows)
+        self._apply_filter()
+        if self._history_built:
+            self._refresh_history()
 
-        self._make_switch(
-            QCoreApplication.translate("Nugget", "Disable Tendies Limit"),
-            pref.disable_tendies_limit,
-            self._make_setting_handler("disable_tendies_limit"),
-        )
+    # ------------------------------------------------------------------
+    # filtering / navigation / theme
+    # ------------------------------------------------------------------
 
-        self._make_switch(
-            QCoreApplication.translate("Nugget", "Force PosterBoard Refresh"),
-            pref.auto_refresh_posterboard,
-            self._make_setting_handler("auto_refresh_posterboard"),
-        )
+    def _apply_filter(self, *_args) -> None:
+        query = self.search.text()
+        self.model.set_filter(query)
+        self.view.set_empty_hint(
+            _tr("No settings match your search.") if query.strip() else "")
 
-        self._make_pb_setup_section()
+    def nav_categories(self) -> list:
+        categories = []
+        for row in self._all_rows:
+            if row.kind == COLLAPSE or (row.kind == SECTION and not row.owner):
+                categories.append((row.title, lambda key=row.key:
+                                   self.jump_to_category(key)))
+        return categories
 
-        self.content_layout = standard_layout
+    def jump_to_category(self, key: str) -> None:
+        row = self._rows.get(key)
+        if row is None:
+            return
+        if row.kind == COLLAPSE and not row.expanded:
+            self._on_section_expanded(key, True)
+        for index, candidate in enumerate(self.model.rows()):
+            if candidate is row:
+                self.view.jump_to_row(index)
+                return
 
-        # Backup
-        self.content_layout.addWidget(IOSSectionHeader(QCoreApplication.translate("Nugget", "Backup")))
+    def _retheme(self) -> None:
+        self._sync_accent_row()
+        self.view.apply_theme()
+        self._applied_theme_revision = self._tm.revision
 
-        cache_switch = self._make_switch(
-            QCoreApplication.translate("Nugget", "Use Fast Backup Cache (Experimental)"),
-            pref.use_backup_cache,
-            lambda checked: self._on_backup_cache_toggled(checked, cache_switch),
-        )
-
-        afc_media_switch = self._make_switch(
-            QCoreApplication.translate("Nugget", "Backup Photos Over AFC (Parallel)"),
-            pref.use_afc_media,
-            lambda checked: self._on_afc_media_toggled(checked, afc_media_switch),
-        )
-
-        self.content_layout = standard_layout
-        self._make_backup_location_row()
-        self._make_data_migration_row()
-
-        restore_btn = IOSSettingsAction(
-            QCoreApplication.translate("Nugget", "Restore Data From Backup"))
-        restore_btn.setToolTip(QCoreApplication.translate(
-            "Nugget",
-            "Restore photos, messages, contacts and settings from the last "
-            "protective backup. Applied tweaks and wallpapers are kept."))
-        restore_btn.clicked.connect(self._on_restore_data_clicked)
-        self.content_layout.addWidget(restore_btn)
-
-        # Setup
-        self.content_layout.addWidget(IOSSectionHeader(QCoreApplication.translate("Nugget", "Setup")))
-
-        self.skip_setup_switch = self._make_switch(
-            QCoreApplication.translate("Nugget", "Skip Setup * (non-exploit files only)"),
-            pref.skip_setup,
-            self._make_setting_handler("skip_setup"),
-        )
-
-        self.content_layout = standard_layout
-        self.content_layout.addWidget(self.advanced_section)
-        if not getattr(sys, 'frozen', False):
-            from src.gui.ios.developer import DeveloperPanel
-            self.content_layout.addWidget(IOSSectionHeader(self.tr("Developer")))
-            developer_card = LiquidCard()
-            developer_layout = QVBoxLayout(developer_card)
-            developer_layout.setContentsMargins(4, 4, 4, 4)
-            self.developer_panel = DeveloperPanel(self.window, developer_card)
-            developer_layout.addWidget(self.developer_panel)
-            self.content_layout.addWidget(developer_card)
-        self.content_layout.addWidget(IOSSectionHeader(self.tr("Support")))
-        self.app_log_btn = IOSSettingsAction(self.tr("App Log"))
-        self.app_log_btn.clicked.connect(self.window.ios_home.open_logs)
-        self.content_layout.addWidget(self.app_log_btn)
-        # About
-        self.content_layout.addWidget(IOSSectionHeader(QCoreApplication.translate("Nugget", "About")))
-
-        about_btn = IOSSettingsAction(QCoreApplication.translate("Nugget", "About GoldenNugget"))
-        about_btn.clicked.connect(self.show_about)
-        self.content_layout.addWidget(about_btn)
-
-        self.content_layout.addStretch()
-
-        self._index_search_rows()
-        self.search.connect_filter(self._filter_settings)
-
-        self._retheme()
+    def _sync_accent_row(self) -> None:
+        row = self._rows.get("accent")
+        if row is None:
+            return
+        names = list(ACCENT_PRESETS)
+        current = self._tm.accent_name
+        row.value = row.items[names.index(current)] if current in names else ""
+        self.model.refresh_row(row)
 
     def showEvent(self, event):
         super().showEvent(event)
-        self.incompatible_tweaks_switch.blockSignals(True)
-        self.incompatible_tweaks_switch.setChecked(
-            self.window.settings.value("enable_incompatible_tweaks", False, type=bool))
-        self.incompatible_tweaks_switch.blockSignals(False)
+        if self._tm.revision != self._applied_theme_revision:
+            self._retheme()
+        row = self._rows.get("incompatible_tweaks")
+        if row is not None:
+            checked = self.window.settings.value(
+                "enable_incompatible_tweaks", False, type=bool)
+            if row.checked != checked:
+                row.checked = checked
+                self.model.refresh_row(row)
         if self._first_show:
             self._first_show = False
             self.setFocus(Qt.OtherFocusReason)
 
-    def _on_advanced_toggled(self, expanded):
-        self.window.settings.setValue('advanced_settings_expanded', expanded)
+    # ------------------------------------------------------------------
+    # actions coming from QML
+    # ------------------------------------------------------------------
+
+    def _on_row_toggled(self, key: str, checked: bool) -> None:
+        row = self._rows.get(key)
+        handler = self._switch_handlers.get(key)
+        if handler is None:
+            if row is not None:
+                row.checked = not checked
+                self.model.refresh_row(row)
+            return
+        result = handler(checked)
+        if row is not None:
+            row.checked = bool(checked) if result is not False else not checked
+            self.model.refresh_row(row)
+
+    def _on_row_activated(self, key: str) -> None:
+        handler = self._action_handlers.get(key)
+        if handler is not None:
+            handler()
+
+    def _on_row_button(self, key: str, index: int) -> None:
+        handlers = self._button_handlers.get(key, [])
+        if 0 <= index < len(handlers):
+            handlers[index]()
+
+    def _on_option_selected(self, key: str, index: int) -> None:
+        handler = self._option_handlers.get(key)
+        if handler is not None:
+            handler(index)
+
+    def _on_list_item_selected(self, key: str, index: int) -> None:
+        row = self._rows.get(key)
+        if row is None:
+            return
+        row.selected = index
+        self.model.refresh_row(row)
+
+    def _on_row_text(self, key: str, text: str) -> None:
+        if key == "history_search":
+            self._history_query = text
+            self._refresh_history()
+
+    def _on_section_expanded(self, key: str, expanded: bool) -> None:
+        if key != "advanced":
+            return
+        self._advanced_expanded = bool(expanded)
+        self.window.settings.setValue("advanced_settings_expanded", expanded)
         self.window.settings.sync()
+        self.model.set_expanded(key, expanded)
         pages = getattr(self.window, "ios_pages", None)
         if pages is not None and hasattr(self.window, "ios_nav"):
-            QTimer.singleShot(0, lambda: self.window._update_shared_nav(pages.currentIndex()))
+            QTimer.singleShot(
+                0, lambda: self.window._update_shared_nav(pages.currentIndex()))
 
-    def _index_search_rows(self):
-        """Index static labels/actions, excluding editable values and history entries."""
-        self._search_groups = []
-        section = None
-        for index in range(self.content_layout.count()):
-            item = self.content_layout.itemAt(index)
-            widget = item.widget()
-            if isinstance(widget, IOSSectionHeader):
-                section = (widget, [])
-                self._search_groups.append(section)
-            elif isinstance(widget, IOSCollapsibleSection):
-                self._advanced_search_groups = []
-                advanced_group = None
-                for inner_index in range(widget.body_layout.count()):
-                    child = widget.body_layout.itemAt(inner_index).widget()
-                    if isinstance(child, IOSSectionHeader):
-                        advanced_group = (child, [])
-                        self._advanced_search_groups.append(advanced_group)
-                    elif child is not None and advanced_group is not None:
-                        advanced_group[1].append((child, _searchable_text(child)))
-                self._search_groups.append((widget, [(widget.body, _searchable_text(widget.body))]))
-                section = None
-            elif widget is not None and section is not None:
-                section[1].append((widget, _searchable_text(widget)))
+    # ------------------------------------------------------------------
+    # switch handlers
+    # ------------------------------------------------------------------
 
-    def _filter_settings(self, *_args):
-        searching = bool(self.search.text().strip())
-        matches = 0
-        operations = []
-        for header, rows in self._search_groups:
-            section_matches = self.search.matches(header._title if isinstance(header, IOSCollapsibleSection)
-                                                  else header.text())
-            visible_rows = 0
-            if isinstance(header, IOSCollapsibleSection):
-                for inner_header, inner_rows in self._advanced_search_groups:
-                    inner_matches = section_matches or self.search.matches(inner_header.text())
-                    inner_count = 0
-                    for widget, text in inner_rows:
-                        visible = not searching or inner_matches or self.search.matches(text)
-                        operations.append((widget, visible))
-                        inner_count += visible
-                    operations.append((inner_header, not searching or inner_count > 0))
-                    visible_rows += inner_count
-                rows = []
-            for widget, text in rows:
-                visible = not searching or section_matches or self.search.matches(text)
-                operations.append((widget, visible))
-                visible_rows += visible
-            operations.append((header, not searching or visible_rows > 0))
-            if isinstance(header, IOSCollapsibleSection):
-                if searching and self._advanced_search_state is None:
-                    self._advanced_search_state = header.expanded
-                header.blockSignals(True)
-                if searching:
-                    header.set_expanded(True)
-                elif self._advanced_search_state is not None:
-                    header.set_expanded(self._advanced_search_state)
-                    self._advanced_search_state = None
-                header.blockSignals(False)
-                header.header.setEnabled(not searching)
-            matches += visible_rows
-        self.search_empty.setVisible(searching and matches == 0)
-        # Apply every visibility change in one batched pass: the layout stays
-        # disabled and the page is not repainted between rows. The batch is
-        # created lazily so a page built without ``__init__`` (the search
-        # regressions build a bare QWidget) still filters synchronously.
-        scroll = getattr(self, "_scroll", None)
-        target = scroll.widget() if scroll is not None else self
-        batch = getattr(self, "_visibility_batch", None)
-        if batch is None:
-            from src.gui.ios.visibility_batch import VisibilityBatch
-            batch = VisibilityBatch(target)
-            self._visibility_batch = batch
-        batch.apply(target, operations)
+    def _setting_handler(self, pref_attr: str):
+        pref = self.window.device_manager.pref_manager
 
-    def _retheme(self):
-        c = self._tm.colors
-        for widget in [*self.findChildren(QLabel), *self.findChildren(QAbstractButton)]:
-            style_key = widget.property('theme_style_key')
-            if style_key:
-                widget.setStyleSheet(t(style_key))
-        self._scroll.setStyleSheet(
-            f"background-color: {c.bg_primary}; border: none;"
-        )
-        self._accent_picker.setStyleSheet("background-color: transparent;")
-        self.app_log_btn.setIcon(theme_icon(":/icon/file-earmark-text.svg", c.text_primary))
-        if hasattr(self, '_lang_drp'):
-            self._retheme_lang_dropdown()
-        for combo in getattr(self, '_dropdowns', []):
-            self._style_dropdown(combo)
-        if hasattr(self, '_saved_ids_list'):
-            self._retheme_saved_ids_list()
-        if hasattr(self, 'history_count_lbl'):
-            self.history_count_lbl.setStyleSheet(t("value_label"))
-        # Edit-value buttons style themselves once in _make_text_row, so they
-        # need to be redone here or they keep the old palette's hover colour.
-        for button in self.findChildren(QPushButton, "settingsEditValue"):
-            button.setStyleSheet(t("tweak_info_button"))
-            button.setIcon(theme_icon(":/icon/edit-value.svg", c.text_secondary))
+        def handler(checked: bool):
+            setattr(pref, pref_attr, checked)
+            self.window.settings.setValue(pref_attr, checked)
+            sync_dependencies = getattr(self, "_sync_setting_dependencies", None)
+            if callable(sync_dependencies):
+                sync_dependencies()
+            self.window._sync_settings()
 
-    def _retheme_lang_dropdown(self):
-        self._style_dropdown(self._lang_drp)
+        return handler
 
-    def _style_dropdown(self, combo):
-        c = self._tm.colors
-        combo.setStyleSheet(f"""
-            QComboBox {{
-                background-color: {c.bg_tertiary};
-                border: 1px solid {c.border};
-                border-radius: 10px;
-                color: {c.text_primary};
-                font-size: 10.5pt;
-                padding: 8px 12px;
-                min-width: 140px;
-            }}
-            QComboBox::drop-down {{ border: none; width: 24px; }}
-            QComboBox::down-arrow {{ image: url(:/icon/chevron.down.svg); width: 12px; height: 8px; margin-right: 8px; }}
-            QComboBox QAbstractItemView {{
-                background-color: {c.bg_tertiary};
-                border: 1px solid {c.border};
-                border-radius: 10px;
-                color: {c.text_primary};
-                selection-background-color: {c.accent};
-            }}
-        """)
+    def _on_simple_glass_toggled(self, checked):
+        from PySide6.QtWidgets import QApplication
 
-    def _retheme_saved_ids_list(self):
-        c = self._tm.colors
-        self._saved_ids_list.setStyleSheet(f"""
-            QListWidget {{
-                background-color: {c.bg_input};
-                border: none;
-                border-radius: 8px;
-                color: {c.text_primary};
-                font-size: 13px;
-                padding: 4px;
-            }}
-            QListWidget::item {{ padding: 6px; }}
-            QListWidget::item:selected {{ background-color: {c.scrollbar_pressed}; color: {c.text_primary}; }}
-        """)
+        self.window.settings.setValue("liquid/simple_glass", checked)
+        QApplication.instance().setProperty("liquid_simple_glass", checked)
+        from awesomeui.liquid.controls import refresh_card_highlights
 
-    # ---------- helpers ----------
+        refresh_card_highlights()
 
-    def _style_label(self, label, key):
-        label.setProperty('theme_style_key', key)
-        label.setStyleSheet(t(key))
+    def _on_tweak_click_anywhere_toggled(self, checked):
+        self.window.settings.setValue("tweak_click_anywhere", checked)
+        self.window._sync_settings()
+        self.view.set_whole_card_toggle(checked)
+        built_page = getattr(self.window, "built_page", None)
+        if built_page is None:
+            return
+        for name in ("ios_tweaks", "ios_daemons", "ios_statusbar"):
+            page = built_page(name)
+            if page is None:
+                continue
+            content = getattr(page, "content", None)
+            if content is not None and hasattr(content, "set_whole_card_toggle"):
+                content.set_whole_card_toggle(checked)
 
     def _on_incompatible_tweaks_toggled(self, checked):
         from src.gui.ios.tweaks import IOSSectionContent
+
         self.window.settings.setValue("enable_incompatible_tweaks", checked)
         self.window.settings.setValue("incompatible_tweaks_choice_done", True)
         self.window.settings.sync()
@@ -487,60 +525,82 @@ class IOSSettingsPage(QWidget):
         if tweaks_page is not None:
             tweaks_page.rebuild()
 
-    def _make_switch(self, title: str, checked: bool, on_toggled) -> LiquidSwitch:
-        card = LiquidCard()
-        row = QHBoxLayout(card)
-        row.setContentsMargins(16, 12, 16, 12)
-        row.setSpacing(12)
-
-        label = QLabel(title)
-        self._style_label(label, 'row_title')
-        label.setWordWrap(True)
-        row.addWidget(label, 1)
-
-        switch = LiquidSwitch(checked)
-        switch.toggled.connect(on_toggled)
-        row.addWidget(switch)
-        self.content_layout.addWidget(card)
-        return switch
-
-    def _make_setting_handler(self, pref_attr: str):
-        pref = self.window.device_manager.pref_manager
-        def handler(checked: bool):
-            setattr(pref, pref_attr, checked)
-            self.window.settings.setValue(pref_attr, checked)
-            self._sync_setting_dependencies()
-            self.window._sync_settings()
-        return handler
-
-    def _make_hotload_handler(self):
-        def handler(checked: bool):
-            self._hotload.set_enabled(checked)
-        return handler
-
-    def _on_autosave_toggled(self, checked: bool):
-        """Persist the AutoSave option and re-label the home preset banner.
-
-        Nothing is written or deleted here: an existing AutoSave preset stays
-        on disk and remains loadable from the preset list, it just stops being
-        updated and loaded at startup.
-        """
-        pref = self.window.device_manager.pref_manager
-        pref.tweak_autosave = checked
-        self.window.settings.setValue("tweak_autosave", checked)
+    def _on_ignore_pb_frame_limit(self, checked):
+        set_ignore_frame_limit(checked)
+        self.window.settings.setValue("ignore_pb_frame_limit", checked)
         self.window._sync_settings()
-        try:
-            self.window._refresh_preset_widgets()
-        except Exception:
-            # a banner refresh must never break the switch itself
-            pass
+
+    def _on_backup_cache_toggled(self, checked: bool) -> bool:
+        pref = self.window.device_manager.pref_manager
+        if checked:
+            reply = ask_confirmation(
+                self.window,
+                "Enable Fast Backup Cache?",
+                "WARNING: The cached backup feature is experimental and, when it "
+                "fails, can leave your device without wallpaper data or on the "
+                "Setup screen.\n\n"
+                "Enable the fast backup cache anyway?",
+                confirm_text=_tr("Enable Cache"),
+                destructive=True)
+            if not reply:
+                return False
+        pref.use_backup_cache = checked
+        self.window.settings.setValue("use_backup_cache", checked)
+        self.window._sync_settings()
+        return True
+
+    def _on_afc_media_toggled(self, checked: bool) -> None:
+        pref = self.window.device_manager.pref_manager
+        if checked and pref.use_backup_cache:
+            QMessageBox.warning(
+                self.window,
+                _tr("Fast Backup Cache is on"),
+                _tr("The Fast Backup Cache also uses the AFC (parallel) media "
+                    "channel for photos, so this switch has no effect while the "
+                    "cache is on. Turn the cache off to use it on the standard "
+                    "backup path."))
+        pref.use_afc_media = checked
+        self.window.settings.setValue("use_afc_media", checked)
+        self.window._sync_settings()
+
+    # ------------------------------------------------------------------
+    # language / accent
+    # ------------------------------------------------------------------
+
+    def _on_lang_selected(self, index: int) -> None:
+        if not 0 <= index < len(self.lang_indexes):
+            return
+        new_lang = self.lang_indexes[index]
+        current_choice = self.window.settings.value("locale_code", "", type=str) or ""
+        row = self._rows.get("language")
+        if row is not None:
+            row.value = row.options[index]
+            self.model.refresh_row(row)
+        if new_lang != current_choice:
+            self.window.translator.set_new_language(new_lang)
+            # QML strings are translated when the rows are built.
+            self._rebuild_rows()
+
+    def _on_accent_selected(self, index: int) -> None:
+        names = list(ACCENT_PRESETS)
+        if not 0 <= index < len(names):
+            return
+        self._tm.set_accent(names[index])
+        row = self._rows.get("accent")
+        if row is not None:
+            row.value = row.items[index]
+            self.model.refresh_row(row)
+
+    # ------------------------------------------------------------------
+    # device rows
+    # ------------------------------------------------------------------
 
     def _on_reset_pairing_clicked(self):
         if self.window.device_manager.data_singleton.current_device is None:
             QMessageBox.information(
                 self.window,
-                QCoreApplication.translate("Nugget", "Pairing Reset"),
-                QCoreApplication.translate("Nugget", "No device selected."),
+                _tr("Pairing Reset"),
+                _tr("No device selected."),
             )
             return
         current = getattr(self, "_reset_pairing_thread", None)
@@ -568,136 +628,56 @@ class IOSSettingsPage(QWidget):
             pass
 
     def _on_reset_pairing_done(self, ok: bool, error: str):
-        title = QCoreApplication.translate("Nugget", "Pairing Reset")
+        title = _tr("Pairing Reset")
         if ok:
             QMessageBox.information(
                 self.window,
                 title,
-                QCoreApplication.translate(
-                    "Nugget", "Your device's pairing was successfully reset. "
-                    "Refresh the device list before applying.")
-            )
+                _tr("Your device's pairing was successfully reset. "
+                    "Refresh the device list before applying."))
         else:
             QMessageBox.critical(
                 self.window,
                 title,
-                QCoreApplication.translate(
-                    "Nugget", "Failed to reset device pairing: %1").replace("%1", error)
-            )
+                _tr("Failed to reset device pairing: %1").replace("%1", error))
 
     def _on_mobile_helper_clicked(self):
         self.window.show_ios_page(16)
 
-    def _on_restore_data_clicked(self):
-        reply = ask_confirmation(self.window,
-            "Restore Data From Backup?",
-            "This restores photos, messages, contacts and settings from the "
-            "last protective backup on this computer.\n\n"
-            "Applied tweaks and GoldenNugget wallpapers are KEPT.\n\n"
-            "Make sure the iPhone is connected, unlocked and awake, "
-            "then do you want to continue?",
-            confirm_text=QCoreApplication.translate("Nugget", "Restore Data"))
-        if not reply:
-            return
-        self.window._start_cache_restore()
-
-    def _on_backup_cache_toggled(self, checked: bool, switch):
-        pref = self.window.device_manager.pref_manager
-        if checked:
-            reply = ask_confirmation(
-                self.window,
-                "Enable Fast Backup Cache?",
-                "WARNING: The cached backup feature is experimental and, when it "
-                "fails, can leave your device without wallpaper data or on the "
-                "Setup screen.\n\n"
-                "Enable the fast backup cache anyway?",
-                confirm_text=QCoreApplication.translate("Nugget", "Enable Cache"),
-                destructive=True)
-            if not reply:
-                switch.blockSignals(True)
-                switch.setChecked(False)
-                switch.blockSignals(False)
-                return
-        pref.use_backup_cache = checked
-        self.window.settings.setValue("use_backup_cache", checked)
-        self.window._sync_settings()
-
-    def _on_afc_media_toggled(self, checked: bool, switch):
-        pref = self.window.device_manager.pref_manager
-        if checked and pref.use_backup_cache:
-            QMessageBox.warning(
-                self.window,
-                QCoreApplication.translate("Nugget", "Fast Backup Cache is on"),
-                QCoreApplication.translate(
-                    "Nugget",
-                    "The Fast Backup Cache also uses the AFC (parallel) media "
-                    "channel for photos, so this switch has no effect while the "
-                    "cache is on. Turn the cache off to use it on the standard "
-                    "backup path."),
-            )
-        pref.use_afc_media = checked
-        self.window.settings.setValue("use_afc_media", checked)
-        self.window._sync_settings()
+    # ------------------------------------------------------------------
+    # backup rows
+    # ------------------------------------------------------------------
 
     def _custom_backup_dir_value(self) -> str:
         try:
-            return str(self.window.settings.value("backup_storage_dir", "", type=str)).strip()
+            return str(self.window.settings.value(
+                "backup_storage_dir", "", type=str)).strip()
         except Exception:
             return ""
 
     def _default_backup_dir_text(self) -> str:
         try:
             from src.restore.storage import cache_base
+
             return str(cache_base())
         except Exception:
-            return QCoreApplication.translate("Nugget", "Default (system drive)")
+            return _tr("Default (system drive)")
 
-    def _make_backup_location_row(self):
-        card = LiquidCard()
-        row = QVBoxLayout(card)
-        row.setContentsMargins(16, 12, 16, 12)
-        row.setSpacing(8)
-
-        title = QLabel(QCoreApplication.translate("Nugget", "Backup/Cache Location"))
-        self._style_label(title, 'row_title')
-        row.addWidget(title)
-
+    def _refresh_backup_location_row(self) -> None:
+        row = self._rows.get("backup_location")
+        if row is None:
+            return
         custom = self._custom_backup_dir_value()
-        self.backup_location_lbl = QLabel(
-            custom if custom else self._default_backup_dir_text())
-        self.backup_location_lbl.setWordWrap(True)
-        self._style_label(self.backup_location_lbl, 'muted_caption')
-        row.addWidget(self.backup_location_lbl)
-
-        hint = QLabel(QCoreApplication.translate(
-            "Nugget",
-            "The protective backup cache, AFC media cache and temporary "
-            "backup/restore files for iOS 27 are stored in this folder. "
-            "Useful when the system drive is small (e.g. C: 28 GB)."))
-        hint.setWordWrap(True)
-        self._style_label(hint, 'small_hint')
-        row.addWidget(hint)
-
-        btns = QHBoxLayout()
-        browse_btn = self._make_mini_button(
-            QCoreApplication.translate("Nugget", "Browse"))
-        browse_btn.clicked.connect(self._on_backup_location_browse)
-        btns.addWidget(browse_btn)
-        if custom:
-            reset_btn = self._make_mini_button(
-                QCoreApplication.translate("Nugget", "Reset to Default"))
-            reset_btn.clicked.connect(self._on_backup_location_reset)
-            btns.addWidget(reset_btn)
-        btns.addStretch()
-        row.addLayout(btns)
-
-        self.content_layout.addWidget(card)
+        row.value = custom if custom else self._default_backup_dir_text()
+        row.buttons = ([_tr("Browse")]
+                       + ([_tr("Reset to Default")] if custom else []))
+        self.model.refresh_row(row)
 
     def _on_backup_location_browse(self):
         current = self._custom_backup_dir_value()
         folder = QFileDialog.getExistingDirectory(
             self.window,
-            QCoreApplication.translate("Nugget", "Choose Backup/Cache Location"),
+            _tr("Choose Backup/Cache Location"),
             current if current else str(Path.home()),
         )
         if not folder:
@@ -711,313 +691,249 @@ class IOSSettingsPage(QWidget):
         self.window._sync_settings()
         self._refresh_backup_location_row()
 
-    def _refresh_backup_location_row(self):
-        custom = self._custom_backup_dir_value()
-        if hasattr(self, "backup_location_lbl"):
-            self.backup_location_lbl.setText(
-                custom if custom else self._default_backup_dir_text())
-
-    # -- user data migration ------------------------------------------------ #
-
-    def _make_data_migration_row(self):
-        """Offer the one-time move when an old data folder is still around."""
-        from src.gui.dialogs.data_migration import migration_pending
-        if not migration_pending():
+    def _on_restore_data_clicked(self):
+        reply = ask_confirmation(
+            self.window,
+            "Restore Data From Backup?",
+            "This restores photos, messages, contacts and settings from the "
+            "last protective backup on this computer.\n\n"
+            "Applied tweaks and GoldenNugget wallpapers are KEPT.\n\n"
+            "Make sure the iPhone is connected, unlocked and awake, "
+            "then do you want to continue?",
+            confirm_text=_tr("Restore Data"))
+        if not reply:
             return
-        card = LiquidCard()
-        row = QVBoxLayout(card)
-        row.setContentsMargins(16, 12, 16, 12)
-        row.setSpacing(8)
+        self.window._start_cache_restore()
 
-        title = QLabel(QCoreApplication.translate("Nugget", "Move User Data"))
-        self._style_label(title, 'row_title')
-        row.addWidget(title)
-
-        hint = QLabel(QCoreApplication.translate(
-            "Nugget",
-            "Presets, wallpapers, backups and history are still in the old "
-            "GoldenNugget folder. Move them into the new one."))
-        hint.setWordWrap(True)
-        self._style_label(hint, 'small_hint')
-        row.addWidget(hint)
-
-        btns = QHBoxLayout()
-        migrate_btn = self._make_mini_button(
-            QCoreApplication.translate("Nugget", "Move Now"))
-        migrate_btn.clicked.connect(self._on_migrate_data_clicked)
-        btns.addWidget(migrate_btn)
-        btns.addStretch()
-        row.addLayout(btns)
-
-        self._migration_card = card
-        self.content_layout.addWidget(card)
+    # ------------------------------------------------------------------
+    # user data migration
+    # ------------------------------------------------------------------
 
     def _on_migrate_data_clicked(self):
         from src.gui.dialogs.data_migration import migrate_now, restart_application
+
         if not migrate_now(self.window):
             return
         self.window._sync_settings()
-        # The card only describes a pending move; drop it once there is none.
-        card = getattr(self, "_migration_card", None)
-        if card is not None:
-            self.content_layout.removeWidget(card)
-            card.setParent(None)
-            card.deleteLater()
-            self._migration_card = None
+        # The row only describes a pending move; drop it once there is none.
+        self.model.remove_row("data_migration")
+        self._rows.pop("data_migration", None)
+        self._all_rows = [row for row in self._all_rows
+                          if row.key != "data_migration"]
         # Every path in this process was resolved against the old folder, so
         # continue in a fresh process rather than half-switched.
         if not restart_application():
             QMessageBox.warning(
                 self,
-                QCoreApplication.translate("Nugget", "Restart GoldenNugget"),
-                QCoreApplication.translate(
-                    "Nugget",
-                    "Your data was moved. Restart GoldenNugget to use the new "
+                _tr("Restart GoldenNugget"),
+                _tr("Your data was moved. Restart GoldenNugget to use the new "
                     "folder."))
 
-    def _make_text_row(self, title: str, current: str, on_submit):
-        c = self._tm.colors
-        card = LiquidCard()
-        row = QHBoxLayout(card)
-        row.setContentsMargins(16, 12, 16, 12)
-        row.setSpacing(12)
+    # ------------------------------------------------------------------
+    # PosterBoard database
+    # ------------------------------------------------------------------
 
-        label = QLabel(title)
-        self._style_label(label, 'row_title')
-        row.addWidget(label, 1)
-
-        self.org_value_lbl = QLabel(current if current else QCoreApplication.translate("MainWindow", "None"))
-        self._style_label(self.org_value_lbl, 'value_label')
-        row.addWidget(self.org_value_lbl)
-
-        edit_btn = QPushButton(self)
-        edit_btn.setObjectName("settingsEditValue")
-        edit_btn.setFixedSize(44, 36)
-        edit_btn.setIcon(theme_icon(":/icon/edit-value.svg", c.text_secondary))
-        edit_btn.setIconSize(QSize(19, 19))
-        edit_btn.setStyleSheet(t("tweak_info_button"))
-        edit_btn.setCursor(Qt.PointingHandCursor)
-        edit_btn.setToolTip(QCoreApplication.translate("Nugget", "Edit organization name"))
-        edit_btn.setAccessibleName(edit_btn.toolTip())
-        edit_btn.clicked.connect(lambda: self._on_text_row_edit(title, on_submit))
-        row.addWidget(edit_btn)
-
-        self.content_layout.addWidget(card)
-        return card
-
-    def _on_text_row_edit(self, title: str, on_submit):
-        dialog = QInputDialog(self)
-        dialog.setWindowTitle(title)
-        dialog.setLabelText(QCoreApplication.translate("Nugget", "Enter value:"))
-        dialog.setTextValue(self.window.device_manager.pref_manager.organization_name)
-        dialog.setStyleSheet(t("text_input_dialog"))
-        if dialog.exec() == QDialog.Accepted:
-            text = dialog.textValue()
-            on_submit(text)
-            self.org_value_lbl.setText(text if text else QCoreApplication.translate("MainWindow", "None"))
-
-    def _on_org_name_edited(self, text: str):
-        pref = self.window.device_manager.pref_manager
-        pref.organization_name = text
-        self.window.settings.setValue("organization_name", text)
-        self.window._sync_settings()
-
-    def _make_language_row(self):
-        card = LiquidCard()
-        row = QHBoxLayout(card)
-        row.setContentsMargins(16, 12, 16, 12)
-        row.setSpacing(12)
-
-        label = QLabel(QCoreApplication.translate("Nugget", "App Language"))
-        self._style_label(label, 'row_title')
-        row.addWidget(label, 1)
-
-        self.lang_drp = QComboBox()
-        self.lang_drp.setProperty('liveTranslateItems', True)
-        self._lang_drp = self.lang_drp
-        for language, code in available_languages.items():
-            self.lang_indexes.append(code)
-            self.lang_drp.addItem(QCoreApplication.translate("Nugget", language))
-        if self.window.settings.contains("locale_code"):
-            try:
-                idx = self.lang_indexes.index(self.window.settings.value('locale_code', '', type=str) or '')
-            except ValueError:
-                idx = 0
-        else:
-            idx = 0
-        self.lang_drp.setCurrentIndex(idx)
-        self.lang_drp.activated.connect(self._on_lang_selected)
-        row.addWidget(self.lang_drp)
-
-        self.content_layout.addWidget(card)
-
-    def _on_lang_selected(self, index: int):
-        new_lang = self.lang_indexes[index]
-        current_choice = self.window.settings.value('locale_code', '', type=str) or ''
-        if new_lang != current_choice:
-            self.window.translator.set_new_language(new_lang)
-            from PySide6.QtCore import QSignalBlocker
-            combo = getattr(self, 'lang_drp', None)
-            if combo is not None:
-                blocker = QSignalBlocker(combo)
-                combo.setCurrentIndex(index)
-                del blocker
-
-    # -- interface (merged from the liquid "App Settings" drawer) ----------- #
-
-    def _make_interface_rows(self):
-        # Only the experimental Simple Glass switch is left: the other
-        # interface rows (card layout, opacity, dock placement, auto-collapse,
-        # device drawer, reduce motion) were removed as clutter.
-        self._dropdowns = []
-
-        self._make_switch(
-            QCoreApplication.translate("Nugget", "Simple Glass (Experimental)"),
-            self.window.settings.value("liquid/simple_glass", False, type=bool),
-            self._on_simple_glass_toggled)
-
-        self._make_switch(
-            QCoreApplication.translate("Nugget", "Tap anywhere on cards to toggle switches"),
-            self.window.settings.value("tweak_click_anywhere", False, type=bool),
-            self._on_tweak_click_anywhere_toggled)
-
-    def _on_simple_glass_toggled(self, checked):
-        self.window.settings.setValue("liquid/simple_glass", checked)
-        QApplication.instance().setProperty("liquid_simple_glass", checked)
-        from awesomeui.liquid.controls import refresh_card_highlights
-        refresh_card_highlights()
-
-    def _on_tweak_click_anywhere_toggled(self, checked):
-        self.window.settings.setValue("tweak_click_anywhere", checked)
-        self.window._sync_settings()
-        built_page = getattr(self.window, "built_page", None)
-        if built_page is None:
+    def _refresh_pb_database_row(self) -> None:
+        row = self._rows.get("pb_database")
+        if row is None:
             return
-        for name in ("ios_tweaks", "ios_daemons", "ios_statusbar"):
-            page = built_page(name)
-            if page is None:
-                continue
-            content = getattr(page, "content", None)
-            if content is not None and hasattr(content, "set_whole_card_toggle"):
-                content.set_whole_card_toggle(checked)
+        row.value = self.pb_db_lbl.text()
+        self.model.refresh_row(row)
 
-    def _make_pb_setup_section(self):
-        self.content_layout.addWidget(IOSSectionHeader(
-            QCoreApplication.translate("Nugget", "PosterBoard Database")
-        ))
+    def _on_pb_get_db(self):
+        from src.gui.dialogs import PosterBoardDBWizard
 
-        self._make_label_row(QCoreApplication.translate("Nugget", "Database"), "sqlite: None")
+        current = self.window.device_manager.data_singleton.current_device
+        if current is None:
+            QMessageBox.warning(
+                self, _tr("Get Database"),
+                QCoreApplication.translate("QCoreApplication", "Please connect a device."))
+            return
+        wizard = PosterBoardDBWizard(
+            current.udid, self.pb_db_lbl, self._refresh_saved_ids)
+        wizard.exec()
+        self._refresh_pb_database_row()
 
-        self._make_button_row(
-            QCoreApplication.translate("Nugget", "Get Database from Device"),
-            self._on_pb_get_db,
-        )
-        self._make_button_row(
-            QCoreApplication.translate("Nugget", "Select Database File"),
-            self._on_pb_select_db,
-        )
-        self._make_button_row(
-            QCoreApplication.translate("Nugget", "Rebuild Database (Clownfish)"),
-            self._on_pb_rebuild,
-        )
+    def _on_pb_select_db(self):
+        from PySide6.QtWidgets import QFileDialog as FD
 
-        ids_card = LiquidCard()
-        ids_layout = QVBoxLayout(ids_card)
-        ids_layout.setContentsMargins(16, 12, 16, 12)
-        ids_layout.setSpacing(8)
-        ids_title = QLabel(QCoreApplication.translate("Nugget", "Saved Configuration IDs"))
-        self._style_label(ids_title, 'row_title')
-        ids_layout.addWidget(ids_title)
+        selected_file, _ = FD.getOpenFileName(
+            self, _tr("Select PBFPosterExtensionDataStoreSQLiteDatabase File"),
+            "", "*.sqlite3", options=FD.ReadOnly)
+        if selected_file in (None, ""):
+            tweaks[TweakID.PosterBoard].config_manager.database = None
+            self.pb_db_lbl.setText(_tr("sqlite: None"))
+            self._refresh_pb_database_row()
+        else:
+            # update_database_file RAISES on a rejected database; without this
+            # the exception escapes the slot and lands in the crash handler,
+            # which is what the user saw instead of an explanation.
+            try:
+                if not tweaks[TweakID.PosterBoard].config_manager.update_database_file(
+                        selected_file, self.window.device_manager.get_current_device_udid()):
+                    QMessageBox.critical(
+                        self, QCoreApplication.translate("QtCore.QCoreApplication", "Error!"),
+                        _tr("The database is not of the correct format!"))
+                    return
+            except NuggetException as e:
+                QMessageBox.critical(self, _tr("Error!"), str(e), e.detailed_text or "")
+                return
+            self.pb_db_lbl.setText(_tr("sqlite: Selected"))
+            self._refresh_pb_database_row()
 
-        self.saved_ids_list = QListWidget()
-        self._saved_ids_list = self.saved_ids_list
-        ids_layout.addWidget(self.saved_ids_list)
+    def _on_pb_rebuild(self):
+        from src.gui.thread_workers.pb_worker import PBRebuildThread
 
-        ids_btns = QHBoxLayout()
-        clear_btn = self._make_mini_button(QCoreApplication.translate("Nugget", "Clear"))
-        clear_btn.clicked.connect(self._on_clear_saved_ids)
-        remove_btn = self._make_mini_button(QCoreApplication.translate("Nugget", "Remove Selected"))
-        remove_btn.clicked.connect(self._on_remove_selected_id)
-        ids_btns.addWidget(clear_btn)
-        ids_btns.addWidget(remove_btn)
-        ids_layout.addLayout(ids_btns)
-        self.content_layout.addWidget(ids_card)
+        current = self.window.device_manager.data_singleton.current_device
+        if current is None:
+            QMessageBox.warning(
+                self, _tr("Rebuild Database"),
+                QCoreApplication.translate("QCoreApplication", "Please connect a device."))
+            return
+        confirm = ask_confirmation(
+            self,
+            _tr("Rebuild Database"),
+            _tr("Repack all Marble/Lavender wallpapers already on this device "
+                "into the Clownfish format (enables the Depth effect) in place?\n\n"
+                "Mercury spatial posters and every other family are left "
+                "untouched.\n\nThe device must be unlocked and have Find My "
+                "turned off, and it will restart when the rebuild finishes."),
+            confirm_text=_tr("Rebuild Database"))
+        if not confirm:
+            return
+        worker = PBRebuildThread(manager=self.window.device_manager, udid=current.udid)
+        self._pb_rebuild_thread = worker  # keep a strong ref while running
+        prog = QProgressDialog(_tr("Rebuilding wallpapers..."), "", 0, 0, self)
+        prog.setWindowTitle(_tr("Rebuild Database"))
+        prog.setWindowModality(Qt.WindowModal)
+        prog.setCancelButton(None)
+        prog.setMinimumDuration(0)
 
+        def _on_finish(ok: bool, msg: str):
+            prog.close()
+            if ok:
+                # Defer past the progress dialog's nested event loop so the
+                # modal result box is not opened from inside it.
+                QTimer.singleShot(0, lambda: QMessageBox.information(
+                    self, _tr("Rebuild Database"), msg or _tr("Done.")))
+
+        worker.progress.connect(prog.setLabelText)
+        worker.request_text.connect(self.window.on_password_request)
+        worker.choice_prompt.connect(self.window.on_choice_prompt)
+        worker.alert.connect(self.window.alert_message)
+        worker.finished_with_result.connect(_on_finish)
+        worker.finished.connect(worker.deleteLater)
+        worker.start()
+        prog.exec()
+
+    # ------------------------------------------------------------------
+    # saved configuration ids
+    # ------------------------------------------------------------------
+
+    def _refresh_saved_ids(self) -> None:
+        row = self._rows.get("saved_ids")
+        if row is None:
+            return
+        saved_ids = tweaks[TweakID.PosterBoard].config_manager.saved_items
+        row.selected = -1
+        row.enabled = bool(saved_ids)
+        row.items = ([item.to_str() for item in saved_ids]
+                     or [QCoreApplication.translate("MainWindow", "None")])
+        self.model.refresh_row(row)
+
+    def _on_clear_saved_ids(self):
+        confirm = ask_confirmation(
+            self,
+            _tr("Clear Saved IDs"),
+            _tr("Clear all saved configuration IDs?"),
+            confirm_text=_tr("Clear IDs"),
+            destructive=True)
+        if not confirm:
+            return
+        tweaks[TweakID.PosterBoard].config_manager.saved_items.clear()
         self._refresh_saved_ids()
 
-    def _make_label_row(self, title: str, value: str):
-        card = LiquidCard()
-        row = QHBoxLayout(card)
-        row.setContentsMargins(16, 12, 16, 12)
-        row.setSpacing(12)
+    def _on_remove_selected_id(self):
+        row = self._rows.get("saved_ids")
+        index = row.selected if row is not None else -1
+        saved_ids = tweaks[TweakID.PosterBoard].config_manager.saved_items
+        if 0 <= index < len(saved_ids):
+            saved_ids.pop(index)
+            self._refresh_saved_ids()
 
-        label = QLabel(title)
-        self._style_label(label, 'row_title')
-        row.addWidget(label, 1)
+    # ------------------------------------------------------------------
+    # operation history
+    # ------------------------------------------------------------------
 
-        self.pb_db_lbl = QLabel(value)
-        self._style_label(self.pb_db_lbl, 'value_label')
-        row.addWidget(self.pb_db_lbl)
-        self.content_layout.addWidget(card)
-
-    def _make_button_row(self, title: str, on_click):
-        btn = IOSSettingsAction(title)
-        btn.setFixedHeight(48)
-        btn.clicked.connect(on_click)
-        self.content_layout.addWidget(btn)
+    def _add_history_rows(self) -> None:
+        self._add_section(_tr("Operation History"))
+        self._add(SettingsRow(
+            TEXTFIELD, key="history_search",
+            title=_tr("Search history..."), value=self._history_query))
+        self._add(SettingsRow(
+            COMBO, key="history_mode",
+            options=[_tr("All operations"), _tr("Apply"), _tr("Reset")],
+            value=_tr({"all": "All operations", "apply": "Apply",
+                       "reset": "Reset"}[self._history_mode])))
+        self._add(SettingsRow(
+            COMBO, key="history_result",
+            options=[_tr("All results"), _tr("Success"), _tr("Failed")],
+            value=_tr({"all": "All results", "success": "Success",
+                       "failed": "Failed"}[self._history_result])))
+        self._add(SettingsRow(
+            ACTION, key="history_reset", title=_tr("Reset Filters")))
+        self._add(SettingsRow(NOTE, key="history_count", title=""))
+        self._add(SettingsRow(
+            LIST, key="history_entries", title="", items=[]))
+        self._add(SettingsRow(
+            ACTION, key="history_clear", title=_tr("Clear History")))
+        self._action_handlers["history_reset"] = self._reset_history_filters
+        self._action_handlers["history_clear"] = self._clear_history
 
     def _make_history_section(self):
-        self.content_layout.addWidget(IOSSectionHeader(
-            QCoreApplication.translate("Nugget", "Operation History")))
-        card = LiquidCard()
-        layout = QVBoxLayout(card)
-        layout.setContentsMargins(16, 12, 16, 12)
-        self.history_list = QListWidget()
-        self.history_list.setMinimumHeight(120)
-        self.history_search = IOSSearchField()
-        self.history_search.setPlaceholderText(QCoreApplication.translate(
-            "Nugget", "Search history..."))
-        self.history_search.setAccessibleName(self.history_search.placeholderText())
-        self.history_search.textChanged.connect(self._refresh_history)
-        layout.addWidget(self.history_search)
-        filters = QHBoxLayout()
-        self.history_mode_filter = QComboBox()
-        self.history_mode_filter.addItem(QCoreApplication.translate("Nugget", "All operations"), "all")
-        self.history_mode_filter.addItem(QCoreApplication.translate("Nugget", "Apply"), "apply")
-        self.history_mode_filter.addItem(QCoreApplication.translate("Nugget", "Reset"), "reset")
-        self.history_result_filter = QComboBox()
-        self.history_result_filter.addItem(QCoreApplication.translate("Nugget", "All results"), "all")
-        self.history_result_filter.addItem(QCoreApplication.translate("Nugget", "Success"), "success")
-        self.history_result_filter.addItem(QCoreApplication.translate("Nugget", "Failed"), "failed")
-        self.history_mode_filter.currentIndexChanged.connect(self._refresh_history)
-        self.history_result_filter.currentIndexChanged.connect(self._refresh_history)
-        filters.addWidget(self.history_mode_filter)
-        filters.addWidget(self.history_result_filter)
-        self.history_reset_btn = self._make_mini_button(
-            QCoreApplication.translate("Nugget", "Reset Filters"))
-        self.history_reset_btn.clicked.connect(self._reset_history_filters)
-        filters.addWidget(self.history_reset_btn)
-        layout.addLayout(filters)
-        self.history_count_lbl = QLabel("")
-        self.history_count_lbl.setStyleSheet(t("value_label"))
-        layout.addWidget(self.history_count_lbl)
-        layout.addWidget(self.history_list)
-        self._history_anims = []
-        clear = self._make_mini_button(QCoreApplication.translate("Nugget", "Clear History"))
-        clear.clicked.connect(self._clear_history)
-        layout.addWidget(clear)
-        self.content_layout.addWidget(card)
+        """Append the (optional) Operation History section."""
+        if self._history_built:
+            return
+        before = len(self._all_rows)
+        self._history_built = True
+        self._add_history_rows()
+        # The model holds its own copy of the rows; hand it the new tail so
+        # the section appears without rebuilding the whole page.
+        self.model.append_rows(self._all_rows[before:])
         self._refresh_history()
+
+    def _on_history_mode_selected(self, index: int) -> None:
+        values = ("all", "apply", "reset")
+        if 0 <= index < len(values):
+            self._history_mode = values[index]
+            row = self._rows.get("history_mode")
+            if row is not None:
+                row.value = row.options[index]
+                self.model.refresh_row(row)
+            self._refresh_history()
+
+    def _on_history_result_selected(self, index: int) -> None:
+        values = ("all", "success", "failed")
+        if 0 <= index < len(values):
+            self._history_result = values[index]
+            row = self._rows.get("history_result")
+            if row is not None:
+                row.value = row.options[index]
+                self.model.refresh_row(row)
+            self._refresh_history()
 
     def _refresh_history(self, *_args):
         from datetime import datetime
 
         from src.controllers.apply_history import load_history
-        _cancel_row_fades(self._history_anims)
-        self.history_list.clear()
-        query = self.history_search.text().strip().casefold()
-        mode_filter = self.history_mode_filter.currentData()
-        result_filter = self.history_result_filter.currentData()
+
+        count_row = self._rows.get("history_count")
+        entries_row = self._rows.get("history_entries")
+        if count_row is None or entries_row is None:
+            return
+        query = self._history_query.strip().casefold()
+        mode_filter = self._history_mode
+        result_filter = self._history_result
         matches = []
         for item in reversed(load_history()):
             if mode_filter != "all" and item.get("mode") != mode_filter:
@@ -1034,174 +950,84 @@ class IOSSettingsPage(QWidget):
         entries = matches[:10]
         if matches:
             if len(matches) > len(entries):
-                self.history_count_lbl.setText(
-                    QCoreApplication.translate("Nugget", "Showing {0} of {1} operations").format(
-                        len(entries), len(matches)))
+                count_row.title = _tr("Showing {0} of {1} operations").format(
+                    len(entries), len(matches))
             else:
-                self.history_count_lbl.setText(
-                    QCoreApplication.translate("Nugget", "{0} operations found").format(len(matches)))
+                count_row.title = _tr("{0} operations found").format(len(matches))
         elif query or mode_filter != "all" or result_filter != "all":
-            self.history_count_lbl.setText(
-                QCoreApplication.translate("Nugget", "No matching operations"))
+            count_row.title = _tr("No matching operations")
         else:
-            self.history_count_lbl.setText(
-                QCoreApplication.translate("Nugget", "No operations recorded yet"))
-        for row_index, item in enumerate(entries):
+            count_row.title = _tr("No operations recorded yet")
+        texts = []
+        for item in entries:
             try:
-                when = datetime.fromisoformat(item.get("timestamp", "")).astimezone().strftime("%Y-%m-%d %H:%M")
+                when = datetime.fromisoformat(
+                    item.get("timestamp", "")).astimezone().strftime("%Y-%m-%d %H:%M")
             except (ValueError, TypeError):
                 when = item.get("timestamp", "")
-            mode = QCoreApplication.translate("Nugget", "Apply") if item.get("mode") == "apply" else QCoreApplication.translate("Nugget", "Reset")
-            result = QCoreApplication.translate("Nugget", "Success") if item.get("success") else QCoreApplication.translate("Nugget", "Failed")
-            text = f"{when}  •  {mode}  •  {item.get('device', 'Unknown device')}  •  {device_os_name(item.get('model', ''))} {item.get('ios', '?')}  •  {result}"
+            mode = _tr("Apply") if item.get("mode") == "apply" else _tr("Reset")
+            result = _tr("Success") if item.get("success") else _tr("Failed")
+            text = (f"{when}  •  {mode}  •  {item.get('device', 'Unknown device')}"
+                    f"  •  {device_os_name(item.get('model', ''))} {item.get('ios', '?')}"
+                    f"  •  {result}")
             if item.get("error"):
                 text += f"\n{item['error']}"
-            list_item = QListWidgetItem(self.history_list)
-            label = QLabel(text)
-            label.setWordWrap(True)
-            label.setMinimumHeight(30)
-            label.setStyleSheet("background-color: transparent; padding: 5px 2px;")
-            self.history_list.setItemWidget(list_item, label)
-            list_item.setSizeHint(label.sizeHint())
-            _fade_in_row(label, self, self._history_anims, row_index * 25)
-        if not self.history_list.count():
-            self.history_list.addItem(
-                QCoreApplication.translate("Nugget", "No matching operations." if (query or mode_filter != "all" or result_filter != "all") else "No operations recorded yet."))
+            texts.append(text)
+        entries_row.selected = -1
+        entries_row.items = texts or [_tr(
+            "No matching operations." if (query or mode_filter != "all"
+                                          or result_filter != "all")
+            else "No operations recorded yet.")]
+        self.model.refresh_row(count_row)
+        self.model.refresh_row(entries_row)
 
     def _reset_history_filters(self):
-        self.history_search.clear()
-        self.history_mode_filter.setCurrentIndex(0)
-        self.history_result_filter.setCurrentIndex(0)
+        self._history_query = ""
+        self._history_mode = "all"
+        self._history_result = "all"
+        search_row = self._rows.get("history_search")
+        if search_row is not None:
+            search_row.value = ""
+        for key, index in (("history_mode", 0), ("history_result", 0)):
+            row = self._rows.get(key)
+            if row is not None:
+                row.value = row.options[index]
+        self._refresh_history()
 
     def _clear_history(self):
         from src.controllers.apply_history import clear_history
+
         clear_history()
         self._refresh_history()
 
-    def _make_mini_button(self, title: str):
-        from PySide6.QtWidgets import QPushButton
-        btn = QPushButton(title)
-        btn.setCursor(Qt.PointingHandCursor)
-        btn.setProperty('theme_style_key', 'mini_button')
-        btn.setStyleSheet(t('mini_button'))
-        return btn
+    # ------------------------------------------------------------------
+    # developer
+    # ------------------------------------------------------------------
 
+    def _on_developer_autoreload(self, checked: bool) -> None:
+        if self._developer is not None:
+            self._developer.setAutoReload(checked)
 
-    def _on_pb_get_db(self):
-        from src.gui.dialogs import PosterBoardDBWizard
-        current = self.window.device_manager.data_singleton.current_device
-        if current is None:
-            QMessageBox.warning(
-                self, QCoreApplication.translate("Nugget", "Get Database"),
-                QCoreApplication.translate("QCoreApplication", "Please connect a device."))
+    def _sync_developer_row(self, enabled: bool) -> None:
+        row = self._rows.get("developer_autoreload")
+        if row is None:
             return
-        wizard = PosterBoardDBWizard(current.udid, self.pb_db_lbl, self._refresh_saved_ids)
-        wizard.exec()
+        row.checked = bool(enabled)
+        self.model.refresh_row(row)
 
-    def _on_pb_select_db(self):
-        from PySide6.QtWidgets import QFileDialog as FD
-        selected_file, _ = FD.getOpenFileName(
-            self, QCoreApplication.translate("Nugget", "Select PBFPosterExtensionDataStoreSQLiteDatabase File"),
-            "", "*.sqlite3", options=FD.ReadOnly)
-        if selected_file in (None, ""):
-            tweaks[TweakID.PosterBoard].config_manager.database = None
-            self.pb_db_lbl.setText(QCoreApplication.translate("Nugget", "sqlite: None"))
-        else:
-            # update_database_file RAISES on a rejected database; without this the
-            # exception escapes the slot and lands in the crash handler, which is
-            # what the user saw instead of an explanation.
-            try:
-                if not tweaks[TweakID.PosterBoard].config_manager.update_database_file(
-                        selected_file, self.window.device_manager.get_current_device_udid()):
-                    QMessageBox.critical(
-                        self, QCoreApplication.translate("QtCore.QCoreApplication", "Error!"),
-                        QCoreApplication.translate("Nugget", "The database is not of the correct format!"))
-                    return
-            except NuggetException as e:
-                QMessageBox.critical(
-                    self, QCoreApplication.translate("Nugget", "Error!"),
-                    str(e), e.detailed_text or "")
-                return
-            self.pb_db_lbl.setText(QCoreApplication.translate("Nugget", "sqlite: Selected"))
-
-    def _on_pb_rebuild(self):
-        from src.gui.thread_workers.pb_worker import PBRebuildThread
-        current = self.window.device_manager.data_singleton.current_device
-        if current is None:
-            QMessageBox.warning(
-                self, QCoreApplication.translate("Nugget", "Rebuild Database"),
-                QCoreApplication.translate("QCoreApplication", "Please connect a device."))
+    def _on_developer_status(self, text: str) -> None:
+        row = self._rows.get("developer_status")
+        if row is None:
             return
-        confirm = ask_confirmation(self,
-            QCoreApplication.translate("Nugget", "Rebuild Database"),
-            QCoreApplication.translate(
-                "Nugget",
-                "Repack all Marble/Lavender wallpapers already on this device "
-                "into the Clownfish format (enables the Depth effect) in place?\n\n"
-                "Mercury spatial posters and every other family are left "
-                "untouched.\n\nThe device must be unlocked and have Find My "
-                "turned off, and it will restart when the rebuild finishes."),
-            confirm_text=QCoreApplication.translate("Nugget", "Rebuild Database"))
-        if not confirm:
-            return
-        worker = PBRebuildThread(manager=self.window.device_manager, udid=current.udid)
-        self._pb_rebuild_thread = worker  # keep a strong ref while running
-        prog = QProgressDialog(
-            QCoreApplication.translate("Nugget", "Rebuilding wallpapers..."),
-            "", 0, 0, self)
-        prog.setWindowTitle(QCoreApplication.translate("Nugget", "Rebuild Database"))
-        prog.setWindowModality(Qt.WindowModal)
-        prog.setCancelButton(None)
-        prog.setMinimumDuration(0)
+        row.title = text
+        self.model.refresh_row(row)
 
-        def _on_finish(ok: bool, msg: str):
-            prog.close()
-            if ok:
-                # Defer past the progress dialog's nested event loop so the
-                # modal result box is not opened from inside it.
-                QTimer.singleShot(0, lambda: QMessageBox.information(
-                    self, QCoreApplication.translate("Nugget", "Rebuild Database"),
-                    msg or QCoreApplication.translate("Nugget", "Done.")))
-
-        worker.progress.connect(prog.setLabelText)
-        worker.request_text.connect(self.window.on_password_request)
-        worker.choice_prompt.connect(self.window.on_choice_prompt)
-        worker.alert.connect(self.window.alert_message)
-        worker.finished_with_result.connect(_on_finish)
-        worker.finished.connect(worker.deleteLater)
-        worker.start()
-        prog.exec()
-
-    def _refresh_saved_ids(self):
-        self.saved_ids_list.clear()
-        saved_ids = tweaks[TweakID.PosterBoard].config_manager.saved_items
-        if len(saved_ids) == 0:
-            self.saved_ids_list.setEnabled(False)
-            self.saved_ids_list.addItem(QCoreApplication.translate("MainWindow", "None"))
-        else:
-            self.saved_ids_list.setEnabled(True)
-            self.saved_ids_list.addItems([item.to_str() for item in saved_ids])
-
-    def _on_clear_saved_ids(self):
-        confirm = ask_confirmation(self,
-            QCoreApplication.translate("Nugget", "Clear Saved IDs"),
-            QCoreApplication.translate("Nugget", "Clear all saved configuration IDs?"),
-            confirm_text=QCoreApplication.translate("Nugget", "Clear IDs"),
-            destructive=True)
-        if not confirm:
-            return
-        tweaks[TweakID.PosterBoard].config_manager.saved_items.clear()
-        self._refresh_saved_ids()
-
-    def _on_remove_selected_id(self):
-        curr_row = self.saved_ids_list.currentRow()
-        if curr_row >= 0 and len(tweaks[TweakID.PosterBoard].config_manager.saved_items) > 0:
-            tweaks[TweakID.PosterBoard].config_manager.saved_items.pop(curr_row)
-            self._refresh_saved_ids()
-
-    # ---------- about ----------
+    # ------------------------------------------------------------------
+    # about
+    # ------------------------------------------------------------------
 
     def show_about(self):
         from src.gui.dialogs import AboutProgramDialog
+
         dialog = AboutProgramDialog(self.window)
         dialog.exec()
