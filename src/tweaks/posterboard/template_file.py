@@ -207,13 +207,3 @@ class TemplateFile(TendieFile):
     
     def update_bundle_id(self, new_id: str):
         self.bundle_id = new_id
-
-    def create_ui(self, window, tweak, widgets, templateLayout):
-        # UI seam: the Qt editor lives in ``src.gui`` and is imported lazily so
-        # this model module stays importable without Qt (backend/CLI).
-        from src.gui.template_editor import TemplateEditor
-        return TemplateEditor(self).create_ui(window, tweak, widgets, templateLayout)
-
-    def create_tweaks_ui(self, window, parent, layout):
-        from src.gui.template_editor import TemplateEditor
-        return TemplateEditor(self).create_tweaks_ui(window, parent, layout)

@@ -1,9 +1,9 @@
 """Template option model (Qt-free).
 
 The option classes hold *data* and know how to apply it to a template
-container. Everything that renders them (widgets, file pickers, colour
-dialogs) lives in ``src.gui.template_option_editors`` so presets, the CLI and
-the apply path never need a GUI toolkit.
+container. Everything that renders them (QML rows, file pickers, colour
+dialogs) lives in ``src.gui.ios.templates`` so presets, the CLI and the apply
+path never need a GUI toolkit.
 """
 
 from enum import Enum
@@ -25,9 +25,6 @@ class TemplateOption:
     label: str
     files: list[str]
     associated_preview: Optional[str]
-    # Filled in by the GUI editor (``src.gui.template_option_editors``); the
-    # backend never touches it and it stays None on headless runs.
-    preview_lbl: object = None
 
     def __init__(self, data: dict):
         self.type = OptionType[data['type']]
@@ -44,7 +41,6 @@ class TemplateOption:
             self.associated_preview = data['associated_preview']
         else:
             self.associated_preview = None
-        self.preview_lbl = None
 
     def apply(self, container_path: str):
         raise NotImplementedError

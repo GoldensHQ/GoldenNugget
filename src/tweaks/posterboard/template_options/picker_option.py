@@ -11,8 +11,6 @@ class PickerElement:
     label: str  # label to show for the picker
     files: list[str]  # list of files to include with the picker
     associated_preview: Optional[str] = None
-    # Attached by the GUI editor when the element maps to a preview label.
-    preview_lbl: object = None
 
     def __init__(self, option_data: dict):
         self.files = []
@@ -24,7 +22,6 @@ class PickerElement:
                 raise ValueError('Unsafe picker file paths')
         if 'associated_preview' in option_data:
             self.associated_preview = option_data['associated_preview']
-        self.preview_lbl = None
 
 
 class PickerOption(TemplateOption):

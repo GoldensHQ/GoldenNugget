@@ -171,7 +171,8 @@ Rules that follow from this:
 - **Presentation moved out instead of being rewritten.** The CAML/tendie
   preview renderer is `src/gui/preview/` (`ca/`, `tendie_preview.py`); template
   option *models* stay in `src/tweaks/posterboard/template_options/` while the
-  widgets are `src/gui/template_option_editors.py`; the language switching
+  rows are drawn by QML (`src/gui/qml/template_list.qml`) from
+  `src/gui/ios/templates_model.py`; the language switching
   (`src/gui/translator.py`, `src/gui/live_translation.py`) is GUI-only.
 - **Crash handling is split.** `src/exceptions/crash_handler.py` classifies and
   formats the report, installs `sys.excepthook`, the faulthandler dump and the

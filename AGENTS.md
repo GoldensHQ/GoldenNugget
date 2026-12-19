@@ -180,10 +180,11 @@ returns the rule. Adding a backend prompt means adding a port here, never
 **Presentation lives in the GUI.** The CAML/tendie preview renderer is
 `src/gui/preview/` (`ca/`, `tendie_preview.py`); language switching is
 `src/gui/translator.py` + `src/gui/live_translation.py`; the template-option
-_models_ stay in `src/tweaks/posterboard/template_options/` while their widgets
-are `src/gui/template_option_editors.py` (`create_interface`, `bind_previews`,
-`update_preview`). Keep model logic out of the editors and widget code out of
-the models.
+_models_ stay in `src/tweaks/posterboard/template_options/` while their rows
+are drawn by QML (`src/gui/qml/template_list.qml`) from
+`src/gui/ios/templates_model.py`, with the behavior in
+`src/gui/ios/templates.py`. Keep model logic out of the page and QML layout
+out of the models.
 
 **Crash handling is split.** `src/exceptions/crash_handler.py` owns
 classification (`_classify`), the report/issue-body builders, the startup
