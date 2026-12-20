@@ -1,26 +1,15 @@
 import plistlib
-from typing import Any, Callable, Optional
+from typing import Any, Optional
 
 from .basic_plist_locations import FileLocation
 from .store import default_changes
 
-_legacy_unsubscribe = None
 
 def suspend_tweak_notifications():
     return default_changes.suspend()
 
 def subscribe_tweak_changes(callback):
     return default_changes.subscribe(callback)
-
-def set_tweak_change_callback(callback: Optional[Callable[[], None]]):
-    """Compatibility for single-subscriber callers; new code uses subscribe."""
-    global _legacy_unsubscribe
-    if _legacy_unsubscribe is not None:
-        _legacy_unsubscribe()
-    _legacy_unsubscribe = default_changes.subscribe(callback) if callback else None
-
-def _notify_tweak_change():
-    default_changes.notify()
 
 class Tweak:
     def __init__(
@@ -193,6 +182,11 @@ class DynamicIslandBorderWriteTest(ExperimentalBooleanPlistTweak):
                 target.pop(key, None)
         return other_tweaks
 
+    def removed_keys(self):
+        if not self.enabled and self.value is None:
+            return ()
+        return () if self.enabled else tuple(self.VALUES)
+
 
 class ResettableNumericPreferenceTweak(BasicPlistTweak):
     """Use -1 to remove an optional numeric key from the replacement plist."""
@@ -207,6 +201,9 @@ class ResettableNumericPreferenceTweak(BasicPlistTweak):
             target[self.key] = float(self.value)
         return other_tweaks
 
+    def removed_keys(self):
+        return (self.key,) if self.enabled and self.value == -1 else ()
+
 
 class OptionalBundlePreferenceTweak(BasicPlistTweak):
     """An empty app identifier removes the key from the generated preference file."""
@@ -220,6 +217,9 @@ class OptionalBundlePreferenceTweak(BasicPlistTweak):
         else:
             target.pop(self.key, None)
         return other_tweaks
+
+    def removed_keys(self):
+        return (self.key,) if self.enabled and not self.value else ()
 
     
 class CompanionKeyTweak(BasicPlistTweak):
@@ -367,23 +367,7 @@ class GlassLegibilityTweak(BasicPlistTweak):
         other_tweaks.setdefault(self.file_location, {})[self.key] = int(self.value)
         return other_tweaks
 
-class DisableDynamicIslandTweak(ReversibleBooleanPlistTweak):
-    def __init__(self):
-        super().__init__(FileLocation.springboard, "SBSuppressDynamicIslandCompletely",
-                         companion_keys=("SBNeverRenderSystemApertureFillOnGPU",
-                                         "SBSSystemApertureDisabled"))
-
-    def apply_tweak(self, other_tweaks: dict, force_disabled: bool = False) -> dict:
-        super().apply_tweak(other_tweaks, force_disabled)
-        if 'SBSSystemApertureDisabled' not in other_tweaks.get(self.file_location, {}):
-            return other_tweaks
-        value = other_tweaks[self.file_location]["SBSSystemApertureDisabled"]
-        other_tweaks.setdefault(FileLocation.springboardPreferencesHomeDomain, {})["SBSSystemApertureDisabled"] = value
-        return other_tweaks
-
-
 class HandoffPreferenceTweak(TriStateBooleanPlistTweak):
-    reset_key_paths = (('ActivityAdvertisingAllowed',), ('ActivityReceivingAllowed',))
 
     def __init__(self):
         super().__init__(FileLocation.userActivityPreferencesHomeDomain,

@@ -496,16 +496,6 @@ class QmlStatusBarContent(QWidget):
         self.status_manager.set_enabled(checked)
         self.refresh_from_state()
 
-    def sync_controls_enabled(self) -> None:
-        m = self.status_manager
-        self.enabled_switch.blockSignals(True)
-        self.enabled_switch.setChecked(m.enabled)
-        self.enabled_switch.blockSignals(False)
-        for row in self.model.rows():
-            if row.payload is not None:
-                row.enabled = bool(m.enabled)
-        self.model.refresh_all()
-
     # ---------- header / theme ----------
 
     def nav_categories(self) -> list:

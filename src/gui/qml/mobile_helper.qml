@@ -219,7 +219,7 @@ Rectangle {
 
                 Text {
                     anchors.centerIn: parent
-                    text: qsTr("Send Remote Pairing")
+                    text: qsTr("Send Pairing File")
                     color: themePalette.onAccent
                     font.pixelSize: 13
                     font.bold: true

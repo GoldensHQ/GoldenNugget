@@ -50,8 +50,6 @@ POSTERBOARD_DOMAIN = "AppDomain-com.apple.PosterBoard"
 DB_FILE_NAME = "PBFPosterExtensionDataStoreSQLiteDatabase.sqlite3"
 DESCRIPTOR_IDENTIFIER_FILE = "com.apple.posterkit.provider.descriptor.identifier"
 USERINFO_FILE = "com.apple.posterkit.provider.contents.userInfo"
-LOCKSCREEN_ROLE = "PRPosterRoleLockScreen"
-
 # Plane roles in the order the Clownfish skeleton lays them out. A wallpaper
 # only supplies the layers it actually has; the rest get an empty published
 # layer so the depth renderer always sees the full Background/Floating/Foreground
@@ -476,61 +474,6 @@ def insert_into_clownfish(config_dir: str, skeleton_dir: str, new_uuid: str,
 
     _rewrite_identity(new_dir, randint(10000, 99999))
     return new_dir
-
-
-def insert_tree_into_clownfish(root: str, structure_version: int,
-                               skeleton_dir: "str | None" = None,
-                               db_path: "str | None" = None,
-                               max_multiplier: float = conv.DEFAULT_MAX_ADAPTIVE_TIME_MULTIPLIER,
-                               repack_families=conv.REPACK_FAMILIES) -> RebuildPlan:
-    """Insert every legacy wallpaper into fresh Clownfish-skeleton descriptors.
-
-    Like :func:`repack_to_new_descriptors` this creates new UUIDs and re-points
-    the database rows, but the descriptor body is built from the stock Clownfish
-    skeleton rather than modernizing the source configuration in place.
-    """
-    plan = RebuildPlan(root=root, structure_version=structure_version)
-    skeleton_dir = skeleton_dir or find_clownfish_skeleton(root)[1]
-    if not skeleton_dir:
-        raise conv.ConversionError(
-            "no Clownfish skeleton on the device; apply the Clownfish wallpaper "
-            "once so its descriptor can be used as the format template")
-
-    for old_uuid, config_dir in find_collections_configs(root):
-        if os.path.abspath(config_dir) == os.path.abspath(skeleton_dir):
-            plan.kept.append(old_uuid)
-            continue
-        action = conv.conversion_action(config_dir, repack_families)
-        if action == conv.ACTION_SKIP:
-            plan.skipped.append(old_uuid)
-            continue
-        if action != conv.ACTION_REPACK:
-            plan.kept.append(old_uuid)
-            continue
-        try:
-            new_uuid = str(uuid_module.uuid4()).upper()
-            new_dir = insert_into_clownfish(config_dir, skeleton_dir, new_uuid,
-                                            max_multiplier)
-        except Exception as e:  # never let one bad package abort the pass
-            logger.warning("Could not insert wallpaper %s: %s", old_uuid, e)
-            plan.failed.append((old_uuid, str(e)))
-            continue
-        plan.repacked.append(new_uuid)
-        plan.replacements.append((old_uuid, new_uuid))
-        plan.files.extend(build_restore_files(root, list(_iter_files(new_dir))))
-
-    if plan.replacements:
-        if db_path is None:
-            db_path = find_posterboard_db(root, structure_version)
-        if db_path:
-            rewrite_db_for_new_descriptors(db_path, plan.replacements)
-            plan.files.extend(build_restore_files(root, [db_path]))
-            db_rel = os.path.relpath(db_path, root).replace(os.sep, "/")
-            for suffix in ("-wal", "-shm"):
-                plan.files.append(FileToRestore(
-                    contents=b"", contents_path=None,
-                    restore_path=f"/{db_rel}{suffix}", domain=POSTERBOARD_DOMAIN))
-    return plan
 
 
 def repack_to_new_descriptors(root: str, structure_version: int,

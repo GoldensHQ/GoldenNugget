@@ -27,6 +27,10 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+
+from awesomeui.controls import IOSSectionHeader
+from awesomeui.liquid.choice_editor import GlassComboBox as QComboBox
+from awesomeui.liquid.controls import PAGE_BOTTOM_INSET, LiquidActionButton, LiquidCard
 from simpleidevice.exceptions import (
     FatalPairingError,
     NotPairedError,
@@ -34,17 +38,11 @@ from simpleidevice.exceptions import (
     PasswordRequiredError,
     UserDeniedPairingError,
 )
-
-from awesomeui.controls import IOSSectionHeader
-from awesomeui.liquid.choice_editor import GlassComboBox as QComboBox
-from awesomeui.liquid.controls import PAGE_BOTTOM_INSET, LiquidActionButton, LiquidCard
 from src.devicemanagement.passcode_support import (
     current_passcode_theme_reason,
     passcode_theme_unavailable_reason,
 )
 from src.gui.theme import ColorThemeManager, t
-
-from src.utils.thread_affinity import pin_backend_thread
 
 # NOTE: ``src.airlift`` and ``src.devicemanagement.session`` are imported lazily
 # inside PasscodeThemeWriteThread.run(). Together they pull the whole
@@ -58,6 +56,7 @@ from src.tweaks.passcode_theme import (
     stage_files,
     theme_size,
 )
+from src.utils.thread_affinity import pin_backend_thread
 
 _NUGGET = "Nugget"
 

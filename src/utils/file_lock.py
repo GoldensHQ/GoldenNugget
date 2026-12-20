@@ -85,7 +85,7 @@ class FileLock:
             return False
         return self._stale()
 
-    def tryLock(self, timeout_ms: int = 0) -> bool:  # noqa: N802 - QLockFile API
+    def tryLock(self, timeout_ms: int = 0) -> bool:
         self.last_error = None
         parent = os.path.dirname(self.path)
         if parent:

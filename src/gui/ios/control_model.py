@@ -13,7 +13,15 @@ and asks the model to repaint it.
 
 from __future__ import annotations
 
-from PySide6.QtCore import Property, QAbstractListModel, QModelIndex, QSize, Qt, Signal, Slot
+from PySide6.QtCore import (
+    Property,
+    QAbstractListModel,
+    QModelIndex,
+    QSize,
+    Qt,
+    Signal,
+    Slot,
+)
 from PySide6.QtQuick import QQuickImageProvider
 
 HEADER = 0

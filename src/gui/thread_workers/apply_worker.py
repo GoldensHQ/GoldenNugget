@@ -176,7 +176,7 @@ class ApplyThread(PromptRelayMixin, QThread):
             if self.reset_pages is None:
                 return self.manager.apply_changes(self.update_label, self.alert_window,
                                                   self.prompt_password, self.prompt_user_choice)
-            return self.manager.reset_tweaks(self.reset_pages, self.settings, self.update_label,
+            return self.manager.reset_tweaks(self.reset_pages, self.update_label,
                                              self.alert_window, self.prompt_user_choice,
                                              self.prompt_password)
         finally:

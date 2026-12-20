@@ -238,12 +238,6 @@ def validate_template_row(raw) -> TemplateEntry:
     return entry
 
 
-def parse_index(data: bytes, validate=None) -> tuple[list, int]:
-    """Return (valid entries, number of rejected rows) from index.json bytes."""
-    entries, _templates, rejected = parse_catalog(data, validate)
-    return entries, rejected
-
-
 def index_generated(data: bytes) -> int:
     """Unix time when the catalog was published, or 0 when the index has none."""
     try:

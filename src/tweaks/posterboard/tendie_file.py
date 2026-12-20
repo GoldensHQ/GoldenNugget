@@ -50,17 +50,6 @@ class TendieFile:
                     if item.count('/') == 1 and item.endswith('/'):
                         self.descriptor_cnt += 1
 
-    def get_icon(self):
-        if self.is_container:
-            # container
-            return ":/icon/shippingbox.svg"
-        elif self.descriptor_cnt == 1:
-            # single descriptor
-            return ":/icon/photo.svg"
-        else:
-            # multiple descriptors
-            return ":/icon/photo-stack.svg"
-        
     def extract(self, output_dir: str):
         zip_output = os.path.join(output_dir, str(uuid.uuid4()))
         os.makedirs(zip_output)

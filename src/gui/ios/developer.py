@@ -15,17 +15,8 @@ from PySide6.QtCore import (
     Slot,
 )
 from PySide6.QtWidgets import (
-    QHBoxLayout,
-    QLabel,
     QMessageBox,
-    QPushButton,
-    QVBoxLayout,
-    QWidget,
 )
-
-from awesomeui.controls import _auto_retheme
-from awesomeui.liquid.controls import LiquidSwitch
-from src.gui.theme import t
 
 
 def _tr(text):
@@ -197,76 +188,3 @@ class DeveloperWatcher(QObject):
                 logging.getLogger('GoldenNugget.developer').exception('Auto-reload failed')
             else:
                 QMessageBox.warning(self.parent(), _tr("Could not restart"), str(error))
-
-
-class DeveloperPanel(QWidget):
-    """Widget wrapper around :class:`DeveloperWatcher` (legacy callers)."""
-
-    def __init__(self, window, parent=None):
-        super().__init__(parent)
-        self.window = window
-        self._watcher = DeveloperWatcher(window, self)
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(12, 8, 12, 8)
-        layout.setSpacing(6)
-        self.build_label = QLabel()
-        self.build_label.hide()
-        layout.addWidget(self.build_label)
-        actions = QHBoxLayout()
-        actions.setSpacing(10)
-        self.restart_button = QPushButton(_tr("Restart app"))
-        self.restart_button.setMinimumHeight(32)
-        self.restart_button.clicked.connect(lambda: self._watcher.restart())
-        actions.addWidget(self.restart_button)
-        self.reload_label = QLabel(_tr("Auto Reload (For changes)"))
-        actions.addWidget(self.reload_label)
-        self.reload_switch = LiquidSwitch(self._watcher.autoReload, self)
-        self.reload_switch.setAccessibleName(_tr("Automatically restart after source changes"))
-        self.reload_switch.setToolTip(_tr("Restart after local code or UI assets change. Waits for active device operations to finish."))
-        self.reload_switch.setEnabled(not self._watcher._packaged)
-        self.reload_label.setEnabled(not self._watcher._packaged)
-        if self._watcher._packaged:
-            self.reload_switch.setToolTip(_tr("Auto-reload is available when running from source."))
-        self.reload_switch.toggled.connect(self._watcher.setAutoReload)
-        actions.addWidget(self.reload_switch)
-        actions.addStretch()
-        layout.addLayout(actions)
-        self._watcher.statusChanged.connect(self._on_status)
-        self._watcher.autoReloadChanged.connect(self._on_auto_reload)
-        self._retheme()
-        _auto_retheme(self)
-
-    def _on_status(self, text):
-        self.build_label.setText(text)
-        self.build_label.setVisible(bool(text))
-
-    def _on_auto_reload(self, enabled):
-        self.reload_switch.blockSignals(True)
-        self.reload_switch.setChecked(enabled)
-        self.reload_switch.blockSignals(False)
-
-    # -- compatibility delegates (old private API) --
-
-    def _set_auto_reload(self, enabled):
-        self._watcher.setAutoReload(enabled)
-
-    def _restart(self, automatic=False):
-        self._watcher._restart(automatic)
-
-    def _check_changes(self):
-        self._watcher._check_changes()
-
-    def _device_busy(self):
-        return self._watcher._device_busy()
-
-    def _source_snapshot(self):
-        return self._watcher._source_snapshot()
-
-    @property
-    def _watch_timer(self):
-        return self._watcher._watch_timer
-
-    def _retheme(self):
-        self.build_label.setStyleSheet(t("home_subtitle"))
-        self.reload_label.setStyleSheet(t("home_subtitle"))
-        self.restart_button.setStyleSheet(t("mini_button"))

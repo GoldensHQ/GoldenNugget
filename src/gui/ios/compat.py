@@ -5,7 +5,7 @@ The evaluation itself is Qt-free and lives in :mod:`src.tweaks.compatibility`
 the historical import path working for the GUI pages and exposes the
 translated variant the UI shows.
 """
-from src.tweaks.compatibility import (  # noqa: F401 - re-exported API
+from src.tweaks.compatibility import (
     _parse_version,
     device_family,
     is_tweak_compatible,

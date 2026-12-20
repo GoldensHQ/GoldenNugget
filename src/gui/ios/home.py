@@ -72,7 +72,6 @@ class _StorageThread(QThread):
 
         from simpleidevice.services.afc import AfcService
         from simpleidevice.services.diagnostics import DiagnosticsService
-
         from src.devicemanagement.session import lockdown_session
 
         async def storage():
@@ -235,10 +234,6 @@ class DeviceSelector(QComboBox):
 
 class IOSHomePage(QWidget):
     selection_counts_requested = Signal()
-    # Feature tile: a big icon over the name. The tile height is left to the
-    # layout so a subtitle that wraps to two lines grows the whole row.
-    TILE_ICON_PX = 92
-
     #: Content margin above the first row. The home page has no shared header
     #: (it is full screen), so this is also where ``set_top_inset`` grows the
     #: room for the window's own title-bar buttons.

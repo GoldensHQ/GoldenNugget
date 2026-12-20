@@ -24,7 +24,7 @@ NEW_SRC = os.environ.get("GN_PATCHED_INJECT", f"{AUDIT_DIR}/patched/src/restore/
 FILE_TO_RESTORE = "/Users/jason/GoldenNugget/src/utils/file_to_restore.py"
 
 sys.path.insert(0, AUDIT_DIR)
-import corpus  # noqa: E402  (corpus 自己 import FileToRestore)
+import corpus
 
 
 def stub_device_stack():
@@ -87,7 +87,7 @@ def dump_state(dev: Path):
         else:
             try:
                 body = typed(plistlib.loads(blob))
-            except Exception as e:                                    # noqa: BLE001
+            except Exception as e:
                 body = f"UNPARSEABLE:{type(e).__name__}"
         rows.append([fid, domain, rel, flags, body])
     rows.sort()
@@ -149,8 +149,8 @@ def run(impl: str, fixture: Path, scenario: str, workdir: Path):
                                  ftr_mod._FileMode.S_IFREG | 0o644, f.owner, f.group))
             if prepared:
                 injected, failed, skipped = mod.inject_files_into_backup(
-                    str(workdir), "device", prepared, manifest_password="")
-    except Exception as e:                                            # noqa: BLE001
+                    str(workdir), "device", prepared)
+    except Exception as e:
         errors.append(f"{type(e).__name__}: {e}")
     wall = time.perf_counter() - t0
 

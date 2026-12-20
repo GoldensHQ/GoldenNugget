@@ -43,7 +43,6 @@ class DeviceReadiness(QThread):
     def run(self):
         pin_backend_thread()
         from simpleidevice.exceptions import NotPairedError
-
         from src.exceptions.device_errors import (
             is_device_lock_required_error,
             is_device_locked_error,

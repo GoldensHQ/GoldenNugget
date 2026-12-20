@@ -66,12 +66,12 @@ def translate(context: str, text: str, disambiguation: str = None, n: int = -1) 
         return text
 
 
-def QT_TRANSLATE_NOOP(context: str, text: str) -> str:  # noqa: N802 - Qt name
+def QT_TRANSLATE_NOOP(context: str, text: str) -> str:
     """Marker kept for ``pyside6-lupdate``; returns the source string."""
     return text
 
 
-class QCoreApplication:  # noqa: N801 - deliberately mirrors the Qt class name
+class QCoreApplication:
     """Static translation API compatible with ``PySide6.QtCore.QCoreApplication``.
 
     Only the translation surface is provided: the backend never needs a Qt

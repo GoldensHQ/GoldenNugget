@@ -29,19 +29,14 @@ except ImportError:
 
 from simpleidevice.device import Device as _NativeDevice
 from simpleidevice.exceptions import (
-    ConnectionTerminatedError,  # noqa: F401 - back-compat re-export
+    ConnectionTerminatedError,
     DeviceNotFoundError,
-    MuxException,  # noqa: F401 - back-compat re-export
+    MuxException,
     OperationNotSupported,
-    PairingDialogResponsePendingError,  # noqa: F401 - back-compat re-export
-    PasswordRequiredError,  # noqa: F401 - back-compat re-export
-    UserDeniedPairingError,  # noqa: F401 - back-compat re-export
+    PairingDialogResponsePendingError,
+    PasswordRequiredError,
+    UserDeniedPairingError,
 )
-
-# Back-compat re-exports for callers that imported these from session.py's
-# previous idevice_bindings-backed version.
-IDeviceError = None
-
 
 #: Lockdown keys GoldenNugget reads through ``LockdownClient.all_values``.
 _ALL_VALUES_KEYS = (
@@ -141,14 +136,6 @@ class LockdownAdapter:
     def start_lockdown_service(self, *args, **kwargs):
         raise OperationNotSupported(
             "start_lockdown_service() needs a pymobiledevice3 LockdownClient")
-
-    def start_lockdown_developer_service(self, *args, **kwargs):
-        raise OperationNotSupported(
-            "start_lockdown_developer_service() needs a pymobiledevice3 LockdownClient")
-
-    def create_service_connection(self, *args, **kwargs):
-        raise OperationNotSupported(
-            "create_service_connection() needs a pymobiledevice3 LockdownClient")
 
     async def close(self) -> None:
         try:

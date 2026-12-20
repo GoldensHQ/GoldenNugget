@@ -90,7 +90,7 @@ def run(args) -> int:
 
     pages = _resolve_pages(args, dm)
     print("Starting reset...")
-    success = dm.reset_tweaks(pages, settings,
+    success = dm.reset_tweaks(pages,
                     update_label=print_status,
                     show_alert=print_alert)
     set_result(dict(reset=success is True, sections=[page.name for page in pages], udid=device.udid))

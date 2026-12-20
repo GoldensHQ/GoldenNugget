@@ -67,7 +67,6 @@ class TweakSpec:
     requires_always_on: bool = False
     bundle_identifier: bool = False
     unavailable_reason: Optional[str] = None
-    show_when_unavailable: bool = False
     factory: Optional[Callable[[], object]] = None  # overrides BasicPlistTweak
     description: Optional[str] = None  # detailed "what it does" tooltip
     experimental: bool = False
@@ -1130,28 +1129,6 @@ def managed_pref_target(path: str) -> Optional[str]:
     if not name.endswith(".plist"):
         return None
     return f"Library/Preferences/{name}"
-
-
-def managed_pref_app_plists() -> frozenset:
-    """HomeDomain-relative app plists that carry the managed-preference tweaks.
-
-    mcxd copies every managed preference into the target app's own cfprefs
-    domain on disk, so a managed-pref tweak lives in TWO places: the
-    ``/var/Managed Preferences`` file Nugget owns, and the app plist where the
-    merged value stays behind as an ordinary preference once the managed
-    entry is gone. Anything that must not resurrect a tweak — the protective
-    backup keep-set (Phase 3 restores it after the sparse reset) or the reset
-    itself — derives its exclusion list from here, so adding a
-    managed-pref target to the registry is enough.
-    """
-    out = {managed_pref_target(FileLocation.ota.value)}
-    for spec in SPECS:
-        if spec.location is None:
-            continue
-        target = managed_pref_target(spec.location.value)
-        if target is not None:
-            out.add(target)
-    return frozenset(out)
 
 
 from .additional_preferences import SPECS as ADDITIONAL_SPECS

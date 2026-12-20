@@ -5,8 +5,6 @@ class FileLocation(Enum):
     # Feature Flags
     featureflags = "/var/preferences/FeatureFlags/Global.plist"
 
-    ota = "/var/Managed Preferences/mobile/com.apple.MobileAsset.plist"
-    
     # SpringBoard Options
     springboard = "/var/Managed Preferences/mobile/com.apple.springboard.plist"
     springboardPreferencesHomeDomain = "/var/mobile/Library/Preferences/com.apple.springboard.plist"
@@ -36,7 +34,6 @@ class FileLocation(Enum):
     notes = "/var/Managed Preferences/mobile/com.apple.mobilenotes.plist"
     keyboardPreferences = "/var/Managed Preferences/mobile/com.apple.keyboard.preferences.plist"
     uikit = "/var/Managed Preferences/mobile/com.apple.UIKit.plist"
-    swiftui = "/var/Managed Preferences/mobile/com.apple.SwiftUI.plist"
 
     # Daemons
     disabledDaemons = "/var/db/com.apple.xpc.launchd/disabled.plist"
@@ -45,14 +42,12 @@ class FileLocation(Enum):
     userActivityPreferencesHomeDomain = "/var/mobile/Library/Preferences/com.apple.coreservices.useractivityd.plist"
     mobileSMSPreferencesHomeDomain = "/var/mobile/Library/Preferences/com.apple.MobileSMS.plist"
     mobilePhonePreferencesHomeDomain = "/var/mobile/Library/Preferences/com.apple.mobilephone.plist"
-    safariPreferencesAppDomain = "AppDomain-com.apple.mobilesafari/Library/Preferences/com.apple.mobilesafari.plist"
     madridPreferencesHomeDomain = "/var/mobile/Library/Preferences/com.apple.madrid.plist"
     sharingPreferencesHomeDomain = "/var/mobile/Library/Preferences/com.apple.Sharing.plist"
     chronodPreferencesHomeDomain = "/var/mobile/Library/Preferences/com.apple.chronod.plist"
     prototypeToolsPreferencesHomeDomain = "/var/mobile/Library/Preferences/com.apple.PrototypeTools.plist"
     uikitPreferencesHomeDomain = "/var/mobile/Library/Preferences/com.apple.UIKit.plist"
     uikitInternalPreferencesHomeDomain = "/var/mobile/Library/Preferences/com.apple.UIKit.InternalPreferences.plist"
-    carrierBundleOverlay = "/var/mobile/Library/Carrier Bundles/Overlay"
     keyboardPreferencesHomeDomain = "/var/mobile/Library/Preferences/com.apple.keyboard.preferences.plist"
     keyboardSettingsHomeDomain = "/var/mobile/Library/Preferences/com.apple.keyboard.plist"
     keyboardContinuousPath = "/var/mobile/Library/Preferences/com.apple.keyboard.ContinuousPath.plist"
@@ -62,7 +57,6 @@ class FileLocation(Enum):
     applicationAccess = "/var/Managed Preferences/mobile/com.apple.applicationaccess.plist"
     celestialPreferencesHomeDomain = "/var/mobile/Library/Preferences/com.apple.celestial.plist"
     mobilecalPreferencesHomeDomain = "/var/mobile/Library/Preferences/com.apple.mobilecal.plist"
-    apsPreferencesHomeDomain = "/var/mobile/Library/Preferences/com.apple.apsd.plist"
     avatarPreferencesHomeDomain = "/var/mobile/Library/Preferences/com.apple.AvatarUI.Staryu.plist"
     suggestionsPreferencesHomeDomain = "/var/mobile/Library/Preferences/com.apple.suggestions.plist"
     locationStatusBarPreferencesHomeDomain = "/var/mobile/Library/Preferences/com.apple.locationd.StatusBarIconManager.plist"
@@ -77,16 +71,6 @@ class FileLocation(Enum):
     dasdAppResumePreferencesHomeDomain = "/var/mobile/Library/Preferences/com.apple.dasd.appResume.plist"
     spotlightKnowledgePreferencesHomeDomain = "/var/mobile/Library/Preferences/com.apple.spotlightknowledged.pipeline.plist"
     itunesclouddPreferencesHomeDomain = "/var/mobile/Library/Preferences/com.apple.itunescloudd.plist"
-    duetActivitySchedulerPreferencesHomeDomain = "/var/mobile/Library/Preferences/com.apple.duetactivityscheduler.plist"
-    dasdActivityDurationTrackerPreferencesHomeDomain = "/var/mobile/Library/Preferences/com.apple.dasd.activityDurationTracker.plist"
-    powerlogPreferencesHomeDomain = "/var/mobile/Library/Preferences/com.apple.powerlog.plist"
-    photoanalysisdPreferencesHomeDomain = "/var/mobile/Library/Preferences/com.apple.photoanalysisd.plist"
-    activityawardsdPreferencesHomeDomain = "/var/mobile/Library/Preferences/com.apple.activityawardsd.plist"
-    apsdPreferencesHomeDomain = "/var/mobile/Library/Preferences/com.apple.apsd.plist"
-    analyticsdPreferencesHomeDomain = "/var/mobile/Library/Preferences/com.apple.analyticsd.plist"
-    osanalyticsPreferencesHomeDomain = "/var/mobile/Library/Preferences/com.apple.osanalytics.plist"
-    duetExpertdPreferencesHomeDomain = "/var/mobile/Library/Preferences/com.apple.duetexpertd.plist"
-    coreduetdPreferencesHomeDomain = "/var/mobile/Library/Preferences/com.apple.coreduetd.plist"
 
     # Accessibility
     # Managed so the single key is merged on top of the user's own AX prefs

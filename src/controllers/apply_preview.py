@@ -208,21 +208,6 @@ def safe_capture_preview(manager):
         return None
 
 
-def selection_change_count(preview, previous):
-    """Count added, edited and deselected entries; unknown history stays unknown.
-
-    Queued assets are reapplied each time and have no comparable stored state.
-    Deselections are selection changes, not device resets.
-    """
-    if preview is None or previous is None:
-        return None
-    entries = preview["entries"]
-    return sum(
-        key not in previous or previous[key]["value"] != entry["value"]
-        for key, entry in entries.items()
-    ) + sum(key not in entries for key in previous)
-
-
 def preview_value(entry):
     """Human-readable value shared by text and tabular previews."""
     tr = lambda text: QCoreApplication.translate("ApplyPreview", text)
@@ -252,41 +237,3 @@ def preview_rows(preview, previous):
             rows.append(dict(section=entry['section'], title=entry['title'],
                              before=entry, after=None, removed=True))
     return rows
-
-
-def preview_lines(preview, previous):
-    """Describe selection differences, never promise an implicit reset."""
-    q = lambda text: QCoreApplication.translate("Nugget", text)
-
-    def label(entry):
-        return f"{q(entry['section'])} — {q(entry['title'])}"
-
-    def value(entry):
-        return preview_value(entry)
-
-    lines = []
-    entries = preview["entries"]
-    if previous is None:
-        lines.append(QCoreApplication.translate("ApplyPreview", "No comparable successful apply has been recorded for this device and iOS version. Current selections:"))
-    for key, entry in entries.items():
-        old = previous.get(key) if previous is not None else None
-        if old is None:
-            lines.append(QCoreApplication.translate("ApplyPreview", "{0}: selected — {1}").format(label(entry), value(entry)))
-        elif old["value"] != entry["value"]:
-            if value(old) == value(entry):
-                lines.append(QCoreApplication.translate("ApplyPreview", "{0}: configuration changed ({1})").format(label(entry), value(entry)))
-            else:
-                lines.append(f"{label(entry)}: {value(old)} → {value(entry)}")
-    for key, entry in (previous or {}).items():
-        if key not in entries:
-            lines.append(QCoreApplication.translate("ApplyPreview", "{0}: no longer selected for this apply (not a reset)").format(label(entry)))
-    if not lines:
-        lines.append(QCoreApplication.translate("ApplyPreview", "No selection changes since the last successful apply."))
-    elif previous is None and not entries:
-        lines.append(QCoreApplication.translate("ApplyPreview", "No plist tweaks or status bar overrides selected."))
-    if preview["queued"]:
-        lines.append(QCoreApplication.translate("ApplyPreview", "Current queue (processed again on each apply):"))
-        lines.extend(f"{q(section)} — {name}" for section, name in preview["queued"])
-    lines.extend(QCoreApplication.translate("ApplyPreview", "{0}: skipped by HotLoad").format(q(name)) for name in preview["blocked"])
-    lines.extend(QCoreApplication.translate("ApplyPreview", "{0}: forced off by HotLoad").format(name) for name in preview["forced"])
-    return lines

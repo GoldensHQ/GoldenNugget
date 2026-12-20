@@ -18,7 +18,7 @@ from src.utils.log_util import log_warn
 # working, and DB_FILE_NAME stays re-exported from here.
 from .db_validate import (
     DB_FILE_NAME,
-    POSTERBOARD_TABLES,  # noqa: F401  (re-exported for tools/tests)
+    POSTERBOARD_TABLES,
     is_encrypted_database,
     list_tables,
     missing_write_tables,

@@ -68,10 +68,6 @@ class IconThemesTweak(Tweak):
         # can still wipe the themed WebClips created earlier.
         self.reset_webclip_folders: list[str] = []
 
-    def uses_domains(self):
-        # WebClip folders all live under HomeDomain.
-        return not self.is_empty()
-
     def is_empty(self) -> bool:
         return not self._theme_index
 

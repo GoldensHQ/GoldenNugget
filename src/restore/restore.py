@@ -122,6 +122,76 @@ def concat_regular_file(file: FileToRestore, files_list: list[FileToRestore], la
     ))
     return new_last_domain, full_path
 
+def _file_payload_bytes(file: FileToRestore) -> bytes:
+    if file.contents is not None:
+        if isinstance(file.contents, str):
+            return file.contents.encode()
+        if isinstance(file.contents, Path):
+            return file.contents.read_bytes()
+        return bytes(file.contents)
+    if file.contents_path:
+        return Path(file.contents_path).read_bytes()
+    return b''
+
+
+def _same_plist_value(left, right) -> bool:
+    if type(left) is not type(right):
+        return False
+    if isinstance(left, dict):
+        return left.keys() == right.keys() and all(
+            _same_plist_value(value, right[key]) for key, value in left.items())
+    if isinstance(left, list):
+        return len(left) == len(right) and all(
+            _same_plist_value(a, b) for a, b in zip(left, right))
+    return left == right
+
+
+def _merge_plist_mapping(base: dict, addition: dict, location: str) -> dict:
+    for key, value in addition.items():
+        if key not in base:
+            base[key] = value
+            continue
+        current = base[key]
+        if (isinstance(current, dict) and isinstance(value, dict)
+                and '$archiver' not in current and '$archiver' not in value):
+            _merge_plist_mapping(current, value, location)
+        elif not _same_plist_value(current, value):
+            raise ValueError(
+                f'Cannot combine conflicting values for {key!r} in {location}.')
+    return base
+
+
+def _merge_reset_payloads(left: PreferenceKeyReset, right: PreferenceKeyReset,
+                          file_loc: str) -> PreferenceKeyReset:
+    left_changes = getattr(left, 'changes', None)
+    right_changes = getattr(right, 'changes', None)
+    paths = left.paths + right.paths
+    if left_changes is None:
+        return PreferenceKeyReset(paths, changes=right_changes)
+    if right_changes is None:
+        return PreferenceKeyReset(paths, changes=left_changes)
+    left_data = plistlib.loads(left_changes)
+    right_data = plistlib.loads(right_changes)
+    if not isinstance(left_data, dict) or not isinstance(right_data, dict):
+        raise ValueError(f'Cannot combine preference edits for {file_loc}.')
+    _merge_plist_mapping(left_data, right_data, file_loc)
+    return PreferenceKeyReset(
+        paths, changes=plistlib.dumps(left_data, fmt=plistlib.FMT_BINARY))
+
+
+def _combine_reset_and_write(reset: PreferenceKeyReset, write: FileToRestore,
+                             file_loc: str) -> PreferenceKeyReset:
+    changes = getattr(reset, 'changes', None)
+    reset_data = plistlib.loads(changes) if changes is not None else {}
+    write_data = plistlib.loads(_file_payload_bytes(write))
+    if (not isinstance(reset_data, dict) or not isinstance(write_data, dict)
+            or '$archiver' in reset_data or '$archiver' in write_data):
+        raise ValueError(f'Cannot combine preferences for {file_loc}.')
+    _merge_plist_mapping(reset_data, write_data, file_loc)
+    return PreferenceKeyReset(
+        reset.paths, changes=plistlib.dumps(reset_data, fmt=plistlib.FMT_BINARY))
+
+
 # merge all files that have duplicates and returns the list without duplicates
 def merge_duplicates(original_files: list[FileToRestore]) -> list[FileToRestore]:
     no_dupe_files: list[FileToRestore] = []
@@ -145,21 +215,48 @@ def merge_duplicates(original_files: list[FileToRestore]) -> list[FileToRestore]
                 previous.contents = PreferenceNullify(plistlib.dumps({}))
                 continue
             if isinstance(previous.contents, PreferenceKeyReset) or isinstance(file.contents, PreferenceKeyReset):
-                if not (isinstance(previous.contents, PreferenceKeyReset)
-                        and isinstance(file.contents, PreferenceKeyReset)):
-                    raise ValueError('Cannot combine preference writes and resets for the same file.')
-                previous.contents = PreferenceKeyReset(previous.contents.paths + file.contents.paths)
+                if isinstance(previous.contents, PreferenceKeyReset) and isinstance(file.contents, PreferenceKeyReset):
+                    previous.contents = _merge_reset_payloads(
+                        previous.contents, file.contents, file_loc)
+                elif isinstance(previous.contents, PreferenceKeyReset):
+                    previous.contents = _combine_reset_and_write(
+                        previous.contents, file, file_loc)
+                else:
+                    previous.contents = _combine_reset_and_write(
+                        file.contents, previous, file_loc)
+                previous.contents_path = None
                 continue
             if not restore_path.endswith('.plist'):
-                print(f'cannot merge duplicate file, ignoring {file_loc}')
+                if not _same_plist_value(
+                        _file_payload_bytes(previous), _file_payload_bytes(file)):
+                    raise ValueError(
+                        f'Cannot combine conflicting duplicate files for {file_loc}.')
                 continue
-            # merge the data (plist files only)
-            print(f'merging duplicate files for {file_loc}')
-            initial_data = plistlib.loads(no_dupe_files[existing_locations[file_loc]].contents)
-            added_data = plistlib.loads(file.contents)
-            initial_data.update(added_data)
-            no_dupe_files[existing_locations[file_loc]].contents = plistlib.dumps(initial_data)
-            del initial_data, added_data
+            # merge the data (plist files only); nested dictionaries are
+            # merged recursively instead of letting a shallow update silently
+            # drop sibling keys.
+            previous_bytes = _file_payload_bytes(previous)
+            file_bytes = _file_payload_bytes(file)
+            try:
+                initial_data = plistlib.loads(previous_bytes)
+                added_data = plistlib.loads(file_bytes)
+            except (ValueError, TypeError, plistlib.InvalidFileException) as error:
+                if previous_bytes == file_bytes:
+                    continue
+                raise ValueError(
+                    f'Cannot merge duplicate plist files for {file_loc}: '
+                    f'unreadable payload.') from error
+            if (isinstance(initial_data, dict) and isinstance(added_data, dict)
+                    and '$archiver' not in initial_data
+                    and '$archiver' not in added_data):
+                _merge_plist_mapping(initial_data, added_data, file_loc)
+                previous.contents = plistlib.dumps(
+                    initial_data, fmt=plistlib.FMT_BINARY)
+                previous.contents_path = None
+                continue
+            if not _same_plist_value(initial_data, added_data):
+                raise ValueError(
+                    f'Cannot combine conflicting duplicate files for {file_loc}.')
         else:
             # add it to the no dupes list
             no_dupe_files.append(file)
@@ -1102,7 +1199,7 @@ async def _restore_ios27(back: backup.Backup, reboot: bool,
             if batch:
                 injected, unchanged, failed = await asyncio.to_thread(
                     inject_files_into_backup, backup_root, udid, batch,
-                    manifest_password, max_inode_hint=max_inode_hint)
+                    max_inode_hint=max_inode_hint)
                 log_info(f"Tweak files delivered via protective restore: "
                          f"{injected} ok, {unchanged} unchanged, {failed} failed")
                 if failed:

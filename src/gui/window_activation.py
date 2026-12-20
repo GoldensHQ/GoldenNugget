@@ -1,6 +1,6 @@
 from PySide6.QtCore import QEvent, QObject, Qt, QTimer
 from PySide6.QtQuickWidgets import QQuickWidget
-from PySide6.QtWidgets import QApplication, QWidget
+from PySide6.QtWidgets import QApplication
 
 
 class WindowActivationController(QObject):

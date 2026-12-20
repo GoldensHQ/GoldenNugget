@@ -164,13 +164,6 @@ class SettingsListModel(QAbstractListModel):
         self._by_key = {row.key: row for row in self._all if row.key}
         self._rebuild_visible()
 
-    def append_rows(self, rows: list[SettingsRow]) -> None:
-        self._all.extend(rows)
-        for row in rows:
-            if row.key:
-                self._by_key[row.key] = row
-        self._rebuild_visible()
-
     def remove_row(self, key: str) -> None:
         row = self._by_key.pop(key, None)
         if row is None:

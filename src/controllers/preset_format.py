@@ -68,7 +68,6 @@ YAML_EXTENSIONS = (".yaml", ".yml")
 MERGED_EXTENSION = ".gnmpreset"
 JSON_EXTENSION = ".json"
 BUNDLE_EXTENSION = ".gnpreset"
-PRESET_EXTENSIONS = YAML_EXTENSIONS + (MERGED_EXTENSION, JSON_EXTENSION, BUNDLE_EXTENSION)
 
 FORMAT_MERGED = "merged"
 FORMAT_V3 = "v3"
@@ -298,25 +297,6 @@ def parse(text: str) -> dict:
                 return as_json
         return document
     raise PresetFormatError("Unrecognized preset file. Expected a YAML or JSON preset.")
-
-
-def merged_blocks(text: str) -> tuple[str, str]:
-    """Return the raw v3 and v2 blocks from a merged document."""
-    try:
-        document = yaml.load(text, Loader=PresetLoader)
-    except yaml.YAMLError as error:
-        raise PresetFormatError(str(error)) from error
-    if not isinstance(document, dict) or HEADER_KEY not in document \
-            or not any(key in document for key in (*V3_KEYS, *V2_KEYS)):
-        raise PresetFormatError("Not a merged preset document.")
-    validate_header(document.get(HEADER_KEY), merged=True)
-    blocks = []
-    for keys in (V3_KEYS, V2_KEYS):
-        value = next((document[key] for key in keys if key in document), None)
-        if not isinstance(value, str) or not value.strip():
-            raise PresetFormatError("Merged preset block is missing.")
-        blocks.append(value)
-    return blocks[0], blocks[1]
 
 
 def load(path) -> dict:

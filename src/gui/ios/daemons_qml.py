@@ -232,6 +232,7 @@ class QmlDaemonsContent(QWidget):
         return entries
 
     def _build_rows(self) -> list:
+        from src.controllers.feature_news import FeatureNews
         from src.gui.ios.control_model import CONTROL, HEADER, ControlRow
         from src.gui.ios.daemon_categories import (
             ACCOUNTS_CATEGORY,
@@ -241,7 +242,6 @@ class QmlDaemonsContent(QWidget):
             RISKY_DAEMON_NAMES,
         )
         from src.gui.ios.feature_news import control_title
-        from src.controllers.feature_news import FeatureNews
 
         favorites = self._favorites.names()
         hidden = self.daemons_tweak.never_enable
@@ -370,7 +370,6 @@ class QmlDaemonsContent(QWidget):
         row.subtitle = self.tr(
             "{0} of {1} controls selected. Turn on to disable all; turn off to "
             "re-enable all after Apply.").format(count, len(ANALYTICS_DAEMONS))
-        self._analytics_count = count
 
     def _guide_counts_refresh(self) -> None:
         self._refresh_counts()

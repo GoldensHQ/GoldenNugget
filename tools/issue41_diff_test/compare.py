@@ -16,7 +16,7 @@ from pathlib import Path
 
 AUDIT_DIR = os.environ.get("GN_AUDIT_DIR", "/tmp/gn_audit")
 sys.path.insert(0, AUDIT_DIR)
-import corpus  # noqa: E402
+import corpus
 
 
 def expected_items(scenario):

@@ -19,15 +19,15 @@ from compression import zstd
 import cv2
 import numpy
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
-from PySide6.QtWidgets import QApplication
 
 # The control-list pages (Daemons, Tweaks, Status Bar, PosterBoard, Icon
 # Themes) render through QQuickWidget. A shared Qt wheel built without
 # QtDeclarative bundles QtWidgets but not these bindings, so the frozen app
 # only dies when a page is opened. Fail the smoke test at import instead.
-from PySide6.QtQml import QQmlEngine  # noqa: F401
-from PySide6.QtQuick import QQuickItem  # noqa: F401
-from PySide6.QtQuickWidgets import QQuickWidget  # noqa: F401
+from PySide6.QtQml import QQmlEngine
+from PySide6.QtQuick import QQuickItem
+from PySide6.QtQuickWidgets import QQuickWidget
+from PySide6.QtWidgets import QApplication
 
 cipher=Cipher(algorithms.AES(bytes(16)),modes.ECB()).encryptor()
 assert cipher.update(bytes(16))+cipher.finalize()==bytes.fromhex('66e94bd4ef8a2c3b884cfa59ca342b2e')
@@ -38,12 +38,12 @@ assert cv2.cvtColor(numpy.zeros((2,2,3),dtype=numpy.uint8),cv2.COLOR_BGR2GRAY).s
 from types import SimpleNamespace
 
 from src.gui.ios.daemons import IOSDaemonsContent
-from src.tweaks.tweak_loader import load_daemons
 
 # The in-process device engine is the whole point of the idevice branch: probe
 # it exactly the way Phase 0/Phase 3 do, so a bundle that would fail on the
 # first backup/restore can never ship.
 from src.restore.native_restore import engine_status
+from src.tweaks.tweak_loader import load_daemons
 
 sid_ok,sid_detail=engine_status()
 assert sid_ok,f'simpleidevice native engine unavailable: {sid_detail}'

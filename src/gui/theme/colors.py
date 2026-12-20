@@ -40,7 +40,6 @@ class ThemeColors:
     selection: str
 
     # Special
-    card_border: str
     surface_hover: str
     danger_text: str
 
@@ -81,7 +80,6 @@ DARK = ThemeColors(
     scrollbar_pressed="#535353",
     selection="#007AFF",
 
-    card_border="#3A3A3C",
     surface_hover="#2C2C2E",
     danger_text="#FF453A",
 )

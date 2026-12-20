@@ -1,6 +1,4 @@
 """Ordered GUI bootstrap steps; backend preloading never constructs Qt widgets."""
-import os
-import sys
 from dataclasses import dataclass
 
 
@@ -39,16 +37,16 @@ def preload_backend():
             _sid_python = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "simpleidevice", "python"))
             if _sid_python not in sys.path:
                 sys.path.insert(0, _sid_python)
-            import simpleidevice.exceptions  # noqa: F401
-            import simpleidevice.service_connection  # noqa: F401
-            from simpleidevice import ca, usbmux  # noqa: F401
-            from simpleidevice.lockdown import create_using_usbmux  # noqa: F401
-            from simpleidevice.services.diagnostics import DiagnosticsService  # noqa: F401
+            import simpleidevice.exceptions
+            import simpleidevice.service_connection
+            from simpleidevice import ca, usbmux
+            from simpleidevice.lockdown import create_using_usbmux
+            from simpleidevice.services.diagnostics import DiagnosticsService
             from simpleidevice.services.installation_proxy import (
-                InstallationProxyService,  # noqa: F401
+                InstallationProxyService,
             )
-            from simpleidevice.services.mobile_config import MobileConfigService  # noqa: F401
-            from simpleidevice.services.mobilebackup2 import Mobilebackup2Service  # noqa: F401
+            from simpleidevice.services.mobile_config import MobileConfigService
+            from simpleidevice.services.mobilebackup2 import Mobilebackup2Service
         except BaseException as e:  # surfaced on the main thread below
             _dm_preload_error.append(e)
         finally:
@@ -59,7 +57,7 @@ def preload_backend():
     return BackendPreload(_dm_preload_done, _dm_preload_error)
 
 
-def configure_appearance(app, bundle_root):
+def configure_appearance(app):
     # Register the compiled Qt resource bundle before anything draws an icon.
     from src.qt.resources import ensure_resources
     ensure_resources()

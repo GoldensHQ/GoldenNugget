@@ -43,19 +43,6 @@ def _configured_root() -> Path:
         str(app_data_dir()))
 
 
-def is_custom_backup_dir() -> bool:
-    """True when a non-default backup location is configured."""
-    raw = os.environ.get(_ENV_OVERRIDE, "").strip()
-    if raw:
-        return True
-    try:
-        from src.controllers.settings import Settings
-        raw = str(Settings("settings").value(_SETTING_KEY, "", type=str)).strip()
-    except Exception:
-        raw = ""
-    return bool(raw)
-
-
 def cache_base() -> Path:
     """Root of the protective backup cache (master, media store, restore views)."""
     return _configured_root() / "backup_cache"
@@ -74,8 +61,3 @@ def posterboard_dir() -> Path:
 def statusbar_dir() -> Path:
     """Folder holding StatusBarOverrides.archive dumps (per UDID, research)."""
     return _configured_root() / "StatusBar"
-
-
-def legacy_backups_dir() -> Path:
-    """Folder holding legacy full-device backups (PosterBoard fallback)."""
-    return _configured_root() / "Backups"

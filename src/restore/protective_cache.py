@@ -16,7 +16,6 @@ and Phase 3 (restore), so it must survive reboots and crashes.
 import asyncio
 import json
 import logging
-import os
 import shutil
 import stat as _stat
 import tempfile
@@ -108,21 +107,6 @@ def peek_cache_info(udid: str) -> Optional[dict]:
                 "age_secs": max(0, now - created_ts),
                 "media_afc": bool(info.get("media_afc", False))}
     return None
-
-# The master always lives in the persistent app-data store — a temp-based
-# master is the sole copy of user data between Phase 2 (wipe) and Phase 3
-# (restore), and a reboot would destroy it.
-CACHE_PERSIST_MIN_GB = float(os.environ.get("GOLDENNUGGET_CACHE_PERSIST_MIN_GB", "1"))
-# Legacy compatibility constant; apply/reset no longer uses an age-based bypass.
-CACHE_REFRESH_SECS = int(os.environ.get("GOLDENNUGGET_CACHE_REFRESH_SECS", "1800"))
-# The AFC photo store has its own lifetime: photos change far less often
-# than the rest of the protective scope, and re-pulling the whole media tree
-# on every apply is the second-largest cost after the Phase 5 push. A store
-# younger than this is reused as-is; past it the media tree is re-pulled
-# (diffing against what is already local, so only new photos transfer).
-CACHE_MEDIA_REFRESH_SECS = int(
-    os.environ.get("GOLDENNUGGET_CACHE_MEDIA_REFRESH_SECS", "21600"))
-
 
 class ProtectiveBackupCache:
     """Persistent per-device cache of the protective backup master copy.
@@ -286,41 +270,8 @@ class ProtectiveBackupCache:
         except OSError as error:
             _logger.warning(f"Could not invalidate the cache marker {self.info_path}: {error}")
 
-    def _set_home(self, base: Path):
-        self.base = base
-        self.master_root = base / "master"
-        self.device_dir = self.master_root / self.udid
-        self.info_path = base / f"{self.udid}.json"
-        self.media_dir = base / "media" / self.udid
-        self.view_root = base / "view"
-
-    def relocate_by_size(self):
-        """Legacy no-op (kept for the placement test tool).
-
-        The master always lives in the persistent app-data store — moving it
-        to the system temp on size grounds made the sole copy of user data
-        volatile: a reboot between Phase 2 (wipe) and Phase 3 (restore) lost
-        it forever.  There is nothing to relocate anymore.
-        """
-
     def has_valid_master(self) -> bool:
         return self.locate() is not None
-
-    def build_view(self) -> str:
-        """Build the per-apply restore view of the master.
-
-        Returns the view's parent directory (the layout the restore code
-        expects: ``<parent>/<udid>/Manifest.db``). The master is left
-        untouched — the view is what gets pruned and tweak-injected.
-        """
-        from src.restore.protective import make_restore_view
-        return make_restore_view(str(self.master_root), self.udid,
-                                 str(self.view_root))
-
-    def discard_view(self) -> None:
-        """Remove the per-apply restore view (it is disposable)."""
-        from src.restore.protective import discard_restore_view
-        discard_restore_view(str(self.view_root), self.udid)
 
     async def refresh(self, lockdown_client: LockdownClient, progress_callback=None,
                       include_photos: bool = True, include_posterboard: bool = False,
@@ -432,52 +383,6 @@ class ProtectiveBackupCache:
             return int(info.get("media_ts", 0))
         except Exception:
             return 0
-
-    def media_age_secs(self) -> int:
-        """Age of the AFC photo store in seconds (0 when it never happened)."""
-        ts = self._last_media_ts()
-        if not ts:
-            return 0
-        return max(0, int(time.time()) - ts)
-    async def refresh_media(self, lockdown_client: LockdownClient,
-                            progress_callback=None) -> str:
-        """Re-pull the AFC photo store without touching the master.
-
-        The photo store is the safety net for the device's media, so it has
-        its own freshness window. When the master is still fresh but the photo
-        store has aged out, this pulls the photos (as a diff — only new or
-        changed objects transfer) instead of forcing a full master refresh
-        that would re-read the whole protective scope as well.
-        """
-        from src.restore.afc_media import backup_media_via_afc
-
-        self.media_dir.mkdir(parents=True, exist_ok=True)
-        await backup_media_via_afc(lockdown_client, str(self.media_dir),
-                                    progress_callback=progress_callback,
-                                    diff=True)
-        now = int(time.time())
-        # Update only the media timestamp — the rest of the record (udid,
-        # product_version, encryption) must survive, or the cache would no
-        # longer be locatable and the next refresh would start from scratch.
-        info = {}
-        try:
-            with open(self.info_path, "r", encoding="utf-8") as f:
-                loaded = json.load(f)
-            if isinstance(loaded, dict):
-                info = loaded
-        except Exception:
-            info = {}
-        info.setdefault("udid", self.udid)
-        info.setdefault("product_version", self.product_version)
-        info.setdefault("encrypted", self.encrypted)
-        info.setdefault("media_afc", True)
-        info["media_ts"] = now
-        info.setdefault("created_ts", now)
-        self.base.mkdir(parents=True, exist_ok=True)
-        with open(self.info_path, "w", encoding="utf-8") as f:
-            json.dump(info, f)
-        return str(self.media_dir)
-
 
 def discard_previous_master(master_root: str) -> None:
     """Drop the pre-refresh snapshot once the restore that replaced it has finished."""

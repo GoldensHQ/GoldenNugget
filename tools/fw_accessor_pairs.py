@@ -41,7 +41,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 BUILDER = Path(os.environ.get("GOLDENNUGGET_TEMPLATEBUILDER",
                               "/Users/jason/GoldenNugget-TemplateBuilder"))
 
-from fw_key_scan import parse_header  # noqa: E402  (same header layout)
+from fw_key_scan import parse_header
 
 CHUNK = 8 * 1024 * 1024
 OVERLAP = 1 << 16

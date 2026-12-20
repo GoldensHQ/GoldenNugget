@@ -43,7 +43,6 @@ import sys
 import tempfile
 import time
 from contextlib import AsyncExitStack, asynccontextmanager
-from pathlib import Path
 
 from simpleidevice.errors import (
     SID_E_CONNECTION,
@@ -52,7 +51,6 @@ from simpleidevice.errors import (
     SID_E_TIMEOUT,
 )
 from simpleidevice.services.afc import MAXIMUM_READ_SIZE, async_afc_service
-
 from src.controllers.archive_safety import safe_member
 from src.devicemanagement.progress_status import OperationStatus
 from src.devicemanagement.session import lockdown_session
@@ -66,7 +64,6 @@ from src.utils.log_util import log_info, log_warn
 
 from .afc_transport import BackupTransferResult, MediaEntry, service_concurrency
 from .media_store import (
-    AFC_MEDIA_DIRNAME,
     AFC_MEDIA_TREES,
     _local_media_path,
     afc_media_dir_for,
@@ -442,7 +439,7 @@ async def _device_media_inventory(afc) -> dict:
     for name in sorted(AFC_MEDIA_TREES):
         try:
             await _list_afc_tree(afc, f"/{name}", entries, "warn", failed)
-        except Exception as e:  # noqa: BLE001 - a tree we cannot read is not fatal
+        except Exception as e:
             log_warn(f"AFC media: could not list /{name} on the device: {e} "
                      f"— files below it will be re-pushed")
     for entry in entries:
@@ -778,7 +775,7 @@ async def restore_media_via_afc(lockdown_client, media_root: str,
         if diff:
             try:
                 device_sizes = await _device_media_inventory(await checkpoint())
-            except Exception as e:  # noqa: BLE001 - fall back to pushing everything
+            except Exception as e:
                 log_warn(f"AFC media: could not inventory the device media tree "
                          f"({e}) — pushing every file")
                 device_sizes = {}

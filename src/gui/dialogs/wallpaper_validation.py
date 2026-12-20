@@ -14,7 +14,6 @@ from PySide6.QtWidgets import (
 
 from src.controllers.wallpaper_validation import validate_wallpaper, validation_text
 from src.gui.theme import ColorThemeManager, t
-
 from src.utils.thread_affinity import pin_backend_thread
 
 

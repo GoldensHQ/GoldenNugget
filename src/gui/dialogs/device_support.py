@@ -112,10 +112,6 @@ def support_report(manager):
                 forced=forced, safety_enabled=safety.is_enabled())
 
 
-def support_lines(manager):
-    return support_report(manager)["lines"]
-
-
 class DeviceSupportDialog(QDialog):
     def __init__(self, manager, parent=None):
         super().__init__(parent)

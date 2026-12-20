@@ -27,16 +27,33 @@ def is_preference_parent(domain, path):
 
 
 def is_preference_upload(tree):
+    """Whether a device upload name belongs to a preference file or directory.
+
+    The pruning keep-set also retains preference parent directory rows
+    (``is_preference_parent``); capture must accept the same rows or a
+    restored file can be skipped because its directory chain is absent.
+    """
+    tree = tree.strip('/')
     for domain in ('HomeDomain', 'ManagedPreferencesDomain', 'SystemPreferencesDomain', 'DatabaseDomain'):
+        if tree == domain:
+            return is_preference_parent(domain, '')
         prefix = domain + '/'
         if tree.startswith(prefix):
-            return is_preference_file(domain, tree[len(prefix):])
+            path = tree[len(prefix):]
+            return (is_preference_file(domain, path)
+                    or is_preference_parent(domain, path))
     for prefix, domain, relative_prefix in (
         ('Library/Preferences/', 'HomeDomain', 'Library/Preferences/'),
+        ('Library/', 'HomeDomain', 'Library/'),
         ('Managed Preferences/', 'ManagedPreferencesDomain', ''),
         ('preferences/', 'SystemPreferencesDomain', ''),
         ('db/', 'DatabaseDomain', ''),
     ):
+        root = prefix.rstrip('/')
+        if tree == root:
+            return is_preference_parent(domain, relative_prefix.rstrip('/'))
         if tree.startswith(prefix):
-            return is_preference_file(domain, relative_prefix + tree[len(prefix):])
+            path = relative_prefix + tree[len(prefix):]
+            return (is_preference_file(domain, path)
+                    or is_preference_parent(domain, path))
     return False

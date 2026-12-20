@@ -11,7 +11,7 @@ timeline. The heavy lifting lives in:
 * :mod:`.render`    -- QPainter scene renderer (port of the TSX renderers)
 """
 
-from .caml import (  # noqa: F401
+from .caml import (
     parse_ca_document,
     parse_caml,
     parse_state_overrides,
@@ -33,7 +33,7 @@ from .models import (
     Vec2,
     Vec3,
 )
-from .render import (  # noqa: F401
+from .render import (
     CAMLRenderer,
     SceneCompositeRenderer,
     appearance_variant_state,
@@ -43,7 +43,7 @@ from .render import (  # noqa: F401
     preview_renderer,
     state_transition_spec,
 )
-from .tendie import load_tendie, preferred_scene  # noqa: F401
+from .tendie import load_tendie, preferred_scene
 
 __all__ = [
     "CADocument",

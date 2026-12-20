@@ -7,7 +7,7 @@ and import instead of being refreshed by whichever build happens to import
 the file.
 """
 
-from src.version import GNUGGET_VERSION, App_Version  # noqa: F401 - re-exported
+from src.version import GNUGGET_VERSION, App_Version
 
 
 def preset_version() -> str:

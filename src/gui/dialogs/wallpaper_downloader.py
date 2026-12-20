@@ -13,22 +13,18 @@ import time
 import uuid
 
 from PySide6.QtCore import (
-    QByteArray,
+    Property,
     QAbstractListModel,
     QCoreApplication,
     QModelIndex,
     QObject,
-    QSize,
     Qt,
     QTimer,
     QUrl,
-    Property,
     Signal,
     Slot,
 )
-from PySide6.QtGui import QColor
 from PySide6.QtNetwork import QNetworkAccessManager, QNetworkReply, QNetworkRequest
-from PySide6.QtQml import QQmlContext
 from PySide6.QtQuickWidgets import QQuickWidget
 from PySide6.QtWidgets import QDialog, QVBoxLayout
 

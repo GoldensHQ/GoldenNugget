@@ -32,7 +32,7 @@ Item {
         boundsBehavior: Flickable.StopAtBounds
         cacheBuffer: 800
 
-        // Real, draggable scroll bar (the page is long: Advanced + history).
+        // Real, draggable scroll bar (the page is long: Advanced + developer).
         ScrollBar.vertical: ScrollBar {
             id: verticalBar
             objectName: "settingsScrollBar"
@@ -365,7 +365,7 @@ Item {
                         }
                     }
 
-                    // list items (saved ids, history entries)
+                    // list items (saved ids)
                     Column {
                         id: itemsColumn
                         visible: rowType === 7
@@ -430,7 +430,7 @@ Item {
                         }
                     }
 
-                    // free text input (history search)
+                    // free text input
                     Rectangle {
                         visible: rowType === 10
                         width: parent.width

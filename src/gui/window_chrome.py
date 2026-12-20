@@ -31,7 +31,6 @@ the header through ``LiquidNavBar.set_leading_inset``.
 """
 
 import math
-import os
 import platform
 import sys
 import time
@@ -61,7 +60,6 @@ from PySide6.QtWidgets import (
     QAbstractItemView,
     QAbstractSlider,
     QApplication,
-    QStyle,
     QComboBox,
     QHBoxLayout,
     QLabel,
@@ -76,16 +74,6 @@ from awesomeui.liquid.controls import blurred_backdrop
 from src.gui import native_corners
 from src.gui.theme import ColorThemeManager, t, theme_icon
 from src.version import display_version
-
-def _style_metric(metric, default):
-    """Read a pixel metric from the active Qt style (the system's), with a fallback."""
-    app = QApplication.instance()
-    if app is None:
-        return default
-    try:
-        return int(app.style().pixelMetric(metric))
-    except Exception:
-        return default
 
 
 def _macos_corner_radius_override() -> int | None:
@@ -1034,16 +1022,6 @@ class WindowChrome(QObject):
             return True
         if self._accepts_press(widget):
             return False
-        surface = self._header
-        if surface is None:
-            return False
-            walk = widget
-            while walk is not None and walk is not surface:
-                if not isinstance(walk, QLabel):
-                    break
-                walk = walk.parentWidget()
-            if walk is surface:
-                return True
         return False
 
     def _accepts_press(self, widget) -> bool:

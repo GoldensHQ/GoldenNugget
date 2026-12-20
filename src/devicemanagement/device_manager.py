@@ -22,7 +22,7 @@ from typing import Optional
 from simpleidevice.device import list_devices as _sid_list_devices
 
 try:
-    import simpleidevice.service_connection as _sc  # noqa: F401
+    import simpleidevice.service_connection as _sc
 except ImportError:
     import os
     import sys
@@ -30,7 +30,7 @@ except ImportError:
     _sid = os.path.join(_root, "src", "simpleidevice", "python")
     if _sid not in sys.path:
         sys.path.insert(0, _sid)
-    import simpleidevice.service_connection as _sc  # noqa: F401
+    import simpleidevice.service_connection as _sc
 from simpleidevice.exceptions import (
     AccessDeniedError,
     ConnectionTerminatedError,
@@ -43,7 +43,6 @@ from simpleidevice.exceptions import (
 )
 from simpleidevice.services.mobile_config import MobileConfigService
 from simpleidevice.services.mobilebackup2 import Mobilebackup2Service
-
 from src.controllers.hotload import HotLoad
 from src.devicemanagement.session import lockdown_session
 from src.exceptions.device_errors import (
@@ -464,7 +463,7 @@ class DeviceManager:
             # next, pair it again
             await ld.pair()
 
-    async def add_skip_setup(self, files_to_restore: list[FileToRestore], restoring_domains: bool):
+    async def add_skip_setup(self, files_to_restore: list[FileToRestore]):
         # TODO: Probably should move this to its own file
         # Build the cloud config with the same single-source builder that iOS 27
         # pushes natively (skip_all_setup27), so iOS 26's Phase 2 sparse restore
@@ -561,14 +560,11 @@ class DeviceManager:
                 created_baseline_payloads,
                 preference_baseline_creates,
                 preference_baseline_skips,
-                preference_delivery_warnings,
             )
-            delivery_warnings = []
             baseline_skips = []
             baseline_creates = []
             created_payloads = {}
             delivery = ApplyDeliveryReport()
-            warning_token = preference_delivery_warnings.set(delivery_warnings)
             skip_token = preference_baseline_skips.set(baseline_skips)
             create_token = preference_baseline_creates.set(baseline_creates)
             payloads_token = created_baseline_payloads.set(created_payloads)
@@ -598,7 +594,6 @@ class DeviceManager:
                         pass  # history loss only reverts resets to the old skip
             finally:
                 created_baseline_payloads.reset(payloads_token)
-                preference_delivery_warnings.reset(warning_token)
                 preference_baseline_skips.reset(skip_token)
                 preference_baseline_creates.reset(create_token)
                 apply_delivery_report.reset(delivery_token)
@@ -616,11 +611,6 @@ class DeviceManager:
             msg = QCoreApplication.tr("Your device will now restart.\n\nRemember to turn Find My back on!")
             if not self.pref_manager.auto_reboot:
                 msg = QCoreApplication.tr("Please restart your device to see changes.")
-            if delivery_warnings:
-                msg += QCoreApplication.tr(
-                    "\n\nManaged preference baselines were unavailable for: {0}. "
-                    "Only identical native preference edits were delivered; managed files were left untouched. "
-                    "Some tweak effects may differ or not work.").format(', '.join(sorted(set(delivery_warnings))))
             if baseline_skips:
                 msg += QCoreApplication.tr(
                     "\n\nPreference tweaks were skipped because the backup did not contain current baselines for: {0}. "
@@ -939,7 +929,6 @@ class DeviceManager:
                 update_label,
                 templates=tweaks[TweakID.Templates].templates,
                 prepared_backup_root=prepared_root,
-                prompt_password=prompt_password,
                 prompt_choice=prompt_choice,
                 skip_protective_backup=self._protective_backup_skipped,
             )
@@ -1296,7 +1285,7 @@ Returns (PreparedBackup, posterboard_db_ok). When the PosterBoard
                     "Unlock it, keep it awake, and try again."), detailed_text=str(e)) from e
             raise
 
-    async def _apply_tweak_pass(self, update_label=lambda x: None, templates: list = None, prepared_backup_root=None, prompt_password=None, prompt_choice=None, skip_protective_backup: bool = False):
+    async def _apply_tweak_pass(self, update_label=lambda x: None, templates: list = None, prepared_backup_root=None, prompt_choice=None, skip_protective_backup: bool = False):
         """Generate all tweak files and restore them to the device in one pass.
 
         Returns (alert, files_to_restore) so the caller can surface the result
@@ -1366,25 +1355,34 @@ Returns (PreparedBackup, posterboard_db_ok). When the PosterBoard
     def _add_community_files(self, plists: dict, files: dict,
                              files_to_restore: list[FileToRestore], is_ios27: bool):
         """Add community tweak writes that no built-in tweak already covers."""
-        taken = {(item.domain, item.restore_path) for item in files_to_restore}
+        taken = {(item.domain, (item.restore_path or '').lstrip('/'))
+                 for item in files_to_restore}
         writes = [(path, plistlib.dumps(values), owner) for path, (values, owner) in plists.items()]
         writes += [(path, data, owner) for path, (data, owner) in files.items()]
         for path, contents, owner in writes:
             rel_path, domain = self.get_domain_for_path(path)
-            if (domain, rel_path) in taken:
+            if (domain, (rel_path or '').lstrip('/')) in taken:
                 raise NuggetException(QCoreApplication.tr(
                     "A template tries to replace {0}, which GoldenNugget already writes.").format(path))
             self.concat_file(contents=contents, path=path, files_to_restore=files_to_restore,
                              owner=owner, group=owner)
-            app_pref = managed_pref_target(path) if is_ios27 and path in plists else None
-            if app_pref and f"{HOME_PREFIX}{app_pref}" not in plists and f"{HOME_PREFIX}{app_pref}" not in files:
-                self.concat_file(contents=contents, path=f"{HOME_PREFIX}{app_pref}",
+            taken.add((domain, (rel_path or '').lstrip('/')))
+            app_pref = managed_pref_target(path) if is_ios27 else None
+            if app_pref:
+                mirror_path = f"{HOME_PREFIX}{app_pref}"
+                mirror_rel, mirror_domain = self.get_domain_for_path(mirror_path)
+                mirror_key = (mirror_domain, (mirror_rel or '').lstrip('/'))
+                if mirror_key in taken:
+                    raise NuggetException(QCoreApplication.tr(
+                        "A template tries to replace {0}, which GoldenNugget already writes.").format(mirror_path))
+                self.concat_file(contents=contents, path=mirror_path,
                                  files_to_restore=files_to_restore, owner=501, group=501)
+                taken.add(mirror_key)
 
     ## RESETTING TWEAKS
-    def reset_tweaks(self, reset_pages: list[Page], settings: Settings, update_label=lambda x: None, show_alert=lambda x: None, prompt_choice=None, prompt_password=None):
-        return asyncio.run(self._reset_tweaks(reset_pages, settings, update_label, show_alert, prompt_choice, prompt_password))
-    async def _reset_tweaks(self, reset_pages: list[Page], settings: Settings, update_label=lambda x: None, show_alert=lambda x: None, prompt_choice=None, prompt_password=None):
+    def reset_tweaks(self, reset_pages: list[Page], update_label=lambda x: None, show_alert=lambda x: None, prompt_choice=None, prompt_password=None):
+        return asyncio.run(self._reset_tweaks(reset_pages, update_label, show_alert, prompt_choice, prompt_password))
+    async def _reset_tweaks(self, reset_pages: list[Page], update_label=lambda x: None, show_alert=lambda x: None, prompt_choice=None, prompt_password=None):
         final_alert = None
         files_to_restore = []
         try:
@@ -1396,7 +1394,6 @@ Returns (PreparedBackup, posterboard_db_ok). When the PosterBoard
                 raise NuggetException(QCoreApplication.tr("No device connected."))
             dev_version = self.get_current_device_version()
             community_leftover: list[str] = []
-            uses_domains = False
             from src.controllers.apply_preview import load_preview
             from src.controllers.default_reset import preference_reset_plan
             recorded = load_preview(udid, dev_version)
@@ -1435,7 +1432,6 @@ Returns (PreparedBackup, posterboard_db_ok). When the PosterBoard
                             path=FileLocation.statusBarOverridesArchive.value,
                             files_to_restore=files_to_restore
                         )
-                        uses_domains = True
                     else:
                         # iOS 26 and below: the tweak writes a classic binary
                         # statusBarOverrides file. Reset it to a fresh (all-
@@ -1467,6 +1463,14 @@ Returns (PreparedBackup, posterboard_db_ok). When the PosterBoard
                             continue
                         self.concat_file(plistlib.dumps({}), path, files_to_restore)
                         seen_restore_paths.add(path)
+                        if Version(dev_version) >= Version('27.0'):
+                            mirror = managed_pref_target(path)
+                            if mirror:
+                                mirror_path = f'{HOME_PREFIX}{mirror}'
+                                if mirror_path not in seen_restore_paths:
+                                    self.concat_file(plistlib.dumps({}), mirror_path,
+                                                     files_to_restore)
+                                    seen_restore_paths.add(mirror_path)
                 elif page == Page.InternalOptions:
                     pass
                 elif page == Page.LiquidGlass:
@@ -1484,7 +1488,7 @@ Returns (PreparedBackup, posterboard_db_ok). When the PosterBoard
                 raise NuggetException(QCoreApplication.tr(
                     "Nothing to reset for the selected sections. No device restore was started."))
 
-            await self.add_skip_setup(files_to_restore, uses_domains)
+            await self.add_skip_setup(files_to_restore)
 
             prepared_root = None
             backup_password = ""

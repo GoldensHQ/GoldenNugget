@@ -200,6 +200,6 @@ class AboutProgramDialog(QDialog):
             widget.setStyleSheet(t(key))
 
 
-from src.gui.dialogs.update_dialog import UpdateDialog as UpdateAppDialog  # noqa: E402,F401 - re-exported by dialogs/__init__
+from src.gui.dialogs.update_dialog import UpdateDialog as UpdateAppDialog
 
 

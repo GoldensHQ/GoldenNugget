@@ -35,7 +35,6 @@ def add_parser(subp):
 
 async def _create(udid, include_photos, include_posterboard) -> dict:
     from simpleidevice.lockdown import create_using_usbmux
-
     from src.restore.protective import (
         list_protective_backups,
         new_protective_backup_dir,

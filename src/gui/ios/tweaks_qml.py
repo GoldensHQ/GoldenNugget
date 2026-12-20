@@ -32,9 +32,9 @@ from src.gui.ios.compat import device_family, is_tweak_compatible
 from src.gui.ios.components import (
     IOSSearchField,
     IOSSegmentedFilter,
+    NumberInputDialog,
     TextInputDialog,
 )
-from src.gui.ios.components import NumberInputDialog
 from src.gui.ios.tweak_categories import (
     BOTTOM_TWEAK_CATEGORIES,
     SPRINGBOARD_GROUPS,

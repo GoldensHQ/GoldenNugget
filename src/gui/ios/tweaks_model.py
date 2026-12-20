@@ -11,7 +11,15 @@ behavior (saving the switch, dialogs, favorites) and updates the row here.
 
 from __future__ import annotations
 
-from PySide6.QtCore import Property, QAbstractListModel, QModelIndex, QSize, Qt, Signal, Slot
+from PySide6.QtCore import (
+    Property,
+    QAbstractListModel,
+    QModelIndex,
+    QSize,
+    Qt,
+    Signal,
+    Slot,
+)
 from PySide6.QtQuick import QQuickImageProvider
 
 HEADER = 0
@@ -192,9 +200,6 @@ class TweakListModel(QAbstractListModel):
 
     def rows(self) -> list[TweakRow]:
         return self._visible
-
-    def tweak_rows(self) -> list[TweakRow]:
-        return [row for row in self._visible if row.kind == TWEAK]
 
     def row_at(self, index: int):
         if 0 <= index < len(self._visible):

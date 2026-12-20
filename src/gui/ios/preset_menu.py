@@ -203,19 +203,6 @@ def load_preset_flow(parent, window, pm: PresetManager, name: str,
     return True
 
 
-def rollback_preset_flow(parent, window, pm: PresetManager) -> bool:
-    """Load the snapshot captured before the last successful apply."""
-    name = "__Rollback"
-    if not os.path.isfile(pm.get_preset_path(name)):
-        QMessageBox.information(
-            parent, _T("Nugget", "Rollback Last Apply"),
-            _T("Nugget", "There is no previous successful apply to roll back yet."))
-        return False
-    return load_preset_flow(
-        parent, window, pm, name,
-        display_name=_T("Nugget", "Previous applied state"))
-
-
 def save_preset_flow(parent, window, pm: PresetManager,
                      name: str, desc: str = "") -> bool:
     name = (name or "").strip()

@@ -120,8 +120,8 @@ def blend_probe():
     import io
 
     # Import optional dependencies outside the timer; fail visibly if absent.
-    import numpy  # noqa: F401
-    from PIL import Image  # noqa: F401
+    import numpy
+    from PIL import Image
     from PySide6.QtCore import QBuffer
     from PySide6.QtGui import QImage
 

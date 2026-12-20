@@ -105,7 +105,6 @@ class IOSApplyPage(QWidget):
         self.progress_card = RestoreProgressCard(self)
         self._busy = False
         self.status_lbl = self.progress_card.status_label
-        self.progress_bar = self.progress_card.bar
         content_layout.addWidget(self.progress_card)
         from src.gui.ios.find_my_warning import FindMyWarningCard
         self.find_my_warning = FindMyWarningCard(self.window, self)

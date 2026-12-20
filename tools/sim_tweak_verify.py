@@ -771,7 +771,7 @@ def main() -> int:
         return cmd_list()
 
     try:
-        from PIL import Image  # noqa: F401
+        from PIL import Image
     except ImportError:
         print("需要 Pillow：/Users/jason/.workbuddy/binaries/python/envs/default/bin/pip install Pillow")
         return 3

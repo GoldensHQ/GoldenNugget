@@ -4,6 +4,7 @@ from ..tweak_classes import Tweak
 from .status_setter import Setter, StatusBarItem, ffi
 from .statusbar_archive import ARCHIVE_DOMAIN, ARCHIVE_PATH, build_archive
 
+
 class StatusBarTweak(Tweak):
     def __init__(self):
         super().__init__(key=None)
@@ -149,15 +150,6 @@ class StatusBarTweak(Tweak):
 
     ### PRIMARY CARRIER
     # CELLULAR SERVICE
-    def is_cellular_service_overridden(self) -> bool:
-        return self.is_item_overridden(StatusBarItem.CellularServiceStatusBarItem)
-    def get_cellular_service_override(self) -> bool:
-        return self.get_item_override(StatusBarItem.CellularServiceStatusBarItem)
-    def set_cellular_service(self, shown: bool) -> None:
-        self.set_item_override(StatusBarItem.CellularServiceStatusBarItem, shown)
-    def unset_cellular_service(self) -> None:
-        self.unset_item_override(StatusBarItem.CellularServiceStatusBarItem)
-
     # SERVICE STRING
     def is_carrier_overridden(self) -> bool:
         return self._is_flag_overridden("overrideServiceString")
@@ -211,24 +203,6 @@ class StatusBarTweak(Tweak):
 
     ### SECONDARY CARRIER
     # CELLULAR SERVICE
-    def is_secondary_cellular_service_overridden(self) -> bool:
-        return self.is_item_overridden(StatusBarItem.SecondaryCellularServiceStatusBarItem)
-    def get_secondary_cellular_service_override(self) -> bool:
-        return self.get_item_override(StatusBarItem.SecondaryCellularServiceStatusBarItem)
-    def set_secondary_cellular_service(self, shown: bool) -> None:
-        overrides = self._overrides()
-        idx = StatusBarItem.SecondaryCellularServiceStatusBarItem.value
-        overrides.overrideItemIsEnabled[idx] = 1
-        overrides.values.itemIsEnabled[idx] = 1 if shown else 0
-        overrides.overrideSecondaryCellularConfigured = 1
-        overrides.values.secondaryCellularConfigured = 1 if shown else 0
-        self._apply_changes(overrides)
-    def unset_secondary_cellular_service(self) -> None:
-        overrides = self._overrides()
-        overrides.overrideItemIsEnabled[StatusBarItem.SecondaryCellularServiceStatusBarItem.value] = 0
-        overrides.overrideSecondaryCellularConfigured = 0
-        self._apply_changes(overrides)
-
     # SERVICE STRING
     def is_secondary_carrier_overridden(self) -> bool:
         return self._is_flag_overridden("overrideSecondaryServiceString")

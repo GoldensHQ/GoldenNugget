@@ -115,7 +115,7 @@ def _snapshot_problem_uncached(db_path, strict: bool = True) -> Optional[str]:
             report = "; ".join(str(r[0]).replace("\n", " ").strip() for r in rows[:3])
             return f"integrity check: {report}"
         return None
-    except Exception as e:  # noqa: BLE001 — any failure means "not usable"
+    except Exception as e:
         return f"unusable ({type(e).__name__}: {e})"
     finally:
         try:

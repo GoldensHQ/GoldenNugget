@@ -123,7 +123,7 @@ def main():
 
     try:
         asyncio.run(deploy(udid, file, args.reboot))
-    except Exception as exc:  # noqa: BLE001 - surface the device's own message
+    except Exception as exc:
         text = str(exc)
         if "Find My" in text:
             raise SystemExit(

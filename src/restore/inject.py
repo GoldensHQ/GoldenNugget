@@ -36,7 +36,6 @@ from .mbfile import InvalidMBFile, MBFileArchive
 from .preference_scope import is_preference_file as _is_preference_target
 
 _logger = logging.getLogger("GoldenNugget.inject")
-preference_delivery_warnings = ContextVar('preference_delivery_warnings', default=None)
 preference_baseline_skips = ContextVar('preference_baseline_skips', default=None)
 # Baselines whose manifest row is absent AND that were delivered anyway as a
 # new file (see _prepare_preference_merges). Recorded so the apply summary can
@@ -47,16 +46,6 @@ preference_baseline_creates = ContextVar('preference_baseline_creates', default=
 # (src/restore/created_baselines.py) so a later keyed reset can resolve a
 # file no backup session will ever upload.
 created_baseline_payloads = ContextVar('created_baseline_payloads', default=None)
-_OPTIONAL_MISSING_BASELINE_PATHS = frozenset({
-    ('HomeDomain', 'Library/Preferences/com.apple.SwiftUI.plist'),
-    ('HomeDomain', 'Library/Preferences/com.apple.AvatarUI.Staryu.plist'),
-    ('HomeDomain', 'Library/Preferences/com.apple.bg.system.task.plist'),
-    ('SystemPreferencesDomain', 'FeatureFlags/Global.plist'),
-})
-
-
-def _can_skip_missing_preference_baseline(domain, path):
-    return (domain, path) in _OPTIONAL_MISSING_BASELINE_PATHS
 
 
 class FeatureFlagBaselineUnavailable(ValueError):
@@ -83,27 +72,7 @@ def _managed_baseline_is_replaceable(domain):
 _MAX_PREFERENCE_PAYLOAD_BYTES = 64 * 1024 * 1024
 
 
-def _merge_preference_payload(original, patch, *, feature_flags=False):
-    # A tweak payload may arrive as a Path (the injector streams those); a
-    # preference plist is small, so reading it here is cheap.
-    if isinstance(patch, Path):
-        patch = patch.read_bytes()
-    existing = plistlib.loads(original)
-    if isinstance(patch, PreferenceKeyReset):
-        if not isinstance(existing, dict) or '$archiver' in existing:
-            raise ValueError('Preference reset requires an ordinary dictionary plist.')
-        for path in patch.paths:
-            target = existing
-            for key in path[:-1]:
-                if key not in target:
-                    break
-                target = target[key]
-                if not isinstance(target, dict):
-                    raise ValueError('Preference reset encountered a non-dictionary parent.')
-            else:
-                target.pop(path[-1], None)
-        return plistlib.dumps(existing, fmt=plistlib.FMT_BINARY, sort_keys=False)
-    changes = plistlib.loads(patch)
+def _apply_preference_changes(existing, changes, *, feature_flags=False):
     if (not isinstance(existing, dict) or not isinstance(changes, dict)
             or '$archiver' in existing or '$archiver' in changes):
         raise ValueError('Preference edits require ordinary dictionary plists, not keyed archives.')
@@ -120,6 +89,40 @@ def _merge_preference_payload(original, patch, *, feature_flags=False):
                 target.setdefault(key, {}).update(values)
     else:
         _merge_preference_dictionary(existing, changes)
+
+
+def _merge_preference_payload(original, patch, *, feature_flags=False):
+    # A tweak payload may arrive as a Path (the injector streams those); a
+    # preference plist is small, so reading it here is cheap.
+    if isinstance(patch, Path):
+        patch = patch.read_bytes()
+    existing = plistlib.loads(original)
+    if isinstance(patch, PreferenceKeyReset):
+        if not isinstance(existing, dict) or '$archiver' in existing:
+            raise ValueError('Preference reset requires an ordinary dictionary plist.')
+        reset_changes = getattr(patch, 'changes', None)
+        if reset_changes is not None:
+            if isinstance(reset_changes, Path):
+                reset_changes = reset_changes.read_bytes()
+            _apply_preference_changes(
+                existing, plistlib.loads(reset_changes),
+                feature_flags=feature_flags)
+        # Removals run last so an explicit key removal wins over an edit to
+        # the same key (a resettable tweak removes its key, sibling tweaks
+        # keep writing theirs).
+        for path in patch.paths:
+            target = existing
+            for key in path[:-1]:
+                if key not in target:
+                    break
+                target = target[key]
+                if not isinstance(target, dict):
+                    raise ValueError('Preference reset encountered a non-dictionary parent.')
+            else:
+                target.pop(path[-1], None)
+        return plistlib.dumps(existing, fmt=plistlib.FMT_BINARY, sort_keys=False)
+    changes = plistlib.loads(patch)
+    _apply_preference_changes(existing, changes, feature_flags=feature_flags)
     return plistlib.dumps(existing, fmt=plistlib.FMT_BINARY, sort_keys=False)
 
 
@@ -135,44 +138,6 @@ def _merge_preference_dictionary(existing, changes):
                 _merge_preference_dictionary(current, value)
         else:
             existing[key] = value
-
-
-def _same_plist_value(left, right):
-    if type(left) is not type(right):
-        return False
-    if isinstance(left, dict):
-        return left.keys() == right.keys() and all(
-            _same_plist_value(value, right[key]) for key, value in left.items())
-    if isinstance(left, list):
-        return len(left) == len(right) and all(
-            _same_plist_value(a, b) for a, b in zip(left, right))
-    return left == right
-
-
-def _native_patch_covers(managed, native):
-    # Payloads may arrive as a Path (streamed by the injector) instead of
-    # bytes; the comparison needs the actual plist content.
-    if isinstance(managed, Path):
-        managed = managed.read_bytes()
-    if isinstance(native, Path):
-        native = native.read_bytes()
-    if isinstance(managed, PreferenceKeyReset) or isinstance(native, PreferenceKeyReset):
-        return (isinstance(managed, PreferenceKeyReset)
-                and isinstance(native, PreferenceKeyReset)
-                and set(managed.paths) <= set(native.paths))
-    if native is None:
-        return False
-    try:
-        managed_values = plistlib.loads(managed)
-        native_values = plistlib.loads(native)
-    except (ValueError, TypeError, plistlib.InvalidFileException):
-        return False
-    if (not isinstance(managed_values, dict) or not managed_values
-            or not isinstance(native_values, dict)
-            or '$archiver' in managed_values or '$archiver' in native_values):
-        return False
-    return all(key in native_values and _same_plist_value(value, native_values[key])
-               for key, value in managed_values.items())
 
 
 def _is_clear_file_payload(contents):
@@ -191,9 +156,6 @@ def _prepare_preference_merges(conn, device_dir, files, created_history=None):
     prepared = []
     missing = []
     recorded = created_baseline_payloads.get()
-    native_mirrors = {path: contents for domain, path, contents, *_ in files
-                      if domain == 'HomeDomain'}
-    omitted_managed = []
     for domain, path, contents, mode, owner, group in files:
         if _is_preference_target(domain, path) or isinstance(contents, PreferenceKeyReset):
             if isinstance(contents, PreferenceNullify):
@@ -214,15 +176,6 @@ def _prepare_preference_merges(conn, device_dir, files, created_history=None):
             row = conn.execute('SELECT fileID FROM Files WHERE domain=? AND relativePath=? AND flags=1',
                                (domain, path)).fetchone()
             if row is None:
-                if (_can_skip_missing_preference_baseline(domain, path)
-                        and not isinstance(contents, PreferenceKeyReset)):
-                    skipped = preference_baseline_skips.get()
-                    if skipped is not None:
-                        skipped.append(f'{domain}/{path}')
-                    _logger.warning(
-                        'Skipping preference edits for %s because its current baseline '
-                        'is absent from the backup', f'{domain}/{path}')
-                    continue
                 if (domain == 'SystemPreferencesDomain'
                         and path == 'FeatureFlags/Global.plist'):
                     # A feature-flag RESET was requested and no Global.plist
@@ -262,6 +215,26 @@ def _prepare_preference_merges(conn, device_dir, files, created_history=None):
                                 'delivered as a new file', f'{domain}/{path}')
                             prepared.append((domain, path, merged, mode, owner, group))
                             continue
+                    # A reset marker can also carry sibling edits (a resettable
+                    # tweak removes one key while other tweaks write keys in
+                    # the same file). With no baseline to remove anything
+                    # from, those edits are still a complete new-file payload.
+                    reset_changes = getattr(contents, 'changes', None)
+                    if reset_changes is not None:
+                        if isinstance(reset_changes, Path):
+                            reset_changes = reset_changes.read_bytes()
+                        reset_changes = bytes(reset_changes)
+                        created = preference_baseline_creates.get()
+                        if created is not None:
+                            created.append(f'{domain}/{path}')
+                        if recorded is not None:
+                            recorded[f'{domain}/{path}'] = reset_changes
+                        _logger.warning(
+                            'No baseline row for %s in the backup; the file does not exist '
+                            'on the device, so the reset edits are delivered as a new file',
+                            f'{domain}/{path}')
+                        prepared.append((domain, path, reset_changes, mode, owner, group))
+                        continue
                     # A reset removes keys the tweaks previously set. A file
                     # the backup has no row for does not exist on the device,
                     # so there is nothing to remove — the reset is vacuous.
@@ -272,14 +245,6 @@ def _prepare_preference_merges(conn, device_dir, files, created_history=None):
                         'Preference reset for %s skipped because no baseline file '
                         'exists in the backup (nothing to reset)', f'{domain}/{path}')
                     continue
-                if (domain == 'ManagedPreferencesDomain'
-                        and path in ('mobile/com.apple.UIKit.plist',
-                                     'mobile/com.apple.springboard.plist')):
-                    mirror_path = 'Library/Preferences/' + path[len('mobile/'):]
-                    mirror = native_mirrors.get(mirror_path)
-                    if _native_patch_covers(contents, mirror):
-                        omitted_managed.append(path)
-                        continue
                 # The protective capture keeps EVERY preference file in these
                 # domains (mid-stream filter and prune keep-set), so a missing
                 # manifest row means the device does not have this file.
@@ -329,23 +294,31 @@ def _prepare_preference_merges(conn, device_dir, files, created_history=None):
             if merged is not None:
                 prepared.append((domain, path, merged, mode, owner, group))
                 continue
-            if (payload_error is not None and _managed_baseline_is_replaceable(domain)
-                    and not isinstance(contents, PreferenceKeyReset)):
+            if payload_error is not None and _managed_baseline_is_replaceable(domain):
                 # A managed baseline we cannot read still holds pushed policy,
                 # not user data: deliver the tweak payload as the whole file
                 # instead of aborting (issue #85). Recorded like the
                 # missing-row path so the apply summary says the file was
                 # created from the tweak's keys only.
+                replacement = contents
+                if isinstance(contents, PreferenceKeyReset):
+                    replacement = getattr(contents, 'changes', None)
+                    if replacement is None:
+                        missing.append((domain, path, payload_error))
+                        continue
+                    if isinstance(replacement, Path):
+                        replacement = replacement.read_bytes()
+                    replacement = bytes(replacement)
                 created = preference_baseline_creates.get()
                 if created is not None:
                     created.append(f'{domain}/{path}')
-                if recorded is not None and isinstance(contents, bytes):
-                    recorded[f'{domain}/{path}'] = bytes(contents)
+                if recorded is not None and isinstance(replacement, (bytes, bytearray)):
+                    recorded[f'{domain}/{path}'] = bytes(replacement)
                 _logger.warning(
                     'Managed baseline for %s is unusable in this backup (%s); '
                     'the tweak payload is delivered as the whole file',
                     f'{domain}/{path}', payload_error)
-                prepared.append((domain, path, contents, mode, owner, group))
+                prepared.append((domain, path, replacement, mode, owner, group))
                 continue
             if payload_error is not None:
                 missing.append((domain, path, payload_error))
@@ -368,14 +341,6 @@ def _prepare_preference_merges(conn, device_dir, files, created_history=None):
             f'{len(missing)} current preference baseline(s) could not be merged: {details}. '
             'No injection started. Retry the apply so the backup is captured again; '
             'missing backup entries are not proof that the files do not exist on the phone.')
-    for path in omitted_managed:
-        warnings = preference_delivery_warnings.get()
-        if warnings is not None:
-            warnings.append(path)
-        _logger.warning(
-            'No managed baseline for %s; leaving that managed file untouched. '
-            'Only the identical, explicitly staged HomeDomain edit will be delivered. '
-            'Native preferences are not equivalent to managed policy; the tweak effect is unverified.', path)
     return prepared
 
 
@@ -685,7 +650,7 @@ def _max_inode_in_manifest(conn) -> int:
 
 
 def inject_files_into_backup(backup_dir: "str | Path", udid: str, files: list,
-                             manifest_password: str = "", *, max_inode_hint=None,
+                             *, max_inode_hint=None,
                              created_history: dict = None):
     """Add many files to a pruned backup in a single Manifest.db transaction.
 

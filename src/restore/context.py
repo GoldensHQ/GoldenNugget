@@ -20,11 +20,3 @@ class RestoreOptions:
     organization_name: str = ""
     prompt_choice: Callable | None = None
     stage_callback: Callable | None = None
-
-
-@dataclass
-class RestoreSession:
-    # Each phase publishes replacements even on an exception, so the caller
-    # closes the current session rather than a stale pre-reconnect client.
-    client: object
-    backup_complete: bool = False

@@ -55,16 +55,16 @@ def _stub_pyside6() -> None:
 
 _stub_pyside6()
 
-from src.tweaks.basic_plist_locations import FileLocation  # noqa: E402
-from src.tweaks.registry import (  # noqa: E402
+from src.tweaks.basic_plist_locations import FileLocation
+from src.tweaks.registry import (
     SECTION_FEATURES,
     SPECS,
     SPECS_BY_ID,
     SPECS_BY_SECTION,
     Kind,
 )
-from src.tweaks.tweak_classes import BasicPlistTweak  # noqa: E402
-from src.tweaks.tweak_names import TweakID  # noqa: E402
+from src.tweaks.tweak_classes import BasicPlistTweak
+from src.tweaks.tweak_names import TweakID
 
 _FAILURES: list[str] = []
 

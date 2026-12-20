@@ -51,13 +51,13 @@ from src.exceptions.nugget_exception import (
     BackupStorageError,
     NuggetException,
 )
-from src.restore.afc_media import (  # noqa: F401  (re-exported public API)
+from src.restore.afc_media import (
     AFC_MEDIA_TREES,
     afc_media_dir_for,
     backup_media_via_afc,
     restore_media_via_afc,
 )
-from src.restore.inject import (  # noqa: F401  (re-exported public API)
+from src.restore.inject import (
     _is_encrypted_backup,
     _validate_sqlite_db,
     inject_files_into_backup,
@@ -67,12 +67,7 @@ from src.restore.preference_scope import (
     is_preference_parent,
     is_preference_upload,
 )
-from src.restore.protective_cache import (  # noqa: F401  (re-exported public API)
-    CACHE_MEDIA_REFRESH_SECS,
-    CACHE_PERSIST_MIN_GB,
-    CACHE_REFRESH_SECS,
-    ProtectiveBackupCache,
-)
+from src.restore.protective_cache import ProtectiveBackupCache
 from src.utils.i18n import QCoreApplication
 
 
@@ -179,14 +174,13 @@ from src.utils.log_util import log_debug, log_error, log_info, log_warn
 # --- DeviceLink protocol constants (from simpleidevice.services.device_link) ---
 # Backup metadata files that must always be preserved (never filtered out)
 from .backup_store import (
-    WORKING_COPY_PREFIX,  # noqa: F401 - re-exported for restore.py
+    WORKING_COPY_PREFIX,
     _copy_backup_tree,
     _payload_inventory,
     _remove_orphan_payloads,
-    discard_protective_working_copy,  # noqa: F401 - re-exported for apply_worker/restore_cache
-    make_protective_working_copy,  # noqa: F401 - re-exported for apply_worker/restore_cache
+    discard_protective_working_copy,
+    make_protective_working_copy,
 )
-from .device_link_adapter import recv_timeout_secs
 
 # Domains whose files should be kept in the protective backup.
 PROTECTIVE_DOMAINS = frozenset({
@@ -604,11 +598,6 @@ def is_protective_device_file(device_name: str, include_photos: bool = True,
 class ProtectiveBackupService:
     """Mobilebackup2Service tuned for fast protective backups.
 
-    - ``init_mobile_backup_factory_info`` returns an empty ``Applications``
-      dict, so the device skips all app containers (AppDomain-*) entirely —
-      they are never uploaded at all. With ``include_posterboard`` it lists
-      only the PosterBoard container so its sqlite database rides the same
-      backup.
     - Mid-stream payload filtering happens inside the native
       ``sid_backup2_run`` engine (``Mobilebackup2Service`` passes a
       ``filter_callback`` through ``sid_backup2_options_t.filter``), so Phase 1
@@ -690,68 +679,6 @@ class ProtectiveBackupService:
             filter_callback=filter_callback,
             password=password,
         )
-
-    async def init_mobile_backup_factory_info(self, afc):
-        root_node = self.lockdown.all_values
-        info = {
-            "iTunes Version": "10.0.1",
-            "iTunes Files": {},
-            "Unique Identifier": self.lockdown.udid.upper(),
-            "Target Type": "Device",
-            "Target Identifier": root_node["UniqueDeviceID"],
-            "Serial Number": root_node["SerialNumber"],
-            "Product Version": root_node["ProductVersion"],
-            "Product Type": root_node["ProductType"],
-            "Installed Applications": [],
-            "GUID": _uuid.uuid4().bytes,
-            "Display Name": root_node.get("DeviceName", ""),
-            "Device Name": root_node.get("DeviceName", ""),
-            "Build Version": root_node["BuildVersion"],
-            "Applications": {},  # skip all app containers — big speedup
-        }
-        if self.include_posterboard:
-            await self._add_posterboard_container(info)
-        return info
-
-    async def _add_posterboard_container(self, info: dict):
-        """List only the PosterBoard container so its sqlite DB rides this backup.
-
-        The entry mirrors what the stock factory info carries for an app
-        (ApplicationSINF / iTunesMetadata / PlaceholderIcon / Container) —
-        that format provably yields the PosterBoard DB in full backups.
-        """
-        try:
-            from simpleidevice.services.installation_proxy import (
-                InstallationProxyService,
-            )
-            from simpleidevice.services.springboard import SpringBoardServicesService
-            bundle_id = POSTERBOARD_DB_DOMAIN.removeprefix("AppDomain-")
-            async with InstallationProxyService(lockdown=self.lockdown) as ip:
-                apps = await ip.get_apps(application_type="Any", calculate_sizes=False)
-            app_info = apps.get(bundle_id)
-            if app_info is None:
-                log_warn("PosterBoard app not found via installation proxy; skipping container inclusion")
-                return
-            entry = {
-                "Container": app_info["Container"],
-                "CFBundleIdentifier": bundle_id,
-                "CFBundleVersion": app_info.get("CFBundleVersion", "1.0"),
-                "ApplicationSINF": app_info.get("ApplicationSINF", b""),
-                "iTunesMetadata": app_info.get("iTunesMetadata", {}),
-            }
-            try:
-                async with SpringBoardServicesService(self.lockdown) as sbs:
-                    entry["PlaceholderIcon"] = await sbs.get_icon_pngdata(bundle_id)
-            except Exception:
-                entry["PlaceholderIcon"] = b""
-            info["Installed Applications"] = [bundle_id]
-            info["Applications"] = {bundle_id: entry}
-            log_debug(f"PosterBoard container added to factory info: "
-                      f"bundle={bundle_id} Container={app_info.get('Container')} "
-                      f"keys={sorted(entry.keys())}")
-        except Exception as e:
-            log_warn(f"PosterBoard container inclusion failed: {e}")
-
 
 def _backfill_manifest_placeholders(backup_root: str) -> int:
     """Create zero-byte payloads for manifest rows the filter drained earlier.
@@ -949,8 +876,7 @@ async def perform_protective_backup(
                     # traced back to an encrypted master that was silently rejected by
                     # locate(), so every apply ran a full backup instead of a diff.
                     log_info(f"Protective backup mode: {'incremental' if incremental_ok else 'full'} "
-                             f"| root={backup_root} | encrypted={is_encrypted} "
-                             f"| silence budget={recv_timeout_secs():g}s")
+                             f"| root={backup_root} | encrypted={is_encrypted}")
                     try:
                         await mb.backup(full=not incremental_ok, backup_directory=backup_root,
                                         progress_callback=progress_callback,

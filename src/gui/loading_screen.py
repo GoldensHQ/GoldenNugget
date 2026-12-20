@@ -113,7 +113,6 @@ class LoadingOverlay(QWidget):
         self._phase = 0.0
         self._shown_at = time.monotonic()
         self._closing = False
-        self._fade = None
         self._effect = None
         self._icon_key = None
         self._icon = None
@@ -288,7 +287,6 @@ class LoadingOverlay(QWidget):
         animation.setEndValue(0.0)
         animation.setEasingCurve(QEasingCurve.Type.OutCubic)
         animation.finished.connect(self._closed)
-        self._fade = animation
         animation.start()
 
     def _closed(self) -> None:

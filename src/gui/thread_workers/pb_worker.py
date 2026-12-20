@@ -5,9 +5,9 @@ from PySide6.QtCore import QThread, Signal
 from PySide6.QtWidgets import QMessageBox
 
 from src.gui.thread_workers.apply_worker import ApplyAlertMessage
-from src.utils.thread_affinity import pin_backend_thread
 from src.gui.thread_workers.gc_guard import worker_gc_guard
 from src.gui.thread_workers.prompt_mixin import PromptRelayMixin
+from src.utils.thread_affinity import pin_backend_thread
 
 
 class PBDBThread(QThread):
@@ -71,7 +71,6 @@ class PBRebuildThread(PromptRelayMixin, QThread):
         super().__init__()
         self.manager = manager
         self.udid = udid
-        self.result_message = ""
 
     def update_label(self, txt: str):
         self.progress.emit(txt)
@@ -101,7 +100,6 @@ class PBRebuildThread(PromptRelayMixin, QThread):
                 update_progress=self.update_progress,
                 prompt_password=self.prompt_password,
                 prompt_choice=self.prompt_user_choice))
-            self.result_message = result.message
             log_context("FINISH pb-rebuild OK")
             self.finished_with_result.emit(True, result.message)
         except Exception as e:

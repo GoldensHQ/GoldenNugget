@@ -1,12 +1,11 @@
 """Dialog around DeviceTwinView: the two screens plus what they do and do not show."""
 from PySide6.QtCore import QCoreApplication, Qt, QThread, Signal
-
-from src.utils.thread_affinity import pin_backend_thread
 from PySide6.QtWidgets import QDialog, QHBoxLayout, QLabel, QPushButton, QVBoxLayout
 
 from src.gui.ios.device_twin import DeviceTwinView
 from src.gui.theme import t
 from src.gui.theme.theme_manager import connect_visible_theme
+from src.utils.thread_affinity import pin_backend_thread
 
 
 def _tr(text):

@@ -15,7 +15,7 @@ from PySide6.QtWidgets import (
 )
 
 from awesomeui.controls import IOSSegmentedFilter
-from awesomeui.liquid.choice_editor import GlassComboBox as QComboBox  # noqa: F811 (intentional: swap in glass combos)
+from awesomeui.liquid.choice_editor import GlassComboBox as QComboBox
 from awesomeui.liquid.controls import (
     PAGE_BOTTOM_INSET,
     LiquidActionButton,
@@ -94,10 +94,6 @@ class IOSPosterboardPage(QWidget):
             (QCoreApplication.translate("Nugget", "Video"), 1),
             (self.tr('Preferences'), 2),
         ])
-        # Kept as attributes: existing code (and tests) click these buttons.
-        self.tendies_tab_btn = self._tab_filter.button(0)
-        self.video_tab_btn = self._tab_filter.button(1)
-        self.preferences_tab_btn = self._tab_filter.button(2)
         self._tab_filter.currentIndexChanged.connect(self._switch_tab)
         tab_layout.addWidget(self._tab_filter, 1)
         self._check_btn.setFixedHeight(34)

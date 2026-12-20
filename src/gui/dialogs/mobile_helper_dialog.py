@@ -4,14 +4,9 @@ The dialog drives the steps the mobile app needs from a desktop host (the
 device is already paired with GoldenNugget, which is exactly the record
 ``com.awesomenull.goldennugget``'s minimuxer wants):
 
-  1. **Pairing** — one button, **Send Remote Pairing**. Pair-setup runs on the
-     already-trusted lockdown link
-     (``com.apple.dt.remotepairingdeviced.lockdown``), so it is promptless —
-     no PIN, no Wi-Fi pairing, no Paired Macs screen — and the resulting
-     ``identifier``/``private_key``/``public_key`` record is mailed into the
-     app's ``Documents/pairingfile.mobiledevicepairing``. That is the transport
-     the app needs on iOS 26.4+; the lockdown record it replaced cannot serve
-     it.
+  1. **Pairing** — one button, **Send Pairing File**. The host's lockdown
+     pairing record is completed with the device's UDID/WiFi MAC and mailed
+     into the app's ``Documents/pairingfile.mobiledevicepairing``.
 
 Direct InstallationProxy installs (``Download && Install``, ``Install from
 .ipa``) remain for **already-signed** packages; without an Apple ID session
@@ -29,41 +24,37 @@ import asyncio
 import json
 import os
 import re
-import shutil
 import tempfile
 from pathlib import Path
 
 from PySide6.QtCore import (
+    Property,
     QCoreApplication,
     QObject,
-    Property,
     Qt,
     QThread,
     QUrl,
     Signal,
     Slot,
 )
-from PySide6.QtQuickWidgets import QQuickWidget
-from PySide6.QtQml import QQmlContext
+from PySide6.QtGui import QColor
 from PySide6.QtNetwork import QNetworkAccessManager, QNetworkReply, QNetworkRequest
+from PySide6.QtQuickWidgets import QQuickWidget
 from PySide6.QtWidgets import (
-    QDialog,
-    QWidget,
     QFileDialog,
     QInputDialog,
-    QLabel,
     QLineEdit,
     QMessageBox,
     QProgressDialog,
     QVBoxLayout,
+    QWidget,
 )
 
 from src.devicemanagement import mobile_helper as mh
 from src.exceptions.nugget_exception import NuggetException
 from src.gui.dialogs.confirmation import ask_confirmation
-from src.gui.theme import ColorThemeManager, t
+from src.gui.theme import ColorThemeManager
 from src.utils.paths import app_data_dir
-
 from src.utils.thread_affinity import pin_backend_thread
 
 
@@ -212,20 +203,12 @@ class IOSMobileHelperPage(QWidget):
         self._pending_ipa_path = None
         self._download_progress = None
         self._install_progress = None
-        self._download_intent = "direct"    # what happens when the download lands
-        self._eng_mode = None               # install | build
-        self._eng_out = ""
-        self._eng_buf = ""                  # not-yet-consumed protocol bytes
-        self._eng_password = None           # in memory only, never persisted
-        self._eng_prompt_active = False     # a modal prompt is open over the stream
-        self._eng_result_error = None       # text from the last RESULT ERROR line
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
 
         self._quick = QQuickWidget(self)
         self._quick.setResizeMode(QQuickWidget.ResizeMode.SizeRootObjectToView)
-        from PySide6.QtGui import QColor
         self._quick.setClearColor(QColor(ColorThemeManager.instance().colors.bg_elevated))
         layout.addWidget(self._quick)
 
@@ -236,7 +219,6 @@ class IOSMobileHelperPage(QWidget):
         self._apply_theme_context(ctx, c)
         ctx.setContextProperty("controller", self._controller)
 
-        import os
         qml_path = os.path.abspath(os.path.join(
             os.path.dirname(__file__), "..", "qml", "mobile_helper.qml"))
         self._quick.setSource(QUrl.fromLocalFile(qml_path))
@@ -265,10 +247,6 @@ class IOSMobileHelperPage(QWidget):
             return None
         return udid
 
-    def _action_buttons(self) -> tuple:
-        """Every action button, so one busy state disables them all."""
-        return ()
-
     def _set_busy(self, busy: bool):
         self._controller.set_busy(busy)
 
@@ -296,28 +274,16 @@ class IOSMobileHelperPage(QWidget):
             self._cleanup_download(self._pending_ipa_path)
             self._pending_ipa_path = None
 
-    def _make_busy_dialog(self, label: str, title: str, cancelable: bool = False):
-        dialog = QProgressDialog(label, None, 0, 100, self)
-        dialog.setWindowTitle(title)
-        dialog.setWindowModality(Qt.WindowModal)
-        dialog.setMinimumDuration(0)
-        if not cancelable:
-            dialog.setCancelButton(None)
-            dialog.setRange(0, 0)
-        dialog.setValue(0)
-        return dialog
-
     # --- latest-release download ---
 
     def _download_direct(self):
-        self._download_latest(intent="direct")
+        self._download_latest()
 
-    def _download_latest(self, intent: str):
+    def _download_latest(self):
         if not self._require_device():
             return
         if self._release_reply is not None or self._ipa_reply is not None:
             return
-        self._download_intent = intent
         self._set_busy(True)
         self._report(QCoreApplication.translate(
             "Nugget", "Checking the latest GoldenNugget Mobile release…"))
@@ -486,7 +452,7 @@ class IOSMobileHelperPage(QWidget):
         zsign_btn = box.addButton(
             QCoreApplication.translate("Nugget", "zsign"),
             QMessageBox.ButtonRole.AcceptRole)
-        cancel_btn = box.addButton(
+        box.addButton(
             QCoreApplication.translate("Nugget", "Cancel"),
             QMessageBox.ButtonRole.RejectRole)
         box.exec()
@@ -529,7 +495,7 @@ class IOSMobileHelperPage(QWidget):
             if _keyring.available():
                 try:
                     stored = _keyring.get_secret(email, default=None)
-                except Exception:  # noqa: BLE001
+                except Exception:
                     stored = None
                 if stored:
                     box = QMessageBox(self)
@@ -541,13 +507,13 @@ class IOSMobileHelperPage(QWidget):
                     yes_btn = box.addButton(
                         QCoreApplication.translate("Nugget", "Yes"),
                         QMessageBox.ButtonRole.AcceptRole)
-                    no_btn = box.addButton(
+                    box.addButton(
                         QCoreApplication.translate("Nugget", "No"),
                         QMessageBox.ButtonRole.RejectRole)
                     box.exec()
                     if box.clickedButton() is yes_btn:
                         password = stored
-        except Exception:  # noqa: BLE001
+        except Exception:
             password = None
 
         if password is None:
@@ -574,9 +540,9 @@ class IOSMobileHelperPage(QWidget):
                     if save == QMessageBox.StandardButton.Yes:
                         try:
                             _keyring.set_secret(email, password)
-                        except Exception:  # noqa: BLE001
+                        except Exception:
                             pass
-            except Exception:  # noqa: BLE001
+            except Exception:
                 pass
 
         udid = self._udid()
@@ -585,7 +551,7 @@ class IOSMobileHelperPage(QWidget):
                 ipa_path, email, password, udid,
                 two_factor=self._two_factor_prompt)
             return signed
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             QMessageBox.critical(
                 self, QCoreApplication.translate("Nugget", "Apple ID signing failed"),
                 str(exc))
@@ -716,7 +682,7 @@ class IOSMobileHelperPage(QWidget):
         if action == "install":
             self._report(QCoreApplication.translate(
                 "Nugget",
-                "{0} installed. Now tap Send Remote Pairing.").format(
+                "{0} installed. Now tap Send Pairing File.").format(
                     result.get("ipa", "GoldenNugget Mobile")))
             return
         # action == "send"
@@ -789,30 +755,4 @@ class IOSMobileHelperPage(QWidget):
         c = ColorThemeManager.instance().colors
         ctx = self._quick.rootContext()
         self._apply_theme_context(ctx, c)
-        from PySide6.QtGui import QColor
         self._quick.setClearColor(QColor(c.bg_elevated))
-
-    def _fit_window(self, resize: bool = False):
-        """Size the window to the layout, never below it.
-
-        The buttons are the dialog's whole point, and a window narrower or
-        shorter than the layout needs is exactly what flattens them. The
-        layout's preferred size becomes the window minimum, so the dialog can
-        be enlarged (a long status message) but never squashed; ``resize``
-        also snaps it to that size, which is what opening it does.
-        """
-        layout = self.layout()
-        if layout is None:
-            return
-        layout.activate()
-        natural = layout.sizeHint()
-        self.setMinimumSize(natural)
-        if resize:
-            self.resize(natural)
-        elif self.width() < natural.width() or self.height() < natural.height():
-            self.resize(max(self.width(), natural.width()),
-                        max(self.height(), natural.height()))
-
-
-# Backwards-compatible alias for callers that still expect a dialog.
-MobileHelperDialog = IOSMobileHelperPage

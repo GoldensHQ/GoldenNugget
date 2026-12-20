@@ -6,14 +6,13 @@ pairing record to talk to the phone it runs on. The device is already paired
 with this desktop app over usbmuxd, so GoldenNugget is the right host to
 produce that record and hand it to the mobile app:
 
-* the **RemotePairing** record (``identifier``, ``private_key``,
-  ``public_key``) is the one the app needs on iOS 26.4+; it is produced by
-  pair-setup on the lockdown link and needs no Wi-Fi pairing and no PIN;
-* the older **lockdown** record is whatever the lockdown client holds
-  (``ld.pair_record``) — the same shape ``jitterbugpair`` writes — and is a
-  fallback for older systems;
-* both are dumped as an **XML plist** (the mobile app's importer only accepts
-  UTF-8 text plists, never binary);
+* the **lockdown** record is what the desktop delivers: the host's stored
+  pair record, completed with the device's UDID and Wi-Fi MAC;
+* an app-generated **RemotePairing** record (iOS 17+) is never overwritten:
+  the phone pairs itself over a transport a desktop lockdown record cannot
+  provide, so delivery keeps it;
+* the record is dumped as an **XML plist** (the mobile app's importer only
+  accepts UTF-8 text plists, never binary);
 * delivery rides ``com.apple.mobile.house_arrest`` (AFC onto one app's
   container): the app reads ``Documents/pairingfile.mobiledevicepairing``
   at launch, so the file must land exactly there, with that exact name;
@@ -80,14 +79,14 @@ def _read_host_pair_record(udid: str) -> dict:
     return {}
 
 
+from typing import Any
+
+from simpleidevice.apple_id import Anisette, AppleID
+from simpleidevice.developer import Developer
 from simpleidevice.exceptions import AppNotInstalledError
 from simpleidevice.services.house_arrest import HouseArrestService
 from simpleidevice.services.installation_proxy import InstallationProxyService
-from simpleidevice.apple_id import Anisette, AppleID
-from simpleidevice.developer import Developer
-
 from src.devicemanagement.session import lockdown_session
-from typing import Any
 from src.exceptions.nugget_exception import NuggetException
 
 log = logging.getLogger("GoldenNugget.mobile_helper")
@@ -117,13 +116,8 @@ PAIRING_RECORD_KEYS = (
 # An iOS 17+ RemotePairing record has none of the lockdown keys and needs no
 # completion; the app parses it by its own shape.
 REMOTE_PAIRING_KEYS = ("identifier", "private_key", "public_key")
-REMOTE_PAIRING_TIMEOUT = 180.0
 LATEST_RELEASE_API = (
     "https://api.github.com/repos/GoldensHQ/GoldenNugget-mobile/releases/latest"
-)
-ZSIGN_NAME = "zsign"
-ZSIGN_BUILD_HINT = (
-    "cd src/simpleidevice && make -C 3rd_party/zsign/build/linux"
 )
 
 def _zsign_relative_candidates() -> tuple[Path, ...]:
@@ -385,7 +379,7 @@ async def _lockdown_values(ld, keys: tuple[str, ...]) -> dict:
     for key in keys:
         try:
             value = await ld.get_value(key=key)
-        except Exception as exc:                       # noqa: BLE001 - best effort
+        except Exception as exc:
             log.debug("lockdown lookup of %s failed: %s", key, exc)
             continue
         if isinstance(value, str) and value.strip():
@@ -452,75 +446,6 @@ async def export_pairing_file(udid: str, dest: str) -> bytes:
     data.write_bytes(xml)
     log.info("pairing record exported to %s", dest)
     return xml
-
-
-# ---------------------------------------------------------------------------
-# RemotePairing export (iOS 17+; required on iOS 26.4+)
-#
-# The lockdown record above only serves the lockdown transport, which some
-# iOS 26.4+ setups cannot provide (``InvalidVPN`` on a userspace utun VPN).
-# GoldenNugget Mobile's working transport is RemotePairing: its own setup guide
-# pairs the phone with itself and stores an ``.rppairing`` record. The desktop
-# produces the same kind of record with no Wi-Fi pairing, no PIN and no
-# Settings → Developer → Paired Macs step: ``remotepairingdeviced`` is reachable
-# through the lockdown link the helper already has
-# (``com.apple.dt.remotepairingdeviced.lockdown``), and pair-setup on that
-# already-trusted transport is promptless. That is the flow iLoader/AltStore
-# use; pymobiledevice3 exposes it as ``RemotePairingLockdownService``.
-
-
-def mobile_remote_pairing_xml(record: dict, identifier: str) -> bytes:
-    """The rppairing record as GoldenNugget Mobile's XML plist.
-
-    The service caches a record with the Ed25519 key pair and the remote-unlock
-    key, but not the host identifier: pymobiledevice3's own pair record omits
-    it because it re-derives the same UUIDv3-from-hostname on every run. The
-    device stores that identifier as the host's ``accountID``, so the file
-    handed to the phone has to carry it explicitly — GoldenNugget Mobile's
-    ``RPPairingFile`` and the Rust ``RpPairingFile`` require all three keys.
-
-    ``alt_irk`` is not included: it is the *device's* mDNS identity key, only
-    used to authenticate Bonjour discovery. The phone reaches the device over
-    the tunnel, where pair-verify uses the key pair alone.
-    """
-    private_key = record.get("private_key")
-    public_key = record.get("public_key")
-    if not isinstance(private_key, (bytes, bytearray)) or len(private_key) != 32:
-        raise NuggetException(
-            "The RemotePairing record has no 32-byte Ed25519 private key. "
-            "Pair the device again.")
-    if not isinstance(public_key, (bytes, bytearray)) or len(public_key) != 32:
-        raise NuggetException(
-            "The RemotePairing record has no 32-byte Ed25519 public key. "
-            "Pair the device again.")
-    if not isinstance(identifier, str) or not identifier.strip():
-        raise NuggetException(
-            "The RemotePairing record has no host identifier. Pair the device "
-            "again.")
-    return plistlib.dumps({
-        "identifier": identifier.strip(),
-        "private_key": bytes(private_key),
-        "public_key": bytes(public_key),
-    }, fmt=plistlib.FMT_XML)
-
-
-async def export_remote_pairing_file(
-    dest: str,
-    *,
-    udid: str,
-    connection_type: str | None = None,
-    timeout: float = REMOTE_PAIRING_TIMEOUT,
-) -> dict:
-    """RemotePairing export is not available on the simpleidevice backend.
-
-    The native backend has no RemotePairing transport, so this raises
-    :class:`NotImplementedError`. Use :func:`export_pairing_file` (lockdown
-    record) instead.
-    """
-    raise NotImplementedError(
-        "simpleidevice: RemotePairing export is not implemented "
-        "(the native backend has no RemotePairing transport); use the "
-        "lockdown pairing record instead.")
 
 
 async def is_mobile_app_installed(udid: str, bundle_id: str = MOBILE_APP_BUNDLE_ID) -> dict | None:

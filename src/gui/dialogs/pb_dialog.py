@@ -22,7 +22,6 @@ class PosterBoardDBWizard(QWizard):
         super().__init__()
         self.udid = udid
         self.pbDBLbl = pbDBLbl
-        self.backup_in_progress = False
         self.backup_successful = False
         # set by the worker thread, shown on the GUI thread once it finishes
         self.backup_failure: str | None = None
@@ -105,8 +104,6 @@ class PosterBoardDBWizard(QWizard):
             # "Backup Failed!" alone told the user nothing — say WHY (e.g. a torn
             # database copy) and what actually fixes it.
             QMessageBox.warning(self, self.windowTitle(), self.backup_failure)
-        self.backup_in_progress = False
-        # self.next()
 
     def alert_message(self, msg: ApplyAlertMessage):
         if msg.detailed_txt:
@@ -132,7 +129,6 @@ class PosterBoardDBWizard(QWizard):
             # re-enable next button
             self.backup_successful = True
             update_label("Success!") # TODO: Place this somewhere else so that we can call self.next()
-            # self.setButtonLayout([QWizard.WizardButton.Stretch, QWizard.WizardButton.NextButton])
         except Exception as e:
             # The pull retries a torn database copy on its own, so reaching here
             # means every attempt came back unusable — keep the reason for the
@@ -147,7 +143,6 @@ class PosterBoardDBWizard(QWizard):
             # start the backup
             # disable next button until backup is done
             self.setButtonLayout([QWizard.WizardButton.CancelButton, QWizard.WizardButton.Stretch])
-            self.backup_in_progress = True
             self.backup_successful = False
             self.backup_failure = None
             self.worker_thread = PBDBThread(backup_function=self.start_device_backup)

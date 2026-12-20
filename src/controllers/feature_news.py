@@ -64,9 +64,6 @@ class FeatureNews:
     def recent(self):
         return [(key, self.controls[key]) for key in self.introduced if self.remaining(key)]
 
-    def has_unseen(self):
-        return any(key not in self.announced for key, _ in self.recent())
-
     def acknowledge(self):
         self.announced.update(key for key, _ in self.recent())
         self._save()

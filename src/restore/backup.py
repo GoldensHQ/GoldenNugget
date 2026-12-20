@@ -43,16 +43,6 @@ class ConcreteFile(BackupFile):
     hash: bytes = None
     size: int = None
 
-    def read_contents(self) -> bytes:
-        contents = self.contents
-        if self.contents == None:
-            with open(self.src_path, "rb") as in_file:
-                contents = in_file.read()
-        # prepopulate hash and size
-        self.hash = sha1(contents).digest()
-        self.size = len(contents)
-        return contents
-
     def write_contents(self, output=None):
         self.size, self.hash = copy_payload(
             self.contents if self.contents is not None else self.src_path, output)
@@ -197,7 +187,7 @@ class Backup:
                 if file.inode is None:
                     file.inode = int.from_bytes(randbytes(8), "big")
                 if file.size is None:
-                    # Stream it: read_contents() pulled the whole payload into
+                    # Stream it: reading the whole payload into memory first
                     # RAM only so it could record the size and hash, which
                     # write_contents() computes in bounded buffers.
                     file.write_contents()

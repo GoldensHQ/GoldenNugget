@@ -13,24 +13,19 @@ Geometry follows an iPhone 15 Pro in points (393 pt wide, 54 pt status bar,
 from dataclasses import dataclass
 from typing import Optional
 
-from PySide6.QtCore import QCoreApplication, QDate, QLocale, QRectF, QSize, Qt, QTime
+from PySide6.QtCore import QCoreApplication, QRectF, Qt, QTime
 from PySide6.QtGui import (
     QColor,
     QFont,
     QFontMetricsF,
-    QLinearGradient,
     QPainter,
     QPainterPath,
     QPen,
 )
-from PySide6.QtWidgets import QSizePolicy, QWidget
 
-from src.gui.theme import ColorThemeManager
 from src.tweaks.status_bar.status_setter import StatusBarItem
 
 DEVICE_PT_W = 393.0
-STATUS_BAR_PT_H = 54.0
-CROP_PT_H = 92.0          # status bar + the top of the Lock Screen date
 ISLAND = QRectF(133.5, 11.0, 126.0, 37.0)
 MAX_BARS = 4
 MAX_WIFI_BARS = 3
@@ -279,91 +274,3 @@ def paint_status_bar(p: QPainter, screen: QRectF, state: StatusBarPreviewState, 
             _paint_battery(p, x, mid, s, state.battery)
         x += width + gap
     p.restore()
-
-
-class StatusBarPreview(QWidget):
-    """Two cropped iPhone screen tops: Lock Screen and Home Screen."""
-
-    GAP = 16
-    LABEL_H = 24
-    MAX_SCALE = 1.5
-
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        self._state = StatusBarPreviewState(
-            carrier=QCoreApplication.translate("Nugget", "Carrier"),
-            time=QTime.currentTime().toString("H:mm"))
-        policy = QSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
-        policy.setHeightForWidth(True)
-        self.setSizePolicy(policy)
-        self.setAccessibleName(QCoreApplication.translate("Nugget", "Status bar preview"))
-
-    def set_state(self, state: StatusBarPreviewState):
-        self._state = state
-        self.update()
-
-    def state(self) -> StatusBarPreviewState:
-        return self._state
-
-    def _scale(self, width: int) -> float:
-        crop_w = (width - self.GAP) / 2
-        return max(0.4, min(self.MAX_SCALE, crop_w / DEVICE_PT_W))
-
-    def hasHeightForWidth(self):
-        return True
-
-    def heightForWidth(self, width):
-        return int(CROP_PT_H * self._scale(width)) + self.LABEL_H
-
-    def sizeHint(self):
-        return QSize(2 * int(DEVICE_PT_W) + self.GAP, self.heightForWidth(2 * int(DEVICE_PT_W) + self.GAP))
-
-    def minimumSizeHint(self):
-        return QSize(320, self.heightForWidth(320))
-
-    def paintEvent(self, event):
-        p = QPainter(self)
-        p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        p.setRenderHint(QPainter.RenderHint.TextAntialiasing)
-        s = self._scale(self.width())
-        crop_w, crop_h = DEVICE_PT_W * s, CROP_PT_H * s
-        x0 = (self.width() - (2 * crop_w + self.GAP)) / 2
-        colors = ColorThemeManager.instance().colors
-        titles = (QCoreApplication.translate("Nugget", "Lock Screen"),
-                  QCoreApplication.translate("Nugget", "Home Screen"))
-        for index, lock in enumerate((True, False)):
-            crop = QRectF(x0 + index * (crop_w + self.GAP), 0, crop_w, crop_h)
-            self._paint_crop(p, crop, s, lock)
-            p.setPen(QColor(colors.text_secondary))
-            p.setFont(_font(12, QFont.Weight.Medium))
-            p.drawText(QRectF(crop.left(), crop.bottom() + 4, crop.width(), self.LABEL_H - 4),
-                       Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop, titles[index])
-        p.end()
-
-    def _paint_crop(self, p: QPainter, crop: QRectF, s: float, lock: bool):
-        bezel = 6.0 * s
-        radius = 47.0 * s
-        outer = QPainterPath()
-        outer.addRoundedRect(QRectF(crop.left(), crop.top(), crop.width(), crop.height() + radius),
-                             radius + bezel, radius + bezel)
-        p.save()
-        p.setClipRect(crop)
-        p.fillPath(outer, _BEZEL)
-        screen = QRectF(crop.left() + bezel, crop.top() + bezel,
-                        crop.width() - 2 * bezel, crop.height() + radius)
-        inner = QPainterPath()
-        inner.addRoundedRect(screen, radius, radius)
-        wallpaper = QLinearGradient(screen.topLeft(), screen.bottomRight())
-        wallpaper.setColorAt(0.0, QColor(0x2B, 0x3A, 0x67))
-        wallpaper.setColorAt(1.0, QColor(0x6A, 0x3E, 0x7C))
-        p.fillPath(inner, wallpaper)
-        p.setClipPath(inner, Qt.ClipOperation.IntersectClip)
-        paint_status_bar(p, screen, self._state, lock)
-        if lock:
-            # The top of the Lock Screen date, so the crop reads as a Lock Screen.
-            p.setPen(QColor(255, 255, 255, 220))
-            p.setFont(_font(15.0 * s))
-            p.drawText(QRectF(screen.left(), screen.top() + 60 * s, screen.width(), 22 * s),
-                       Qt.AlignmentFlag.AlignHCenter,
-                       QLocale().toString(QDate.currentDate(), "dddd, d MMMM"))
-        p.restore()

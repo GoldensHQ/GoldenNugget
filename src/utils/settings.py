@@ -364,7 +364,7 @@ class _Store:
     def sync(self) -> None:
         self._flush_if_dirty()
 
-    def fileName(self) -> str:  # noqa: N802 - QSettings-compatible name
+    def fileName(self) -> str:
         return str(self.path)
 
 
@@ -617,14 +617,14 @@ class Settings:
     def contains(self, key: str) -> bool:
         return self._primary.contains(key) or self._legacy.contains(key)
 
-    def value(self, key: str, defaultValue=None, type=None):  # noqa: A002 - QSettings API
+    def value(self, key: str, defaultValue=None, type=None):
         if self._primary.contains(key):
             return _coerce(decode_legacy_variant(self._primary.raw(key)), type)
         if self._legacy.contains(key):
             return _coerce(decode_legacy_variant(self._legacy.raw(key)), type)
         return defaultValue
 
-    def setValue(self, key: str, value):  # noqa: N802 - QSettings API
+    def setValue(self, key: str, value):
         self._primary.set(key, value)
 
     def set_many(self, values: dict):
@@ -639,11 +639,11 @@ class Settings:
         self._primary.sync()
         self._legacy.sync()
 
-    def allKeys(self) -> list[str]:  # noqa: N802 - QSettings API
+    def allKeys(self) -> list[str]:
         keys = set(self._primary.keys()) | set(self._legacy.keys())
         return sorted(keys)
 
-    def fileName(self) -> str:  # noqa: N802 - QSettings API
+    def fileName(self) -> str:
         return self._primary.fileName()
 
 

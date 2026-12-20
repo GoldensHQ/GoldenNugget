@@ -101,7 +101,6 @@ if TYPE_CHECKING:
         _posterboard_selection_error: Any
         _expect_device_reboot: Any
         _update_shared_nav: Any
-        _refresh_preset_widgets: Any
         _schedule_device_event_refresh: Any
         _defer_until_posterboard_ready: Any
         built_page: Any
@@ -142,15 +141,6 @@ class DeviceBarMixin(_WindowBase):
     def _device_reconnect_expected(self):
         return time.monotonic() < getattr(self, "_device_reconnect_until", 0)
 
-    def continue_without_device(self):
-        """Allow browsing for this session, without creating a mock device."""
-        self._browse_without_device = True
-        self.content_stack.setCurrentIndex(0)
-        self.set_ios_page(0, animate=False)
-        self._update_shared_nav(0)
-        self._refresh_preset_widgets()
-        self._update_device_gate()
-
     def _update_device_gate(self):
         """Show the connect-device placeholder while no iPhone is available.
 
@@ -171,8 +161,7 @@ class DeviceBarMixin(_WindowBase):
         apply_page = self.built_page("ios_apply")
         if apply_page is not None:
             apply_page.set_busy(self.apply_in_progress or getattr(self, '_cache_restore_in_progress', False))
-        no_device = (len(self.device_manager.devices) == 0
-                     and not getattr(self, "_browse_without_device", False))
+        no_device = len(self.device_manager.devices) == 0
         keep_operation_visible = (self.apply_in_progress or getattr(self, '_cache_restore_in_progress', False)
                                   or getattr(self, "_operation_result_visible", False))
         if no_device and not keep_operation_visible and getattr(self, "device_scan_completed", False):
@@ -318,7 +307,6 @@ class DeviceBarMixin(_WindowBase):
     def refresh_devices(self):
         if not self.refresh_in_progress:
             self.refresh_in_progress = True
-            self._scan_usb_generation = getattr(self, "_usb_event_generation", 0)
             self._refresh_previous_device_udid = self.device_manager.get_current_device_udid()
             self._last_connection_error = ""
             self._connection_action = None
@@ -807,14 +795,6 @@ class NavigationMixin(_WindowBase):
                         bar.setValue(target)
                 QtCore.QTimer.singleShot(0, jump)
                 return
-
-    def _refresh_preset_widgets(self):
-        """Keep the active-preset banner on the iOS home page in sync."""
-        try:
-            self.ios_home.refresh_preset_widget()
-        except Exception:
-            pass
-
 
     def show_ios_page(self, index: int):
         if index == 11:

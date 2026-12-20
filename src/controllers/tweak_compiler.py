@@ -32,6 +32,7 @@ from src.tweaks.tweak_classes import (
 )
 from src.tweaks.tweak_names import TweakID
 from src.utils.i18n import QCoreApplication
+from src.utils.preference_reset import PreferenceKeyReset
 
 log = logging.getLogger("GoldenNugget.compiler")
 
@@ -54,7 +55,6 @@ class CompilationContext:
 class TweakArtifacts:
     files: list = field(default_factory=list)
     temporary_dirs: list = field(default_factory=list)
-    uses_domains: bool = False
     community_writes: tuple = field(default_factory=lambda: ({}, {}))
 
     def close(self):
@@ -88,6 +88,22 @@ class _Compilation:
     plists: dict = field(default_factory=dict)
     ownership: dict = field(default_factory=dict)
     raw_files: dict = field(default_factory=dict)
+    removed: dict = field(default_factory=dict)
+
+
+def _prune_removed_keys(values, removed):
+    if not removed or not values:
+        return values
+    return {key: value for key, value in values.items()
+            if (key,) not in removed}
+
+
+def _compiled_preference_payload(values, removed):
+    """Plist bytes, or a keyed-reset marker when keys are explicitly removed."""
+    if removed:
+        changes = plistlib.dumps(values) if values else None
+        return PreferenceKeyReset(removed, changes=changes)
+    return plistlib.dumps(values)
 
 
 @singledispatch
@@ -106,7 +122,6 @@ def _compile_plist(tweak, tweak_id, state):
 @compile_one.register(NullifyFileTweak)
 def _compile_nullify(tweak, tweak_id, state):
     tweak.apply_tweak(state.raw_files)
-    state.artifacts.uses_domains |= tweak.enabled and tweak.file_location.value.startswith("/var/mobile/")
 
 
 @compile_one.register(PosterboardTweak)
@@ -120,21 +135,18 @@ def _compile_package(tweak, tweak_id, state):
                       templates=context.templates, version=context.version,
                       force_pb_refresh=context.force_pb_refresh,
                       update_label=context.update_label)
-    state.artifacts.uses_domains |= tweak.uses_domains()
 
 
 @compile_one.register(IconThemesTweak)
 def _compile_icons(tweak, tweak_id, state):
     tweak.apply_tweak(files_to_restore=state.artifacts.files,
                       update_label=state.context.update_label)
-    state.artifacts.uses_domains |= tweak.uses_domains()
 
 
 @compile_one.register(StatusBarTweak)
 def _compile_status_bar(tweak, tweak_id, state):
     apply = tweak.apply_ios27_tweak if Version(state.context.version) >= Version("27.0") else tweak.apply_classic_tweak
     apply(state.artifacts.files)
-    state.artifacts.uses_domains |= tweak.enabled
 
 
 @compile_one.register(SiriAITweak)
@@ -145,7 +157,6 @@ def _compile_siri(tweak, tweak_id, state):
     if state.context.store[peer].enabled:
         raise NuggetException("Choose either Siri AI or Reset Siri AI Overrides, not both.")
     tweak.apply_tweak(state.artifacts.files, state.context.version, state.context.model)
-    state.artifacts.uses_domains = True
 
 
 @compile_one.register(PosterKitOverrides)
@@ -161,7 +172,6 @@ async def _compile_posterkit(tweak,tweak_id,state):
     context.update_label(QCoreApplication.tr('Fetching current wallpaper configurations...'))
     await pull_posterboard_container(context.udid,directory.name,update_label=context.update_label)
     state.artifacts.files.extend(tweak.stage(directory.name))
-    state.artifacts.uses_domains=True
 
 
 @compile_one.register(ResearchOnlyTweak)
@@ -194,11 +204,17 @@ async def compile_tweaks(context: CompilationContext, hotload, unavailable=()) -
             result=compile_one(tweak, tweak_id, state)
             if inspect.isawaitable(result):
                 await result
+            removed_keys = getattr(tweak, "removed_keys", None)
+            if callable(removed_keys):
+                keys = tuple(removed_keys())
+                location = getattr(tweak, "file_location", None)
+                if keys and location is not None:
+                    state.removed.setdefault(location, set()).update(
+                        (key,) for key in keys)
 
         community_plists, community_files = {}, {}
         if TweakID.Templates in store and TweakID.Templates not in skipped:
             community_plists, community_files = store[TweakID.Templates].community_writes(version)
-            state.artifacts.uses_domains |= bool(community_plists or community_files)
         state.artifacts.community_writes = dict(community_plists), dict(community_files)
         if skipped:
             context.update_label(QCoreApplication.tr("Skipped HotLoad-flagged tweaks: ") +
@@ -212,29 +228,72 @@ async def compile_tweaks(context: CompilationContext, hotload, unavailable=()) -
 
         context.update_label(QCoreApplication.tr("Generating backup..."))
         is_ios27 = Version(version) >= Version("27.0")
-        await context.prepare_setup(state.artifacts.files, state.artifacts.uses_domains)
+        await context.prepare_setup(state.artifacts.files)
+        global_locations = (FileLocation.globalPreferences,
+                            FileLocation.globalPreferencesHomeDomain)
         for location, values in state.plists.items():
-            owner = state.ownership.get(location, 501)
-            if location.value in community_plists:
-                values = {**community_plists.pop(location.value)[0], **values}
-            if not values:
+            if location in global_locations:
                 continue
-            payload = plistlib.dumps(values)
+            owner = state.ownership.get(location, 501)
+            removed = state.removed.get(location, set())
+            if location.value in community_plists:
+                community_values = community_plists.pop(location.value)[0]
+                values = {**community_values, **values}
+            values = _prune_removed_keys(values, removed)
+            if not values and not removed:
+                continue
+            payload = _compiled_preference_payload(values, removed)
             context.concat_file(contents=payload, path=location.value,
                                 files_to_restore=state.artifacts.files, owner=owner, group=owner)
             mirror = managed_pref_target(location.value) if is_ios27 else None
-            if mirror and location != FileLocation.globalPreferences:
+            if mirror:
                 context.concat_file(contents=payload, path=f"{HOME_PREFIX}{mirror}",
                                     files_to_restore=state.artifacts.files, owner=501, group=501)
-        home = state.plists.get(FileLocation.globalPreferences, {})
-        if FileLocation.globalPreferencesHomeDomain.value in community_plists:
-            home = {**community_plists.pop(FileLocation.globalPreferencesHomeDomain.value)[0], **home}
-        if home:
-            context.concat_file(contents=plistlib.dumps(home), path=FileLocation.globalPreferencesHomeDomain.value,
-                                files_to_restore=state.artifacts.files, owner=501, group=501)
+
+        # .GlobalPreferences is special: managed keys are also written to the
+        # HomeDomain copy, which is the same file native .GlobalPreferences
+        # tweaks target. Combine every source before emitting so neither the
+        # managed-derived keys nor a native/community key silently overwrites
+        # the other (merge_duplicates used to merge the two payloads later).
+        managed_gp = FileLocation.globalPreferences
+        native_gp = FileLocation.globalPreferencesHomeDomain
+        managed_values = dict(state.plists.get(managed_gp, {}))
+        managed_removed = set(state.removed.get(managed_gp, set()))
+        managed_owner = state.ownership.get(managed_gp, 501)
+        if managed_gp.value in community_plists:
+            community_values, community_owner = community_plists.pop(managed_gp.value)
+            if managed_gp not in state.ownership:
+                managed_owner = community_owner
+            managed_values = {**community_values, **managed_values}
+        managed_values = _prune_removed_keys(managed_values, managed_removed)
+        if managed_values or managed_removed:
+            context.concat_file(
+                contents=_compiled_preference_payload(managed_values, managed_removed),
+                path=managed_gp.value, files_to_restore=state.artifacts.files,
+                owner=managed_owner, group=managed_owner)
+
+        native_values = dict(state.plists.get(native_gp, {}))
+        native_removed = set(state.removed.get(native_gp, set()))
+        if native_gp.value in community_plists:
+            community_values, _ = community_plists.pop(native_gp.value)
+            native_values = {**community_values, **native_values}
+        native_values = _prune_removed_keys(native_values, native_removed)
+        home_values = _prune_removed_keys(
+            {**native_values, **managed_values},
+            native_removed | managed_removed)
+        home_removed = native_removed | managed_removed
+        if home_values or home_removed:
+            context.concat_file(
+                contents=_compiled_preference_payload(home_values, home_removed),
+                path=native_gp.value, files_to_restore=state.artifacts.files,
+                owner=501, group=501)
         for location, data in state.raw_files.items():
             context.concat_file(contents=data, path=location.value,
                                 files_to_restore=state.artifacts.files, owner=501, group=501)
+            mirror = managed_pref_target(location.value) if is_ios27 else None
+            if mirror:
+                context.concat_file(contents=data, path=f"{HOME_PREFIX}{mirror}",
+                                    files_to_restore=state.artifacts.files, owner=501, group=501)
         context.add_community_files(community_plists, community_files, state.artifacts.files, is_ios27)
         return state.artifacts
     except BaseException:

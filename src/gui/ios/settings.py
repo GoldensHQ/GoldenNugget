@@ -24,7 +24,6 @@ from PySide6.QtWidgets import (
 from src.controllers.hotload import HotLoad
 from src.controllers.preset_manager import PresetManager
 from src.controllers.video_handler import set_ignore_frame_limit
-from src.devicemanagement.device_capabilities import device_os_name
 from src.exceptions.nugget_exception import NuggetException
 from src.gui.dialogs.confirmation import ask_confirmation
 from src.gui.ios.settings_model import (
@@ -73,10 +72,6 @@ class IOSSettingsPage(QWidget):
         self._rows: dict[str, SettingsRow] = {}
         self._advanced_expanded = bool(
             self.window.settings.value("advanced_settings_expanded", False, type=bool))
-        self._history_built = False
-        self._history_query = ""
-        self._history_mode = "all"
-        self._history_result = "all"
         self._reset_pairing_thread = None
         self._pb_rebuild_thread = None
 
@@ -191,8 +186,6 @@ class IOSSettingsPage(QWidget):
         self._option_handlers = {
             "language": self._on_lang_selected,
             "accent": self._on_accent_selected,
-            "history_mode": self._on_history_mode_selected,
-            "history_result": self._on_history_result_selected,
         }
 
         # --- Appearance ---
@@ -345,15 +338,10 @@ class IOSSettingsPage(QWidget):
         self._add_section(_tr("About"))
         self._add(SettingsRow(ACTION, key="about", title=_tr("About GoldenNugget")))
 
-        if self._history_built:
-            self._add_history_rows()
-
     def _rebuild_rows(self) -> None:
         self._build_rows()
         self.model.set_rows(self._all_rows)
         self._apply_filter()
-        if self._history_built:
-            self._refresh_history()
 
     # ------------------------------------------------------------------
     # filtering / navigation / theme
@@ -451,11 +439,6 @@ class IOSSettingsPage(QWidget):
             return
         row.selected = index
         self.model.refresh_row(row)
-
-    def _on_row_text(self, key: str, text: str) -> None:
-        if key == "history_search":
-            self._history_query = text
-            self._refresh_history()
 
     def _on_section_expanded(self, key: str, expanded: bool) -> None:
         if key != "advanced":
@@ -860,145 +843,6 @@ class IOSSettingsPage(QWidget):
         if 0 <= index < len(saved_ids):
             saved_ids.pop(index)
             self._refresh_saved_ids()
-
-    # ------------------------------------------------------------------
-    # operation history
-    # ------------------------------------------------------------------
-
-    def _add_history_rows(self) -> None:
-        self._add_section(_tr("Operation History"))
-        self._add(SettingsRow(
-            TEXTFIELD, key="history_search",
-            title=_tr("Search history..."), value=self._history_query))
-        self._add(SettingsRow(
-            COMBO, key="history_mode",
-            options=[_tr("All operations"), _tr("Apply"), _tr("Reset")],
-            value=_tr({"all": "All operations", "apply": "Apply",
-                       "reset": "Reset"}[self._history_mode])))
-        self._add(SettingsRow(
-            COMBO, key="history_result",
-            options=[_tr("All results"), _tr("Success"), _tr("Failed")],
-            value=_tr({"all": "All results", "success": "Success",
-                       "failed": "Failed"}[self._history_result])))
-        self._add(SettingsRow(
-            ACTION, key="history_reset", title=_tr("Reset Filters")))
-        self._add(SettingsRow(NOTE, key="history_count", title=""))
-        self._add(SettingsRow(
-            LIST, key="history_entries", title="", items=[]))
-        self._add(SettingsRow(
-            ACTION, key="history_clear", title=_tr("Clear History")))
-        self._action_handlers["history_reset"] = self._reset_history_filters
-        self._action_handlers["history_clear"] = self._clear_history
-
-    def _make_history_section(self):
-        """Append the (optional) Operation History section."""
-        if self._history_built:
-            return
-        before = len(self._all_rows)
-        self._history_built = True
-        self._add_history_rows()
-        # The model holds its own copy of the rows; hand it the new tail so
-        # the section appears without rebuilding the whole page.
-        self.model.append_rows(self._all_rows[before:])
-        self._refresh_history()
-
-    def _on_history_mode_selected(self, index: int) -> None:
-        values = ("all", "apply", "reset")
-        if 0 <= index < len(values):
-            self._history_mode = values[index]
-            row = self._rows.get("history_mode")
-            if row is not None:
-                row.value = row.options[index]
-                self.model.refresh_row(row)
-            self._refresh_history()
-
-    def _on_history_result_selected(self, index: int) -> None:
-        values = ("all", "success", "failed")
-        if 0 <= index < len(values):
-            self._history_result = values[index]
-            row = self._rows.get("history_result")
-            if row is not None:
-                row.value = row.options[index]
-                self.model.refresh_row(row)
-            self._refresh_history()
-
-    def _refresh_history(self, *_args):
-        from datetime import datetime
-
-        from src.controllers.apply_history import load_history
-
-        count_row = self._rows.get("history_count")
-        entries_row = self._rows.get("history_entries")
-        if count_row is None or entries_row is None:
-            return
-        query = self._history_query.strip().casefold()
-        mode_filter = self._history_mode
-        result_filter = self._history_result
-        matches = []
-        for item in reversed(load_history()):
-            if mode_filter != "all" and item.get("mode") != mode_filter:
-                continue
-            if result_filter == "success" and not item.get("success"):
-                continue
-            if result_filter == "failed" and item.get("success"):
-                continue
-            haystack = " ".join(str(item.get(key, "")) for key in
-                                ("timestamp", "mode", "device", "model", "ios", "error"))
-            if query and query not in haystack.casefold():
-                continue
-            matches.append(item)
-        entries = matches[:10]
-        if matches:
-            if len(matches) > len(entries):
-                count_row.title = _tr("Showing {0} of {1} operations").format(
-                    len(entries), len(matches))
-            else:
-                count_row.title = _tr("{0} operations found").format(len(matches))
-        elif query or mode_filter != "all" or result_filter != "all":
-            count_row.title = _tr("No matching operations")
-        else:
-            count_row.title = _tr("No operations recorded yet")
-        texts = []
-        for item in entries:
-            try:
-                when = datetime.fromisoformat(
-                    item.get("timestamp", "")).astimezone().strftime("%Y-%m-%d %H:%M")
-            except (ValueError, TypeError):
-                when = item.get("timestamp", "")
-            mode = _tr("Apply") if item.get("mode") == "apply" else _tr("Reset")
-            result = _tr("Success") if item.get("success") else _tr("Failed")
-            text = (f"{when}  •  {mode}  •  {item.get('device', 'Unknown device')}"
-                    f"  •  {device_os_name(item.get('model', ''))} {item.get('ios', '?')}"
-                    f"  •  {result}")
-            if item.get("error"):
-                text += f"\n{item['error']}"
-            texts.append(text)
-        entries_row.selected = -1
-        entries_row.items = texts or [_tr(
-            "No matching operations." if (query or mode_filter != "all"
-                                          or result_filter != "all")
-            else "No operations recorded yet.")]
-        self.model.refresh_row(count_row)
-        self.model.refresh_row(entries_row)
-
-    def _reset_history_filters(self):
-        self._history_query = ""
-        self._history_mode = "all"
-        self._history_result = "all"
-        search_row = self._rows.get("history_search")
-        if search_row is not None:
-            search_row.value = ""
-        for key, index in (("history_mode", 0), ("history_result", 0)):
-            row = self._rows.get(key)
-            if row is not None:
-                row.value = row.options[index]
-        self._refresh_history()
-
-    def _clear_history(self):
-        from src.controllers.apply_history import clear_history
-
-        clear_history()
-        self._refresh_history()
 
     # ------------------------------------------------------------------
     # developer

@@ -36,7 +36,6 @@ except Exception:  # pragma: no cover - icons are cosmetic
     pass
 
 from src.gui.theme import ColorThemeManager, t
-
 from src.utils.thread_affinity import pin_backend_thread
 from src.utils.user_data_migration import (
     MigrationPlan,
@@ -98,7 +97,7 @@ class _MigrationThread(QThread):
     def cancel(self) -> None:
         self._cancelled = True
 
-    def run(self) -> None:  # noqa: D102 - QThread entry point
+    def run(self) -> None:
         pin_backend_thread()
         result = run_migration(
             self._plan,

@@ -22,9 +22,8 @@ from PySide6.QtWidgets import (
 )
 
 from src.devicemanagement import linux_deps
-
-from src.utils.thread_affinity import pin_backend_thread
 from src.gui.theme import t
+from src.utils.thread_affinity import pin_backend_thread
 
 log = logging.getLogger("GoldenNugget.linux_deps")
 DISMISSED_KEY = "linux_deps_prompt_dismissed"

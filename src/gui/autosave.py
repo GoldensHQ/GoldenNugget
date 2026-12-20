@@ -30,7 +30,7 @@ class AutosaveMixin:
             callback = self._tweak_change_relay.notify
         else:
             callback = self._on_tweak_changed
-        self._unsubscribe_tweak_changes = subscribe_tweak_changes(callback)
+        subscribe_tweak_changes(callback)
         app = QtCore.QCoreApplication.instance()
         if app is not None and isinstance(self, QtCore.QObject):
             app.aboutToQuit.connect(self._flush_autosave)

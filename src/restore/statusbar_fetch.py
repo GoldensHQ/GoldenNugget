@@ -36,7 +36,6 @@ from pathlib import Path
 from typing import Optional
 
 from simpleidevice.services.mobilebackup2 import Mobilebackup2Service
-
 from src.devicemanagement.session import lockdown_session
 from src.exceptions.nugget_exception import NuggetException
 from src.utils.async_retry import async_retry
@@ -94,7 +93,7 @@ def extract_statusbar_archive(backup_root: str, udid: str, dest_path: str) -> Op
 
     # Prefer the shortest path: the HomeDomain copy is the real file, while
     # longer matches could be a backup-of-a-backup or a container copy.
-    file_id, rel_path = sorted(rows, key=lambda r: len(r[1]))[0]
+    file_id, _ = sorted(rows, key=lambda r: len(r[1]))[0]
     payload = device_dir / file_id[:2] / file_id
     if not payload.is_file():
         return None

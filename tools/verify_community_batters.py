@@ -30,10 +30,10 @@ OUT_DIR = os.path.join(REPO, "community-batters")
 sys.path.insert(0, REPO)
 sys.path.insert(0, BUILDER)
 
-from batter_builder import batter as batter_io  # noqa: E402
-from batter_builder import rules  # noqa: E402
+from batter_builder import batter as batter_io
+from batter_builder import rules
 
-from src.tweaks.posterboard.community_tweaks import (  # noqa: E402
+from src.tweaks.posterboard.community_tweaks import (
     MAX_SOURCE_BYTES,
     MAX_TOTAL_SOURCE_BYTES,
     collect,

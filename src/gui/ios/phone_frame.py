@@ -1,5 +1,5 @@
 """Compatibility imports for the awesomeUI implementation."""
-from awesomeui.phone_frame import (  # noqa: F401 - re-exported
+from awesomeui.phone_frame import (
     DEVICE_PT_H,
     DEVICE_PT_W,
     PhoneFrame,

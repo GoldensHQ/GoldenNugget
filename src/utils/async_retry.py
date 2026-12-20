@@ -38,7 +38,7 @@ async def async_retry(
     for attempt in range(1, attempts + 1):
         try:
             return await coro_factory()
-        except Exception as e:  # noqa: BLE001 — retry predicates decide
+        except Exception as e:
             last_error = e
             if attempt >= attempts or not retry_if(e):
                 if on_failure is not None:

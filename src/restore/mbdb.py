@@ -46,8 +46,6 @@ class MbdbRecord:
         d.write(self.key)
 
         d.write(self.mode.to_bytes(2, "big"))
-        #d.write(self.unknown2.to_bytes(4, "big"))
-        #d.write(self.unknown3.to_bytes(4, "big"))
         d.write(self.inode.to_bytes(8, "big"))
         d.write(self.user_id.to_bytes(4, "big"))
         d.write(self.group_id.to_bytes(4, "big"))

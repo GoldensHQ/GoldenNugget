@@ -34,7 +34,7 @@ def ensure_resources() -> bool:
     # compatibility shim in this tree calls back into here, so verify that
     # something was actually registered instead of trusting the import.
     try:
-        from . import resources_rc  # noqa: F401  (side-effect: registers :/ resources)
+        from . import resources_rc
     except Exception:
         if rcc.is_file():
             log.warning("Could not register Qt resources from %s", rcc)

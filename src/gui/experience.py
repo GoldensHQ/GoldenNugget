@@ -12,13 +12,13 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from awesomeui.liquid.pulse_overlay import show_pulse_overlay as PulseOverlay
 from src.gui.liquid.controls import (
     GlassPanel,
     LiquidButton,
     LiquidDangerButton,
     paint_dock_glass,
 )
-from awesomeui.liquid.pulse_overlay import show_pulse_overlay as PulseOverlay
 from src.gui.liquid.motion import animate
 from src.gui.liquid.panels import DeviceDrawer, RestoreDrawer
 from src.gui.liquid.reveal import DevicePeek, PageReveal
@@ -197,22 +197,6 @@ class LiquidExperience(QObject):
         for button in getattr(nav,'_category_buttons',[]):
             button.setStyleSheet(f'QPushButton{{border:none;border-radius:13px;padding:6px 12px;color:{c.text_secondary};background:transparent;}} QPushButton:hover,QPushButton:checked{{color:{c.text_primary};background:{c.bg_tertiary};}}')
 
-    def set_card_density(self,value):
-        from awesomeui.liquid.cards import ControlGrid, configure_card
-        self.window.settings.setValue('liquid/card_density',value)
-        QApplication.instance().setProperty('liquid_card_density',value)
-        for card in self.window.findChildren(GlassPanel):
-            if card.property('liquidControlCard'):
-                configure_card(card)
-        for grid in self.window.findChildren(ControlGrid):
-            grid.invalidate()
-            parent=grid.parentWidget()
-            if parent:
-                parent.updateGeometry()
-                if parent.layout():
-                    parent.layout().invalidate()
-        self.window.ios_pages.updateGeometry()
-
     def position_device(self):
         edge=self.window.bottom_navigation.edge
         right=self.window.settings.value('liquid/device_edge','left')=='right'
@@ -343,11 +327,6 @@ class LiquidExperience(QObject):
             self._page_reveal.cancel()
             return
         self._page_reveal.start()
-
-    def _style_categories(self):
-        c=ColorThemeManager.instance().colors
-        for button in getattr(self.window.ios_nav,'_category_buttons',[]):
-            button.setStyleSheet(f'QPushButton{{border:none;border-radius:13px;padding:6px 12px;color:{c.text_secondary};background:transparent;}} QPushButton:hover,QPushButton:checked{{color:{c.text_primary};background:{c.bg_tertiary};}}')
 
     def clear_passed_category(self):
         nav=self.window.ios_nav

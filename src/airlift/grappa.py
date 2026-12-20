@@ -199,7 +199,7 @@ def _macos_token() -> Optional[bytes]:
             return None
         logger.info("grappa: obtained %d-byte token from AirTraffic frameworks", len(token))
         return token
-    except Exception as exc:  # noqa: BLE001 - never break the caller
+    except Exception as exc:
         logger.warning("grappa: token generation failed: %s", exc)
         return None
 

@@ -26,7 +26,6 @@ from src.controllers.archive_safety import MAX_FILE_BYTES, checked_members
 from . import preset_format as preset_files
 
 FORMAT = 'GoldenNugget portable preset'
-MERGED_FORMAT = 'GoldenNugget merged preset'
 MANIFEST_NAME = 'manifest.json'
 MERGED_MANIFEST_NAME = 'preset.gnmpreset'
 MANIFEST_LIMIT = 4 * 1024 ** 2

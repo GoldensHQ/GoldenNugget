@@ -36,13 +36,13 @@ from src.gui.translator import Translator
 if TYPE_CHECKING:
     from src.devicemanagement.device_manager import DeviceManager
 
+from src.gui.dialogs.mobile_helper_dialog import IOSMobileHelperPage
 from src.gui.ios.apply import IOSApplyPage
 from src.gui.ios.catalog import IOSCatalogPage
 from src.gui.ios.connect_placeholder import ConnectDevicePlaceholder
 from src.gui.ios.daemons import IOSDaemonsPage
 from src.gui.ios.home import IOSHomePage
 from src.gui.ios.icon_themes import IOSIconThemesPage
-from src.gui.dialogs.mobile_helper_dialog import IOSMobileHelperPage
 from src.gui.ios.passcode_theme import IOSPasscodeThemePage
 from src.gui.ios.posterboard import IOSPosterboardPage
 from src.gui.ios.presets import IOSPresetsPage

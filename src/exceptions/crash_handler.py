@@ -47,7 +47,7 @@ from urllib.parse import quote
 # app before it could write a log or show the crash dialog.
 try:
     from simpleidevice.exceptions import NotEnoughDiskSpaceError
-except Exception:  # noqa: BLE001 - any import failure means "engine absent"
+except Exception:
     NotEnoughDiskSpaceError = None  # type: ignore[assignment]
 
 from src.controllers.nugget_logger import get_log_path, get_log_tail
@@ -80,10 +80,6 @@ def set_presenter(presenter: Optional[Callable[..., None]]) -> None:
     """Install (or clear) the function that shows errors to the user."""
     global _presenter
     _presenter = presenter
-
-
-def has_presenter() -> bool:
-    return _presenter is not None
 
 
 def _app_name() -> str:

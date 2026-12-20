@@ -131,22 +131,6 @@ class PresetRepository:
                 except FileNotFoundError:
                     pass
 
-    def copy_preset(self, source_name: str, target_name: str) -> bool:
-        """Copy one local preset to another name, normalizing to v3 YAML."""
-        from .preset_format import PresetFormatError, load
-        source = self.get_preset_path(source_name)
-        if not os.path.isfile(source):
-            return False
-        try:
-            data = load(source)
-        except PresetFormatError:
-            return False
-        return self.save_snapshot(target_name, data,
-                                  description=(data.get("metadata") or {}).get("description", ""),
-                                  tags=(data.get("metadata") or {}).get("tags"),
-                                  device_model=(data.get("metadata") or {}).get("device_model", ""),
-                                  ios_version=(data.get("metadata") or {}).get("ios_version", ""))
-
     def delete_preset(self, name):
         removed = False
         for ext in _LOCAL_EXTENSIONS:

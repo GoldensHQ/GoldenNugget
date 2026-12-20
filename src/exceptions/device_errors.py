@@ -89,21 +89,15 @@ def is_device_locked_error(exc: BaseException | None) -> bool:
         msg, re.IGNORECASE))
 
 
-#: libimobiledevice codes a rebooting / not-yet-ready device answers with.
+#: libimobiledevice messages a rebooting / not-yet-ready device answers with.
 #: usbmuxd keeps listing the USB endpoint while lockdownd is still coming up,
-#: so the handshake fails with "invalid host id" (-8) and friends until it is.
-_NOT_READY_CODES = {-6, -7, -8, -9, -10, -11, -13}
+#: so the handshake fails with "invalid host id" and friends until it is.
 _NOT_READY_TEXT = ("invalid host id", "no device found", "could not connect",
                    "connection refused", "not paired")
 
 
 def _is_not_ready_device_error(exc: BaseException) -> bool:
     """True for the native backend's "device is still booting" handshake errors."""
-    # idevice_bindings removed; no IDeviceError class to check against.
-    IDeviceError = None  # type: ignore[assignment]
-    if False and IDeviceError is not None and isinstance(exc, IDeviceError) \
-            and exc.code in _NOT_READY_CODES:
-        return True
     text = str(exc).casefold()
     return any(phrase in text for phrase in _NOT_READY_TEXT)
 

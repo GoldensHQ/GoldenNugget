@@ -120,15 +120,6 @@ def generic_data_dir() -> Path:
     return _xdg_data()
 
 
-def generic_cache_dir() -> Path:
-    """Shared cache directory (``QStandardPaths.GenericCacheLocation``)."""
-    if sys.platform == "darwin":
-        return _mac_caches()
-    if os.name == "nt":
-        return _windows_local() / "cache"
-    return _xdg_cache()
-
-
 def brand_dir(root) -> Path:
     """The app's own folder inside *root*.
 

@@ -79,7 +79,7 @@ print("[init] CrashHandler installed")
 from src.gui.os_gate import warn_and_exit as _warn_and_exit
 
 try:
-    import simpleidevice  # noqa: F401
+    import simpleidevice
 except Exception as _exc:
     _warn_and_exit(f"Missing device engine module (simpleidevice): {_exc}")
 
@@ -247,7 +247,7 @@ def main() -> int:
     app = CrashHandlerApp(sys.argv)
 
     from src.gui.bootstrap import configure_appearance
-    configure_appearance(app, os.path.dirname(__file__))
+    configure_appearance(app)
 
     # One-time move of the pre-rename data folder into ``gnugget``. Runs
     # before the settings store is opened, so nothing has written to the new
@@ -389,7 +389,7 @@ def main() -> int:
     if sys.platform == "win32":
         _force_taskbar_icon(int(widget.winId()), icon_path)
     from src.gui.window_activation import WindowActivationController
-    widget._activation_controller = WindowActivationController(app, widget)
+    WindowActivationController(app, widget)
 
     # First-launch dialogs (interface picker + backup reminder) are deferred
     # to the first event-loop iteration so the window is fully mapped and

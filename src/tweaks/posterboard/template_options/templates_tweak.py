@@ -13,15 +13,6 @@ class TemplatesTweak(Tweak):
     def __init__(self):
         super().__init__(key=None)
         self.templates: list[TemplateFile] = []
-
-    def uses_domains(self):
-        # TODO: figure out which templates use sparse restore
-        for template in self.templates:
-            if template.domain and not template.domain.startswith("Sparserestore-"):
-                return True
-            if getattr(template, "tweaks", None):
-                return True
-        return False
     
     def is_empty(self) -> bool:
         return len(self.templates) == 0
