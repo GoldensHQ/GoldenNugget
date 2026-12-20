@@ -1,11 +1,9 @@
 # Constraints for the default Python 3.15 / Qt 6.12 Universal2 build.
-# cryptography 49+ ships only arm64 macOS wheels. CI builds a static Universal2
-# wheel from source so both architectures can use the current release.
-cryptography==50.0.0
 # Use the portable universal wheel, without Intel-only optional AES modules.
 pycryptodome==4.0.0
-# cffi is cryptography's runtime dependency; it ships a native extension that
-# prepare_macos_universal.py universalizes from the per-arch wheels.
+# cffi (the status-bar struct module imports _cffi_backend) ships a native
+# extension that prepare_macos_universal.py universalizes from the per-arch
+# wheels.
 cffi==2.1.1
 # PyYAML is installed from requirements.txt; the Universal2 build drops its
 # arch-specific optional _yaml extension and uses the pure-Python fallback.

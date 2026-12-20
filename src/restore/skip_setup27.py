@@ -2,8 +2,6 @@ from __future__ import annotations
 
 # PEP 810: defer operation-only dependencies on Python 3.15+; eager on older Python.
 __lazy_modules__ = (
-    "cryptography",
-    "cryptography.hazmat.primitives.serialization",
     "simpleidevice.ca",
     "simpleidevice.lockdown",
     "src.devicemanagement.session",
@@ -14,9 +12,6 @@ import asyncio
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from uuid import uuid4
-
-from cryptography import x509
-from cryptography.hazmat.primitives.serialization import Encoding
 
 from simpleidevice.ca import create_keybag_file
 from simpleidevice.exceptions import ConnectionTerminatedError
@@ -150,9 +145,7 @@ def build_cloud_config(existing: dict | None, supervised: bool = False,
         if organization_name:
             with TemporaryDirectory() as temp_dir:
                 keybag_file = Path(temp_dir) / 'keybag'
-                create_keybag_file(keybag_file, organization_name)
-                cer = x509.load_pem_x509_certificate(keybag_file.read_bytes())
-                public_key = cer.public_bytes(Encoding.DER)
+                public_key = create_keybag_file(keybag_file, organization_name)
                 # make sure the mdm is removable
                 cloud_config["OrganizationName"] = organization_name
                 cloud_config['OrganizationMagic'] = str(uuid4())

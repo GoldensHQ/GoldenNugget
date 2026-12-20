@@ -22,7 +22,4 @@ pillow-heif==1.7.0; sys_platform == 'linux'
 # Status bar override structs are built via cffi (the generated
 # status_bar_c module imports _cffi_backend); required at runtime.
 cffi>=1.17.0
-# simpleidevice.ca and skip_setup27 import cryptography at module level.
-# macOS pins this via requirements-macos.txt (source-built universal2 wheel).
-cryptography==50.0.0
 requests

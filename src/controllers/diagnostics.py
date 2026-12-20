@@ -52,7 +52,7 @@ def collect_diagnostics(settings=None, manager=None, log_path=None):
                       build=manager.get_current_device_build())
         private.append(getattr(manager, '_backup_password', None))
     dependencies = {}
-    for name in ('PySide6', 'PySide6-Essentials', 'pymobiledevice3', 'cryptography', 'cffi'):
+    for name in ('PySide6', 'PySide6-Essentials', 'pymobiledevice3', 'cffi'):
         try:
             dependencies[name] = metadata.version(name)
         except metadata.PackageNotFoundError:

@@ -103,8 +103,8 @@ if sys.platform == 'win32':
     threading.Thread(target=_watch_bad_dialog, daemon=True).start()
 
 # Force-load the correct OpenSSL early (when phone NOT connected, first HTTPS
-# request would load qopensslbackend with wrong PATH OpenSSL; phone-connected
-# path loads cryptography/ssl early via DeviceMonitorThread).
+# request would load qopensslbackend with wrong PATH OpenSSL; the
+# phone-connected path loads ssl early via DeviceMonitorThread).
 import ssl
 
 _ = ssl.OPENSSL_VERSION
