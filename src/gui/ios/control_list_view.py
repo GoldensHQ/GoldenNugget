@@ -5,6 +5,8 @@ The Daemons and Status Bar pages feed a :class:`ControlListModel` into
 the model, the theme palette, the guide card text and the empty hint — the
 same contract ``TweakListView`` gives the Tweaks list.
 """
+# QML-MIGRATION (host to be rewritten): content is QML; the QtWidgets host/chrome -> QtQuick/QML. See docs/QML_MIGRATION.md.
+
 
 from __future__ import annotations
 

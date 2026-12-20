@@ -6,6 +6,8 @@ with recycled delegates. The page keeps every behavior — text/number editors,
 iOS 27 gating, the master switch and its first-run signal-bar prompt — in
 Python.
 """
+# QML-MIGRATION (host to be rewritten): content is QML; the QtWidgets host/chrome -> QtQuick/QML. See docs/QML_MIGRATION.md.
+
 
 from __future__ import annotations
 

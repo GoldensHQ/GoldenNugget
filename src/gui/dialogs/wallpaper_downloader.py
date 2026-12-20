@@ -5,6 +5,8 @@ hosted in a ``QDialog``, with a Python ``QObject`` controller and a
 ``QAbstractListModel`` providing the catalog. All catalog/preview/download
 logic lives here; the QML file is only the view.
 """
+# QML-MIGRATION (host to be rewritten): content is QML; the QtWidgets host/chrome -> QtQuick/QML. See docs/QML_MIGRATION.md.
+
 
 import collections
 import hashlib

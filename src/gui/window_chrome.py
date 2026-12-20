@@ -29,6 +29,8 @@ Nothing here talks to a platform API: the same code path runs on every OS.
 The surface that sits in the top-left corner must leave room for the buttons —
 the header through ``LiquidNavBar.set_leading_inset``.
 """
+# QML-MIGRATION (to be rewritten): QtWidgets UI -> QtQuick/QML. See docs/QML_MIGRATION.md.
+
 
 import math
 import platform

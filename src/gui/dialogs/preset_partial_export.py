@@ -4,6 +4,8 @@ Lets the user choose a subset of tweaks to include in an exported preset.
 Tweaks are grouped by category so it is easy to, for example, export only the
 SpringBoard tweaks, or only the Daemons, from a previously saved preset.
 """
+# QML-MIGRATION (to be rewritten): QtWidgets UI -> QtQuick/QML. See docs/QML_MIGRATION.md.
+
 
 from PySide6.QtCore import QCoreApplication
 from PySide6.QtWidgets import (

@@ -4,6 +4,8 @@ The rows are drawn by the shared QML control list (see
 ``src/gui/ios/daemons_qml.py``), so the page itself only hosts the content
 widget and keeps the lazy-build API the main window expects.
 """
+# QML-MIGRATION (host to be rewritten): content is QML; the QtWidgets host/chrome -> QtQuick/QML. See docs/QML_MIGRATION.md.
+
 
 from __future__ import annotations
 

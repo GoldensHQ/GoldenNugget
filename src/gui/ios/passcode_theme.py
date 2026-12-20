@@ -7,6 +7,8 @@ exact file names the passcode keypad expects and pushes them into
 iOS). AirLift can only create **new** files — existing names are reported as
 skipped, so re-applying the same theme over itself is a no-op.
 """
+# QML-MIGRATION (to be rewritten): QtWidgets UI -> QtQuick/QML. See docs/QML_MIGRATION.md.
+
 
 from __future__ import annotations
 

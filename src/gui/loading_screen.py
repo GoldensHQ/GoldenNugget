@@ -14,6 +14,8 @@ problem — it lives inside the app's own surface on every platform.
 
 It never takes input: mouse events pass through to whatever is below.
 """
+# QML-MIGRATION (to be rewritten): QtWidgets UI -> QtQuick/QML. See docs/QML_MIGRATION.md.
+
 
 from __future__ import annotations
 

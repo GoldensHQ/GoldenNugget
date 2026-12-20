@@ -15,6 +15,8 @@ plumbing:
   module registers itself as its presenter, so any error after this point gets
   a dialog.
 """
+# QML-MIGRATION (to be rewritten): QtWidgets UI -> QtQuick/QML. See docs/QML_MIGRATION.md.
+
 
 from __future__ import annotations
 

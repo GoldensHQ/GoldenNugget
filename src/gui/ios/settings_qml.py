@@ -5,6 +5,8 @@ values persist) in ``src/gui/ios/settings.py``. This module only owns the
 plumbing: the QML view with its theme palette, and a controller object whose
 slots the QML delegates call.
 """
+# QML-MIGRATION (host to be rewritten): content is QML; the QtWidgets host/chrome -> QtQuick/QML. See docs/QML_MIGRATION.md.
+
 
 from __future__ import annotations
 

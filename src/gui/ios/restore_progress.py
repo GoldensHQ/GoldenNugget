@@ -1,4 +1,6 @@
 """Persistent restore progress driven by device-operation stage notifications."""
+# QML-MIGRATION (to be rewritten): QtWidgets UI -> QtQuick/QML. See docs/QML_MIGRATION.md.
+
 import re
 
 from PySide6.QtCore import Qt, QTimer

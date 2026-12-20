@@ -11,6 +11,8 @@ only drives it and renders progress. Closing the window without migrating is
 not destructive — the old folder is left exactly as it was, and Settings →
 Backup can open the window again later.
 """
+# QML-MIGRATION (to be rewritten): QtWidgets UI -> QtQuick/QML. See docs/QML_MIGRATION.md.
+
 
 from __future__ import annotations
 

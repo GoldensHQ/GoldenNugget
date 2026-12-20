@@ -1,3 +1,5 @@
+# QML-MIGRATION (to be rewritten): QtWidgets UI -> QtQuick/QML. See docs/QML_MIGRATION.md.
+
 import logging
 import sys
 from typing import TYPE_CHECKING

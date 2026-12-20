@@ -12,6 +12,8 @@ to use the result:
 All device I/O runs on a background ``QThread`` so the UI stays responsive
 while the lockdown service is queried.
 """
+# QML-MIGRATION (to be rewritten): QtWidgets UI -> QtQuick/QML. See docs/QML_MIGRATION.md.
+
 
 from __future__ import annotations
 

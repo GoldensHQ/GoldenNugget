@@ -1,4 +1,6 @@
 """Read-only device-provided Home Screen preview for the selected USB device."""
+# QML-MIGRATION (to be rewritten): QtWidgets UI -> QtQuick/QML. See docs/QML_MIGRATION.md.
+
 import asyncio
 import logging
 import time

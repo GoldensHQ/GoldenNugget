@@ -6,6 +6,8 @@ QML list (``src/gui/qml/control_list.qml``), so only the rows on screen exist.
 All behavior (master switch, warnings, safety rules, favorites, dialogs) stays
 in Python, exactly as on the Tweaks page.
 """
+# QML-MIGRATION (host to be rewritten): content is QML; the QtWidgets host/chrome -> QtQuick/QML. See docs/QML_MIGRATION.md.
+
 
 from __future__ import annotations
 

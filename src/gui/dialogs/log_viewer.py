@@ -22,6 +22,8 @@ parsed back out of it, so rotated files and hand-edited ones still filter.
 Only the newest ``TAIL_BYTES`` are held, which keeps a multi-megabyte
 verbose session cheap to re-render every second.
 """
+# QML-MIGRATION (to be rewritten): QtWidgets UI -> QtQuick/QML. See docs/QML_MIGRATION.md.
+
 
 from __future__ import annotations
 

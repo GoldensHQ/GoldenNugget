@@ -17,6 +17,8 @@ Device I/O rides background QThreads (one at a time); the IPA download rides
 Qt event-loop objects (QNetworkAccessManager). The mobile app reads the
 pairing file **at launch** — send it while the app is closed, then reopen it.
 """
+# QML-MIGRATION (host to be rewritten): content is QML; the QtWidgets host/chrome -> QtQuick/QML. See docs/QML_MIGRATION.md.
+
 
 from __future__ import annotations
 

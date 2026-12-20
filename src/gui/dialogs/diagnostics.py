@@ -1,4 +1,6 @@
 """Editable preview of the local diagnostic bundle before export."""
+# QML-MIGRATION (to be rewritten): QtWidgets UI -> QtQuick/QML. See docs/QML_MIGRATION.md.
+
 import json
 
 from PySide6.QtCore import QCoreApplication, Qt

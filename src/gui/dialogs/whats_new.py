@@ -13,6 +13,8 @@ Release media: drop images/GIFs named ``<version>-*.png|.jpg|.gif|...`` into
 ``src/gui/whats_new/`` (see the README there); they ship with every packaged
 version and are shown under the bullets, GIFs animating.
 """
+# QML-MIGRATION (to be rewritten): QtWidgets UI -> QtQuick/QML. See docs/QML_MIGRATION.md.
+
 
 from __future__ import annotations
 

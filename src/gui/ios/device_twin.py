@@ -9,6 +9,8 @@ It is a drawing, not a screenshot: geometry follows an iPhone 15 Pro in points
 (393 x 852), wallpapers come from a .tendies preview when one is available, and
 stock apps are stylised tiles.
 """
+# QML-MIGRATION (to be rewritten): QtWidgets UI -> QtQuick/QML. See docs/QML_MIGRATION.md.
+
 from dataclasses import dataclass, field
 from typing import Optional
 

@@ -5,6 +5,8 @@ the apply/reset flow. Each mixin only reaches ``self`` attributes that
 ``class MainWindow(QtWidgets.QMainWindow, DeviceBarMixin, SettingsMixin,
 NavigationMixin, ApplyMixin)``.
 """
+# QML-MIGRATION (to be rewritten): QtWidgets UI -> QtQuick/QML. See docs/QML_MIGRATION.md.
+
 
 import os
 import time

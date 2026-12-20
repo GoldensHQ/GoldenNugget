@@ -8,6 +8,8 @@ The page content is drawn by QML (``src/gui/qml/supervision_list.qml``) from a
 :class:`SupervisionListModel`; this module owns the behavior (persisting the
 preference, the organization name dialog and the dependency state).
 """
+# QML-MIGRATION (host to be rewritten): content is QML; the QtWidgets host/chrome -> QtQuick/QML. See docs/QML_MIGRATION.md.
+
 
 from PySide6.QtCore import QCoreApplication, Qt
 from PySide6.QtWidgets import QDialog, QInputDialog, QVBoxLayout, QWidget

@@ -4,6 +4,8 @@ The rows are drawn by the shared QML control list (see
 ``src/gui/ios/statusbar_qml.py``); this module keeps the page host and the
 lazy-build API the main window expects.
 """
+# QML-MIGRATION (host to be rewritten): content is QML; the QtWidgets host/chrome -> QtQuick/QML. See docs/QML_MIGRATION.md.
+
 
 from __future__ import annotations
 

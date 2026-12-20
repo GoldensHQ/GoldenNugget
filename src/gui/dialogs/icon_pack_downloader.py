@@ -9,6 +9,8 @@ exactly like the wallpaper downloader does for ``.tendies``.
 All network traffic runs through ``QNetworkAccessManager`` so the UI stays
 responsive and there are no background ``QThread`` lifetime issues.
 """
+# QML-MIGRATION (to be rewritten): QtWidgets UI -> QtQuick/QML. See docs/QML_MIGRATION.md.
+
 
 import os
 import tempfile

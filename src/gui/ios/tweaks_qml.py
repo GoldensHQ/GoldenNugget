@@ -11,6 +11,8 @@ The widget API matches ``IOSTweaksPage``/``IOSSectionPage`` consumers:
 ``rebuild()``, ``prepare_content()``, ``_retheme()``,
 ``set_force_solarium_fallback_visible()``.
 """
+# QML-MIGRATION (host to be rewritten): content is QML; the QtWidgets host/chrome -> QtQuick/QML. See docs/QML_MIGRATION.md.
+
 
 from __future__ import annotations
 

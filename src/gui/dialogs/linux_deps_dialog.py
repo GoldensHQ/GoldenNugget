@@ -5,6 +5,8 @@ so GoldenNugget never sees it. Only when polkit is missing does this fall back
 to asking for the password itself and piping it to ``sudo -S``; it is held in
 memory just long enough to start the process and is never logged.
 """
+# QML-MIGRATION (to be rewritten): QtWidgets UI -> QtQuick/QML. See docs/QML_MIGRATION.md.
+
 import logging
 
 from PySide6.QtCore import QCoreApplication, QThread, Signal

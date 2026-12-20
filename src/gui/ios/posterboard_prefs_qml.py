@@ -8,6 +8,8 @@ every card in Qt; this module keeps the same rows and behavior but feeds them
 to the shared QML control list (``src/gui/qml/control_list.qml``), so only the
 rows on screen exist.
 """
+# QML-MIGRATION (host to be rewritten): content is QML; the QtWidgets host/chrome -> QtQuick/QML. See docs/QML_MIGRATION.md.
+
 
 from __future__ import annotations
 

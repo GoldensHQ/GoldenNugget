@@ -6,6 +6,8 @@ The page content is drawn by QML (``src/gui/qml/template_list.qml``) from a
 community tweak state. The QML controller in
 ``src/gui/ios/templates_qml.py`` only forwards the row actions back here.
 """
+# QML-MIGRATION (host to be rewritten): content is QML; the QtWidgets host/chrome -> QtQuick/QML. See docs/QML_MIGRATION.md.
+
 
 from __future__ import annotations
 

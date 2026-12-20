@@ -1,3 +1,5 @@
+# QML-MIGRATION (host to be rewritten): content is QML; the QtWidgets host/chrome -> QtQuick/QML. See docs/QML_MIGRATION.md.
+
 import os
 
 from PySide6.QtCore import QCoreApplication, Qt

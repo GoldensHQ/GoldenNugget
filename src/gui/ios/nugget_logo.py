@@ -1,3 +1,5 @@
+# QML-MIGRATION (to be rewritten): QtWidgets UI -> QtQuick/QML. See docs/QML_MIGRATION.md.
+
 from math import sin
 
 from PySide6.QtCore import QPointF, QRectF, QTimer

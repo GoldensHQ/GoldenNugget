@@ -6,6 +6,8 @@ button) per themed app. It now feeds an :class:`IconThemeListModel` into
 Every behavior (add dialog, icon pack downloader, app list export, delete,
 reset) stays in Python in ``src/gui/ios/icon_themes.py``.
 """
+# QML-MIGRATION (host to be rewritten): content is QML; the QtWidgets host/chrome -> QtQuick/QML. See docs/QML_MIGRATION.md.
+
 
 from __future__ import annotations
 

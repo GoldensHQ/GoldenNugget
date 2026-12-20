@@ -1,4 +1,6 @@
 """Run bounded local archive work without blocking the Qt event loop."""
+# QML-MIGRATION (to be rewritten): QtWidgets UI -> QtQuick/QML. See docs/QML_MIGRATION.md.
+
 import weakref
 from concurrent.futures import CancelledError
 from concurrent.futures.thread import ThreadPoolExecutor

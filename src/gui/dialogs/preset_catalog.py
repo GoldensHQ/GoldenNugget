@@ -4,6 +4,8 @@ The catalog window has two lists: presets (share codes) and .batter
 templates. A template is downloaded by id, checked against the size and
 SHA-256 in the index, stored in the app's data folder and added to the
 Templates list; nothing is applied until the user presses Apply."""
+# QML-MIGRATION (to be rewritten): QtWidgets UI -> QtQuick/QML. See docs/QML_MIGRATION.md.
+
 import time
 
 from PySide6.QtCore import QCoreApplication, Qt, QUrl

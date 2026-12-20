@@ -6,6 +6,8 @@ exists inside the file itself — container-type tendies, or HEIC-only art on a
 platform without a HEIF plugin — a matching catalog preview (already cached
 by the PosterBoard cards, or fetched in the background) is shown instead.
 """
+# QML-MIGRATION (to be rewritten): QtWidgets UI -> QtQuick/QML. See docs/QML_MIGRATION.md.
+
 
 import os
 

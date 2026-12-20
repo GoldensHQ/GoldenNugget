@@ -1,4 +1,6 @@
 """Advanced error reporter: describe a problem, capture a screenshot, send to GitHub."""
+# QML-MIGRATION (to be rewritten): QtWidgets UI -> QtQuick/QML. See docs/QML_MIGRATION.md.
+
 
 from __future__ import annotations
 

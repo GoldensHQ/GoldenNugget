@@ -5,6 +5,8 @@ the single implementation of what a preset action does: confirm dialogs,
 safety-rule warnings and restart. The Settings and Presets pages call into
 them, so the two entry points can never drift apart.
 """
+# QML-MIGRATION (to be rewritten): QtWidgets UI -> QtQuick/QML. See docs/QML_MIGRATION.md.
+
 
 import os
 import sys
