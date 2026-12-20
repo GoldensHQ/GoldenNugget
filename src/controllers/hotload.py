@@ -85,6 +85,35 @@ def _rules_path() -> str:
     return os.path.join(_settings_dir(), RULES_FILENAME)
 
 
+# One parsed copy of the rules file per process, keyed by its on-disk
+# signature. Every HotLoad() used to re-read and re-parse the same JSON
+# (a single apply plan constructs three), and the file only changes when the
+# remote fetch rewrites it.
+_rules_file_cache: dict[str, tuple[tuple[int, int], dict]] = {}
+
+
+def _read_cached_rules() -> dict:
+    empty = {"version": 0, "rules": []}
+    path = _rules_path()
+    try:
+        stat = os.stat(path)
+    except OSError:
+        return empty
+    signature = (stat.st_mtime_ns, stat.st_size)
+    cached = _rules_file_cache.get(path)
+    if cached is not None and cached[0] == signature:
+        return cached[1]
+    try:
+        with open(path, "r", encoding="utf-8") as stream:
+            parsed = json.load(stream)
+    except Exception:
+        return empty
+    if not isinstance(parsed, dict) or "rules" not in parsed:
+        return empty
+    _rules_file_cache[path] = (signature, parsed)
+    return parsed
+
+
 class HotLoad:
     def __init__(self, settings=None):
         self.settings = settings
@@ -93,13 +122,7 @@ class HotLoad:
 
     # --- storage ---------------------------------------------------------
     def _load_local(self):
-        try:
-            with open(_rules_path(), "r", encoding="utf-8") as f:
-                parsed = json.load(f)
-            if isinstance(parsed, dict) and "rules" in parsed:
-                self._rules = parsed
-        except Exception:
-            self._rules = {"version": 0, "rules": []}
+        self._rules = _read_cached_rules()
 
     def is_enabled(self) -> bool:
         if self.settings is None:

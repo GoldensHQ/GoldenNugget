@@ -721,6 +721,32 @@ def _backfill_manifest_placeholders(backup_root: str) -> int:
     return created
 
 
+async def _backup_media_on_second_channel(lockdown_client, media_dir: str,
+                                          progress_callback=None,
+                                          diff: bool = False):
+    """Pull bulk media over its OWN lockdown connection, in parallel with the backup.
+
+    ``perform_protective_backup`` keeps ``lockdown_client`` for mobilebackup2.
+    The AFC pull used to be handed that same client, so both services hung off
+    one connection. A dedicated session gives the media pull a second channel:
+    it opens its own device/lockdown handle and keeps transferring while the
+    protective backup is busy.
+    """
+    udid = getattr(lockdown_client, "udid", None)
+    if not udid:
+        # No UDID-bearing client to fork from: keep the old single-channel call.
+        return await backup_media_via_afc(
+            lockdown_client, media_dir,
+            progress_callback=progress_callback, diff=diff)
+    from src.devicemanagement.session import lockdown_session
+    # autopair=False: a backup must never trigger a pairing dialog. The device
+    # is already trusted on the main channel or the backup itself would fail.
+    async with lockdown_session(udid, autopair=False) as media_client:
+        return await backup_media_via_afc(
+            media_client, media_dir,
+            progress_callback=progress_callback, diff=diff)
+
+
 async def perform_protective_backup(
     lockdown_client: LockdownClient,
     backup_root: str,
@@ -787,7 +813,7 @@ async def perform_protective_backup(
             # Keep channel metadata outside the payload tree so recovery still
             # knows the media was required if that tree is later lost.
             (Path(backup_root).parent / '.afc_media_required').touch()
-        afc_media_task = asyncio.create_task(backup_media_via_afc(
+        afc_media_task = asyncio.create_task(_backup_media_on_second_channel(
             lockdown_client,
             media_dir,
             progress_callback=progress_callback,
@@ -835,7 +861,9 @@ async def perform_protective_backup(
                      f"container_paths={_totals['containers']}")
         return keep
 
-    backfilled = _backfill_manifest_placeholders(str(backup_root))
+    # Off the event loop: this scans the whole manifest and stats every row,
+    # while the AFC media pull started above runs its workers on this loop.
+    backfilled = await asyncio.to_thread(_backfill_manifest_placeholders, str(backup_root))
     if backfilled:
         log_info(f"Backfilled {backfilled} drained payload placeholder(s) "
                  f"so the device's manifest check succeeds")

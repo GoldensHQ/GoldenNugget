@@ -156,34 +156,33 @@ class PresetManager:
 
     def save_preset(self, name: str, description: str = "", tags: list = None,
                     device_model: str = "", ios_version: str = "", *, _data=None, _should_commit=None) -> bool:
-        try:
-            data = self._serialize() if _data is None else _data
-        except Exception as error:
-            self.last_transfer_error = f'Could not serialize configuration: {error}'
-            return False
-        if data is None:
-            return False
-
-        # Add metadata
-        now = int(time.time())
-        meta = {
-            "version": PRESET_VERSION,
-            "description": description or "",
-            "device_model": device_model or "Unknown",
-            "ios_version": ios_version or "Unknown",
-            "created_at": now,
-            "updated_at": now,
-            "tags": tags or [],
-        }
-        # Preserve original creation time if updating
-        existing_meta = self.get_preset_metadata(name)
-        if existing_meta and "created_at" in existing_meta:
-            meta["created_at"] = existing_meta["created_at"]
-
-        data["metadata"] = meta
-
-        file_path = self.get_preset_path(name)
         if name == 'AutoSave':
+            try:
+                data = self._serialize() if _data is None else _data
+            except Exception as error:
+                self.last_transfer_error = f'Could not serialize configuration: {error}'
+                return False
+            if data is None:
+                return False
+
+            # Add metadata
+            now = int(time.time())
+            meta = {
+                "version": PRESET_VERSION,
+                "description": description or "",
+                "device_model": device_model or "Unknown",
+                "ios_version": ios_version or "Unknown",
+                "created_at": now,
+                "updated_at": now,
+                "tags": tags or [],
+            }
+            # Preserve original creation time if updating
+            existing_meta = self.get_preset_metadata(name)
+            if existing_meta and "created_at" in existing_meta:
+                meta["created_at"] = existing_meta["created_at"]
+
+            data["metadata"] = meta
+            file_path = self.get_preset_path(name)
             stamp_preset_version(data, preserve=True)
             from src.controllers.autosave_store import write_autosave
             try:
@@ -196,6 +195,8 @@ class PresetManager:
             except Exception as error:
                 self.last_transfer_error = f'Could not save AutoSave: {error}'
                 return False
+        # A named preset: save_snapshot builds its own metadata (the block
+        # above was AutoSave-only), so serializing here first was thrown away.
         try:
             snapshot = self.snapshot() if _data is None else _data
             if snapshot is None:

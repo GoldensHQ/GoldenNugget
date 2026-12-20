@@ -128,13 +128,29 @@ def _measure(path: Path) -> tuple[int, int]:
     return files, total
 
 
+def _has_files(path: Path) -> bool:
+    """True when *path* holds at least one file (stops at the first one).
+
+    ``_measure`` walks the whole tree to size it; a pending check only needs
+    to know whether anything would move.
+    """
+    if path.is_symlink() or path.is_file():
+        return True
+    for _current, _dirs, names in os.walk(path, onerror=lambda _e: None):
+        if names:
+            return True
+    return False
+
+
 def _collect(source: Path, destination: Path, plan: MigrationPlan,
-             ignore: frozenset[Path] = frozenset()) -> None:
+             ignore: frozenset[Path] = frozenset(),
+             first_only: bool = False) -> None:
     """Record the moves that merge *source* into *destination*.
 
     *ignore* holds subfolders that are planned against a different destination
     (the pre-rename nested ``GoldenNugget`` folder is laid over the new root
-    instead of being copied into it as a subfolder).
+    instead of being copied into it as a subfolder). With *first_only* the walk
+    stops at the first planned move, which is all a pending check needs.
     """
     try:
         entries = sorted(os.scandir(source), key=lambda entry: entry.name)
@@ -147,13 +163,20 @@ def _collect(source: Path, destination: Path, plan: MigrationPlan,
             continue
         dst = destination / entry.name
         if not os.path.lexists(dst):
+            if first_only:
+                if _has_files(src):
+                    plan.moves.append(Move(src, dst, 0, 0))
+                    return
+                continue
             files, size = _measure(src)
             if files:
                 plan.moves.append(Move(src, dst, files, size))
             continue
         if entry.is_dir(follow_symlinks=False) and dst.is_dir() \
                 and not dst.is_symlink():
-            _collect(src, dst, plan)
+            _collect(src, dst, plan, first_only=first_only)
+            if first_only and plan.moves:
+                return
             continue
         plan.skipped.append((src, "already exists in the new folder"))
 
@@ -192,14 +215,21 @@ def _root_pairs() -> list[tuple[Path, Path, frozenset[Path]]]:
     return result
 
 
-def plan_migration() -> MigrationPlan:
-    """Describe the pending move without changing anything on disk."""
+def plan_migration(first_only: bool = False) -> MigrationPlan:
+    """Describe the pending move without changing anything on disk.
+
+    ``first_only`` stops at the first planned move, for callers that only
+    need to know whether a migration is pending (the Settings row check used
+    to walk and size the whole legacy tree on the GUI thread).
+    """
     plan = MigrationPlan()
     for source, destination, ignore in _root_pairs():
         before = len(plan.moves)
-        _collect(source, destination, plan, ignore)
+        _collect(source, destination, plan, ignore, first_only=first_only)
         if len(plan.moves) > before:
             plan.roots.append(source)
+        if first_only and plan.moves:
+            break
 
     # Two legacy trees can carry the same name (a loose top-level ``LastApply``
     # and the nested one). The first plan wins; the duplicate stays put.

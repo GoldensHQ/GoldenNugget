@@ -194,7 +194,7 @@ class DeviceBarMixin(_WindowBase):
             if preferences is not None:
                 preferences.rebuild()
         for page in ("ios_tweaks", "ios_springboard", "ios_internal", "ios_liquidglass"):
-            section_page = getattr(self, page, None)
+            section_page = self.built_page(page)
             if section_page is not None:
                 section_page._device_rebuild_pending = True
                 if page == 'ios_tweaks' or self.ios_pages.currentWidget() is section_page:
@@ -529,11 +529,13 @@ class DeviceBarMixin(_WindowBase):
             # aware), so just re-apply it here. The Solarium fallback tweak is
             # a different, iOS 26-only tweak and keeps its own gating.
             if device_ver >= Version("27.0"):
-                if hasattr(self, "ios_tweaks"):
-                    self.ios_tweaks.set_force_solarium_fallback_visible(False)
+                tweaks_page = self.built_page("ios_tweaks")
+                if tweaks_page is not None:
+                    tweaks_page.set_force_solarium_fallback_visible(False)
             else:
-                if hasattr(self, "ios_tweaks"):
-                    self.ios_tweaks.set_force_solarium_fallback_visible(True)
+                tweaks_page = self.built_page("ios_tweaks")
+                if tweaks_page is not None:
+                    tweaks_page.set_force_solarium_fallback_visible(True)
             self._apply_hidden_feature_gating()
 
             # force video looping on iPads
@@ -600,8 +602,9 @@ class DeviceBarMixin(_WindowBase):
         if snapshot is not None:
             manager = tweaks[TweakID.PosterBoard].config_manager
             manager.database, manager.saved_items = snapshot
-        if hasattr(self, "ios_settings"):
-            self.ios_settings._refresh_saved_ids()
+        settings_page = self.built_page("ios_settings")
+        if settings_page is not None:
+            settings_page._refresh_saved_ids()
         callbacks = list(getattr(self, "_posterboard_waiting", {}).values())
         self._posterboard_waiting = {}
         generation = self._posterboard_selection_generation
@@ -1585,7 +1588,13 @@ class ApplyMixin(_WindowBase):
         self._operation_result_visible = True
         self.toggle_thread_btns(disabled=False)
         try:
-            self.ios_settings._refresh_history()
+            # Probe, never build: getattr on a reserved page would construct the
+            # whole Settings page (QML engine included) just to call a method
+            # that does not exist. _refresh_history is not defined today; keep
+            # the hook for a page that provides it later.
+            settings_page = self.built_page("ios_settings")
+            if settings_page is not None and hasattr(settings_page, "_refresh_history"):
+                settings_page._refresh_history()
         except Exception:
             pass
         worker = getattr(self, 'worker_thread', None)

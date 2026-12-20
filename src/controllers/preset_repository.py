@@ -21,10 +21,17 @@ _LOCAL_EXTENSIONS = YAML_EXTENSIONS + (JSON_EXTENSION,)
 
 
 class PresetRepository:
+    # Shared by every instance in the process: the metadata cache is keyed by
+    # full file path and validated against the file's stat signature on each
+    # read, so a fresh repository (the catalog badge builds one per refresh)
+    # reuses warm entries instead of re-parsing every preset.
+    _shared_metadata_cache: dict = {}
+    _shared_metadata_lock = RLock()
+
     def __init__(self, directory):
         self.presets_dir = os.fspath(directory)
-        self._metadata_cache = {}
-        self._metadata_lock = RLock()
+        self._metadata_cache = PresetRepository._shared_metadata_cache
+        self._metadata_lock = PresetRepository._shared_metadata_lock
         self.last_error = ""
         os.makedirs(self.presets_dir, exist_ok=True)
 

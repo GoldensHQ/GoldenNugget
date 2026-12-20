@@ -55,6 +55,7 @@ from .afc_media import (
 from .context import RestoreOptions
 from .delivery_report import apply_delivery_report
 from .inject import _is_encrypted_backup
+from .media_store import media_inventory
 from .protective import (
     WORKING_COPY_PREFIX,
     PreparedBackup,
@@ -914,13 +915,20 @@ async def _push_afc_media(lc, udid, media_dir, progress_callback, prompt_choice,
     if stage_callback:
         stage_callback("media", "photos")
     progress_callback(0)
+    # Inventory once, in a thread: the log line and the push below both need
+    # it, and each used to walk + stat the whole store on its own.
+    try:
+        store_inventory = await asyncio.to_thread(media_inventory, media_dir)
+    except (OSError, ValueError):
+        store_inventory = None  # restore_media_via_afc reports the proper error
     log_info(f"Phase 2: Pushing photos/videos back over AFC "
-             f"({describe_media_store(media_dir)})")
+             f"({describe_media_store(media_dir, store_inventory)})")
     pushed = await restore_media_via_afc(
         lc, media_dir,
         udid=udid,
         progress_callback=progress_callback,
         prompt_choice=prompt_choice,
+        inventory=store_inventory,
         unlock_prompt=(
             QCoreApplication.tr("Device stayed locked"),
             QCoreApplication.tr(

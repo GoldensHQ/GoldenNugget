@@ -631,8 +631,13 @@ class MainWindow(QtWidgets.QMainWindow, DeviceBarMixin, SettingsMixin,
         self.setStyleSheet(t("global") + liquid_overlay_css())
         # Also update the QPalette so native widgets pick up the colors
         self._color_theme.apply_to_app()
-        # Re-style the ios_pages stack
-        self.ios_pages.setStyleSheet(t("page_bg"))
+        # Re-style the ios_pages stack. Its sheet only paints the page
+        # background, which an accent change never alters, so an unchanged
+        # sheet must not be re-set: setStyleSheet re-polishes the largest
+        # subtree even when the string is identical.
+        page_bg = t("page_bg")
+        if self.ios_pages.styleSheet() != page_bg:
+            self.ios_pages.setStyleSheet(page_bg)
 
     def _on_color_theme_changed(self):
         """Called when the color theme (accent) changes."""

@@ -29,6 +29,7 @@ MAX_CODE_CHARS = 6000          # a version-40 QR holds 2953 bytes; leave room fo
 MAX_JSON_BYTES = 256 * 1024
 # Local files that cannot travel inside a code.
 LOCAL_ONLY = frozenset({"PosterBoard", "Templates", "IconThemes"})
+_CODE_ALPHABET = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_")
 
 
 class ShareCodeError(ValueError):
@@ -65,15 +66,13 @@ def extract(text: str) -> str:
     if start < 0:
         raise ShareCodeError(QT_TRANSLATE_NOOP("ShareCode", "No GoldenNugget share code found."))
     end = start + len(PREFIX)
-    alphabet = set("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_")
-    while end < len(text) and (text[end] in alphabet or text[end].isspace()):
+    while end < len(text) and (text[end] in _CODE_ALPHABET or text[end].isspace()):
         end += 1
     return "".join(text[start:end].split())
 
 
-def decode(text: str, validate=None) -> dict:
-    """Decode a code into a preset dict (``tweaks`` + ``metadata``)."""
-    from src.tweaks.tweak_names import TweakID
+def _parse_payload(text: str) -> dict:
+    """Decode and structurally check a code, returning its JSON payload."""
     code = extract(text)
     if len(code) > MAX_CODE_CHARS:
         raise ShareCodeError(QT_TRANSLATE_NOOP("ShareCode", "The share code is too long."))
@@ -95,7 +94,28 @@ def decode(text: str, validate=None) -> dict:
     if not isinstance(payload, dict) or payload.get("v") != FORMAT_VERSION \
             or not isinstance(payload.get("t"), dict):
         raise ShareCodeError(QT_TRANSLATE_NOOP("ShareCode", "This share code was made by an unsupported version of GoldenNugget."))
+    return payload
 
+
+def shared_count(text: str, validate=None) -> int:
+    """Count the shared tweaks without materializing a full preset.
+
+    ``decode`` expands the payload into every TweakID (399 entries) so a
+    catalog row, which only displays the count, paid that cost per row.
+    """
+    from src.tweaks.tweak_names import TweakID
+    payload = _parse_payload(text)
+    shared = {key: entry for key, entry in payload["t"].items()
+              if key in TweakID.__members__ and key not in LOCAL_ONLY}
+    if validate is not None and not validate({"tweaks": shared, "metadata": {}}):
+        raise ShareCodeError(QT_TRANSLATE_NOOP("ShareCode", "The share code contains invalid tweak data."))
+    return len(shared)
+
+
+def decode(text: str, validate=None) -> dict:
+    """Decode a code into a preset dict (``tweaks`` + ``metadata``)."""
+    from src.tweaks.tweak_names import TweakID
+    payload = _parse_payload(text)
     shared = {key: entry for key, entry in payload["t"].items()
               if key in TweakID.__members__ and key not in LOCAL_ONLY}
     tweaks_data = {member.name: {"enabled": False} for member in TweakID

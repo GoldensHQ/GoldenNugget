@@ -355,17 +355,20 @@ def _publish_root(text: str, role: str) -> str:
 
 
 def _merge_plane_index(skeleton_index: str, source_index: str, role: str,
-                       adapt_geometry: bool = False) -> None:
+                       adapt_geometry: bool = False,
+                       source: dict | None = None) -> dict:
     """Keep the skeleton's modern ``index.xml`` but adopt the source geometry.
 
     A pixel canvas (e.g. a 3176x3176 frame sequence) keeps its coordinate space
     verbatim. A logical 390x844 poster is instead normalised to the skeleton's
     393x852 player space (``adapt_geometry``), matching the working Odyssey.
     The skeleton always supplies ``publishedObjectNames`` and the modern player
-    defaults.
+    defaults. Returns the merged mapping so the caller need not re-read the
+    file it just wrote.
     """
     data = conv._read_plist(skeleton_index)
-    source = conv._read_plist(source_index)
+    if source is None:
+        source = conv._read_plist(source_index)
     if not adapt_geometry:
         for key in INDEX_GEOMETRY_KEYS:
             if key in source:
@@ -373,6 +376,7 @@ def _merge_plane_index(skeleton_index: str, source_index: str, role: str,
     data["publishedObjectNames"] = [role]
     with open(skeleton_index, "wb") as handle:
         plistlib.dump(data, handle, fmt=plistlib.FMT_XML)
+    return data
 
 
 def insert_into_clownfish(config_dir: str, skeleton_dir: str, new_uuid: str,
@@ -449,10 +453,10 @@ def insert_into_clownfish(config_dir: str, skeleton_dir: str, new_uuid: str,
                 if (os.path.isfile(source_asset)
                         and not asset.lower().endswith(".js")):
                     shutil.copy2(source_asset, os.path.join(destination, asset))
-        _merge_plane_index(os.path.join(skeleton_plane, "index.xml"),
-                           os.path.join(source, "index.xml"), role,
-                           adapt_geometry=flatten or not pixel_canvas)
-        merged = conv._read_plist(os.path.join(skeleton_plane, "index.xml"))
+        merged = _merge_plane_index(os.path.join(skeleton_plane, "index.xml"),
+                                    os.path.join(source, "index.xml"), role,
+                                    adapt_geometry=flatten or not pixel_canvas,
+                                    source=source_index)
         conv.ensure_background_image(
             skeleton_plane, role,
             merged.get("documentWidth") or 393.0,

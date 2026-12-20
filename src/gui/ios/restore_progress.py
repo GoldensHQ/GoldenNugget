@@ -36,6 +36,23 @@ _CATEGORY_ICONS = {
     "restart": ":/icon/arrow-clockwise.svg",
 }
 
+# Scaled feature artwork, keyed by (artwork, device pixel ratio). The source
+# PNGs are large (2048x2048); _refresh_stage runs on every stage change and
+# used to re-decode and rescale them each time.
+_FEATURE_PIXMAPS: dict[tuple[str, float], QPixmap] = {}
+
+
+def _feature_pixmap(artwork: str, ratio: float) -> QPixmap:
+    key = (artwork, round(float(ratio), 2))
+    pixmap = _FEATURE_PIXMAPS.get(key)
+    if pixmap is None:
+        pixmap = QPixmap(FEATURE_ICONS[artwork]).scaled(
+            round(32 * ratio), round(32 * ratio),
+            Qt.KeepAspectRatio, Qt.SmoothTransformation)
+        pixmap.setDevicePixelRatio(ratio)
+        _FEATURE_PIXMAPS[key] = pixmap
+    return pixmap
+
 
 def _tr(text):
     from PySide6.QtCore import QCoreApplication
@@ -300,10 +317,7 @@ class RestoreProgressCard(LiquidCard):
             self._category, "Tweaks" if self._stage == "tweaks" else None)
         if artwork and self._category != "authentication":
             ratio = self.devicePixelRatioF()
-            pixmap = QPixmap(FEATURE_ICONS[artwork]).scaled(
-                round(32 * ratio), round(32 * ratio), Qt.KeepAspectRatio, Qt.SmoothTransformation)
-            pixmap.setDevicePixelRatio(ratio)
-            self.status_icon.setPixmap(pixmap)
+            self.status_icon.setPixmap(_feature_pixmap(artwork, ratio))
         else:
             self.status_icon.setPixmap(theme_pixmap(icon, colors.accent, 32, self.devicePixelRatioF()))
         for key, (step, icon, label) in self._steps.items():

@@ -198,24 +198,30 @@ def create_caml(video_path: str, output_file: str, auto_reverses: bool, calculat
 		    <values>\n""")
         source_index = 0
         while True:
+            if source_index % stride:
+                # Skipped frame: grab() advances the stream without paying
+                # the JPEG/HEVC decode that read() does.
+                if not cam.grab():
+                    break
+                source_index += 1
+                continue
             # reading from frame 
             ret,frame = cam.read() 
             if not ret:
                 break
         
-            if source_index % stride == 0:
-                # if video is still left continue creating images 
-                name = 'assets/' + str(source_index) + '.jpg'
-                if update_label:
-                    update_label(QCoreApplication.tr('Creating {0}...').format(name))
-                print('Creating...' + name)
-        
-                # writing the extracted images
-                if downscale < 1.0:
-                    frame = cv2.resize(frame, (width, height), interpolation=cv2.INTER_AREA)
-                cv2.imwrite(os.path.join(output_file.removeprefix(u"\\\\?\\"), name), frame,
-                            [cv2.IMWRITE_JPEG_QUALITY, JPEG_QUALITY])
-                caml.write(f"\t\t\t<CGImage src=\"{name}\"/>\n")
+            # if video is still left continue creating images 
+            name = 'assets/' + str(source_index) + '.jpg'
+            if update_label:
+                update_label(QCoreApplication.tr('Creating {0}...').format(name))
+            print('Creating...' + name)
+    
+            # writing the extracted images
+            if downscale < 1.0:
+                frame = cv2.resize(frame, (width, height), interpolation=cv2.INTER_AREA)
+            cv2.imwrite(os.path.join(output_file.removeprefix(u"\\\\?\\"), name), frame,
+                        [cv2.IMWRITE_JPEG_QUALITY, JPEG_QUALITY])
+            caml.write(f"\t\t\t<CGImage src=\"{name}\"/>\n")
         
             # increasing counter so that it will
             # show how many frames are created

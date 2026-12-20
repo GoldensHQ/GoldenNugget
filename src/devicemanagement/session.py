@@ -67,6 +67,15 @@ class LockdownAdapter:
         return self._device.udid
 
     @property
+    def native_device(self) -> _NativeDevice:
+        """The underlying ``simpleidevice.Device`` of this session.
+
+        Services that take a native device (the AFC media channel) can ride
+        this exact lockdown connection instead of opening an implicit one.
+        """
+        return self._device
+
+    @property
     def device_name(self) -> Optional[str]:
         return getattr(self._device, "device_name", None) or self._device.udid
 

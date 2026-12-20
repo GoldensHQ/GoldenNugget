@@ -195,8 +195,12 @@ class ControlListModel(QAbstractListModel):
         self._rebuild_visible()
 
     def set_filter(self, query: str, mode: str) -> None:
-        self._query = (query or "").casefold().strip()
-        self._mode = mode or "all"
+        query = (query or "").casefold().strip()
+        mode = mode or "all"
+        if query == self._query and mode == self._mode:
+            return
+        self._query = query
+        self._mode = mode
         self._rebuild_visible()
 
     def _row_visible(self, row: ControlRow) -> bool:

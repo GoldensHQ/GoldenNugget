@@ -599,7 +599,7 @@ class IOSSectionContent(QWidget):
             switch.toggled.connect(self._refresh_guide_counts)
         self.refresh_section_counts()
         self._retheme()
-        page = getattr(self.window, 'ios_tweaks', None)
+        page = self.window.built_page('ios_tweaks')
         if page is not None and getattr(page, 'content', None) is self:
             page._applied_theme_revision = ColorThemeManager.instance().revision
 

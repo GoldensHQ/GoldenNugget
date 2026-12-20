@@ -89,7 +89,12 @@ def collect_diagnostics(settings=None, manager=None, log_path=None):
         if isinstance(value, list):
             return [scrub(item) for item in value]
         return value
-    return scrub(report)
+    # The log tail was already redacted above; scrubbing it again would run
+    # every regex a second time over up to 1 MiB of text.
+    redacted_log = report.pop("log", "")
+    scrubbed = scrub(report)
+    scrubbed["log"] = redacted_log
+    return scrubbed
 
 
 def write_diagnostics(destination, report):

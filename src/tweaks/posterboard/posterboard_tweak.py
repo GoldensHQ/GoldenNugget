@@ -261,12 +261,13 @@ class PosterboardTweak(Tweak):
         ):
         if not os.path.isdir(curr_path):
             return
+        entries = sorted(os.listdir(curr_path))
         if isAdding and randomizeUUID and ("ordered-descriptor" in curr_path or "ordered-descriptors" in curr_path):
             # PosterBoard orders wallpapers by wallpaper id in reverse order
             r_id = randint(9999, 99999)
-            r_id_list = sorted([r_id + i for i in range(len(os.listdir(curr_path)))], reverse=True)
+            r_id_list = sorted([r_id + i for i in range(len(entries))], reverse=True)
         counter = 0
-        for folder in sorted(os.listdir(curr_path)):
+        for folder in entries:
             # `.com.apple.posterkit.provider.contents.configurableOptions.plist`
             # is a legitimate descriptor plist (Apple hides it with a leading
             # dot) that carries `preferredRenderingConfiguration` — the poster

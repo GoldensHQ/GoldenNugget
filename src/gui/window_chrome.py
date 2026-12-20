@@ -609,7 +609,9 @@ class WindowChrome(QObject):
         self.version = QLabel(display_version(), window)
         self.version.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         self.version.setStyleSheet(t("window_version"))
-        ColorThemeManager.instance().theme_changed.connect(self._retheme)
+        # No second theme_changed connection here: both labels are rethemed by
+        # the one connected at the title above, and Qt does not deduplicate
+        # duplicate connections.
         self.version.adjustSize()
 
         # The frosted strip above every page: draws the blurred page that

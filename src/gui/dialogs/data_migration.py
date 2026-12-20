@@ -337,4 +337,4 @@ def migrate_now(parent=None) -> bool:
 
 def migration_pending() -> bool:
     """True when an old data folder still has something to move."""
-    return not plan_migration().is_empty
+    return not plan_migration(first_only=True).is_empty

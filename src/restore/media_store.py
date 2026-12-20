@@ -28,15 +28,25 @@ def afc_media_dir_for(backup_root: str) -> str:
                         AFC_MEDIA_DIRNAME)
 
 
-def _local_media_path(root: str, relative: str) -> Path:
-    """Reject ambiguous paths and links, including links in parent directories."""
+def _local_media_path(root: str, relative: str,
+                      validated: set[str] | None = None) -> Path:
+    """Reject ambiguous paths and links, including links in parent directories.
+
+    ``validated`` is an optional per-run set of already-checked directory
+    paths: the component walk is repeated for every file, so without it the
+    same DCIM/100APPLE parents are stat'ed thousands of times.
+    """
     if not isinstance(relative, str) or not safe_member(relative):
         raise ValueError(f"Unsafe AFC media path: {relative!r}")
     target = Path(root)
     for part in relative.split('/'):
         target = target / part
+        if validated is not None and str(target) in validated:
+            continue
         if target.is_symlink():
             raise ValueError(f"Linked AFC media path: {relative!r}")
+        if validated is not None:
+            validated.add(str(target))
     return target
 
 
@@ -96,8 +106,19 @@ def recovery_media_dir(backup_root: str, udid: str, cache_base=None) -> str:
     return media if os.path.isdir(media) or required.exists() else ''
 
 
-def describe_media_store(media_root: str) -> str:
-    """One-line summary of a media store, for logs and error messages."""
+def describe_media_store(media_root: str, inventory: dict | None = None) -> str:
+    """One-line summary of a media store, for logs and error messages.
+
+    Pass an already-computed ``inventory`` (``{relative: size}``) to avoid
+    walking and statting the whole store a second time.
+    """
+    if inventory is not None:
+        # Match the walk below: in-flight ``.part`` files are not payloads.
+        payload = {name: size for name, size in inventory.items()
+                   if not name.endswith('.part')}
+        files = len(payload)
+        total = sum(payload.values())
+        return f"{media_root}: {files} files / {total / (1024 * 1024):.1f} MB"
     files = 0
     total = 0
     for dirpath, _dirnames, filenames in os.walk(media_root):

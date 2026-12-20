@@ -333,7 +333,14 @@ async def _backup_media_tree(afc_lockdown_client, root: str, diff: bool,
     serial = (getattr(afc_lockdown_client, "identifier", None)
               or getattr(afc_lockdown_client, "udid", None)
               or getattr(afc_lockdown_client, "serial", None))
-    afc_device = _NativeDevice(serial=serial)
+    # The caller may hand us a DEDICATED lockdown session (its native device):
+    # the media pull then rides that second channel instead of opening an
+    # implicit one, so it never shares the mobilebackup2 connection that runs
+    # concurrently. Only a device we create here is ours to close.
+    afc_device = getattr(afc_lockdown_client, "native_device", None)
+    owns_device = afc_device is None
+    if afc_device is None:
+        afc_device = _NativeDevice(serial=serial)
     try:
         async with _media_service(afc_device) as afc:
             entries: list = []
@@ -360,11 +367,12 @@ async def _backup_media_tree(afc_lockdown_client, root: str, diff: bool,
             done_files = 0
             done_bytes = 0
             skipped = 0
+            validated_dirs: set[str] = set()
             async def pull(entry):
                 nonlocal skipped, done_files, done_bytes
                 rel, src = entry.relative, entry.source
                 st = {"st_size": entry.size, "st_mtime": entry.mtime}
-                dst = str(await _disk_io(_local_media_path, root, rel))
+                dst = str(await _disk_io(_local_media_path, root, rel, validated_dirs))
                 # A local file already at the device's size is the same photo: the
                 # diff only has to pull what is new or was rewritten.
                 if diff:
@@ -413,11 +421,13 @@ async def _backup_media_tree(afc_lockdown_client, root: str, diff: bool,
     finally:
         # sid_device_free touches usbmux/global state; run it off the event
         # loop so it cannot overlap a concurrent free from the mobilebackup2
-        # path (which closes its own device in a worker thread).
-        try:
-            await asyncio.to_thread(afc_device.close)
-        except Exception as error:
-            log_warn(f"AFC media: could not close dedicated device: {error}")
+        # path (which closes its own device in a worker thread). A device that
+        # belongs to the caller's dedicated session is closed by that session.
+        if owns_device:
+            try:
+                await asyncio.to_thread(afc_device.close)
+            except Exception as error:
+                log_warn(f"AFC media: could not close dedicated device: {error}")
     return tally
 
 
@@ -714,7 +724,8 @@ async def restore_media_via_afc(lockdown_client, media_root: str,
                                 prompt_choice=None,
                                 unlock_prompt=None,
                                 diff: bool = True,
-                                udid: str | None = None) -> dict:
+                                udid: str | None = None,
+                                inventory: dict | None = None) -> dict:
     """Push a previously pulled Media tree back to the device over AFC.
 
     Mirrors ``media_root`` (which holds the AFC root layout: DCIM/, PhotoData/,
@@ -754,7 +765,8 @@ async def restore_media_via_afc(lockdown_client, media_root: str,
             progress_callback(value)
 
     try:
-        inventory = await _disk_io(media_inventory, root)
+        if inventory is None:
+            inventory = await _disk_io(media_inventory, root)
     except (OSError, ValueError) as e:
         raise NuggetException(f"Cannot read AFC media store ({root}): {e}") from e
 
@@ -792,8 +804,9 @@ async def restore_media_via_afc(lockdown_client, media_root: str,
                      f"on the device at the same size — not re-transferring them")
         pending_bytes = sum(size for _rel, size in pending)
 
+        validated_dirs: set[str] = set()
         for rel, size in pending:
-            src = str(await _disk_io(_local_media_path, root, rel))
+            src = str(await _disk_io(_local_media_path, root, rel, validated_dirs))
             remote = f"/{rel}"
             n = 0
             pushed = False

@@ -519,11 +519,12 @@ def flatten_unsupported_planes(descriptor_dir: str) -> "list[str]":
         main_caml = os.path.join(plane_dir, "main.caml")
         if not os.path.isfile(main_caml):
             continue
-        text = strip_scripts(_read_text(main_caml))
+        original_text = _read_text(main_caml)
+        text = strip_scripts(original_text)
         if _has_unsupported_caml(text):
             _write_text(main_caml, _flatten_plane(role, plane_dir, width, height))
             written.append(main_caml)
-        elif text != _read_text(main_caml):
+        elif text != original_text:
             _write_text(main_caml, text)
             written.append(main_caml)
     return written
@@ -1177,10 +1178,18 @@ def _descriptor_needs_sanitize(descriptor_dir: str) -> bool:
     wallpaper_dir = _find_wallpaper_dir(descriptor_dir)
     if not wallpaper_dir:
         return False
-    return any(plane_role(plane)
-               and (plane_has_unsupported_caml(plane)
-                    or plane_has_external_script(plane))
-               for plane in _plane_dirs(wallpaper_dir))
+    for plane in _plane_dirs(wallpaper_dir):
+        if not plane_role(plane):
+            continue
+        main_caml = os.path.join(plane, "main.caml")
+        if not os.path.isfile(main_caml):
+            continue
+        # One read serves both checks; the two plane_has_* helpers each
+        # opened and parsed the same main.caml on their own.
+        text = _read_text(main_caml)
+        if _has_unsupported_caml(text) or _has_external_script(text):
+            return True
+    return False
 
 
 def _parse_screen_arg(value: str) -> "tuple[int, int, int]":

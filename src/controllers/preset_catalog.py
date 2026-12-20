@@ -193,7 +193,7 @@ def validate_entry(raw, entry_id: str, validate=None) -> CatalogEntry:
         raise CatalogError(QT_TRANSLATE_NOOP("PresetCatalog", "The minimum iOS version is above the maximum."))
     if not entry.code.startswith(share_code.PREFIX) or share_code.extract(entry.code) != entry.code:
         raise CatalogError(QT_TRANSLATE_NOOP("PresetCatalog", "The share code must be the whole value."))
-    entry.tweak_count = share_code.decode(entry.code, validate)["shared_count"]
+    entry.tweak_count = share_code.shared_count(entry.code, validate)
     if not entry.tweak_count:
         raise CatalogError(QT_TRANSLATE_NOOP("PresetCatalog", "The share code turns on no known tweaks."))
     return entry
