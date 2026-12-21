@@ -1,19 +1,88 @@
-// Virtualized list of icon themes (one card per themed app).
-// Data comes from IconThemeListModel (iconThemeModel / themePalette /
-// emptyHint / iconVersion are context properties set by
-// src/gui/ios/icon_themes_qml.py).
-// Roles: rowKey (bundle id), rowTitle (bundle id), rowSubtitle (label),
-// hasIcon (false draws "?").
+// Icon Themes page: hint, action buttons and the virtualized theme list.
+// Context properties set by src/gui/ios/icon_themes_qml.py:
+//   themePalette, iconThemeModel, iconThemesController, iconVersion,
+//   emptyHint, hintText, addIconText, downloadPacksText, appsOnIphoneText.
+// Model roles: rowKey (bundle id), rowTitle, rowSubtitle, hasIcon.
 
 import QtQuick
 
 Item {
     id: root
 
+    Text {
+        id: hint
+        anchors.top: parent.top
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.margins: 16
+        text: hintText
+        color: themePalette.muted
+        font.pixelSize: 13
+        wrapMode: Text.WordWrap
+    }
+
+    Row {
+        id: actions
+        anchors.top: hint.bottom
+        anchors.left: parent.left
+        anchors.topMargin: 10
+        anchors.leftMargin: 16
+        spacing: 8
+
+        Repeater {
+            model: [
+                { label: addIconText, primary: true, action: "add" },
+                { label: downloadPacksText, primary: false, action: "download" },
+                { label: appsOnIphoneText, primary: false, action: "apps" }
+            ]
+
+            delegate: Rectangle {
+                width: actionLabel.implicitWidth + 36
+                height: 42
+                radius: 12
+                color: modelData.primary
+                       ? (actionHover.containsMouse
+                          ? themePalette.accentHover : themePalette.accent)
+                       : (actionHover.containsMouse
+                          ? themePalette.surfaceHover : themePalette.card)
+                border.width: modelData.primary ? 0 : 1
+                border.color: themePalette.border
+
+                Text {
+                    id: actionLabel
+                    anchors.centerIn: parent
+                    text: modelData.label
+                    color: modelData.primary
+                           ? themePalette.onAccent : themePalette.text
+                    font.pixelSize: 13
+                    font.weight: Font.DemiBold
+                }
+
+                MouseArea {
+                    id: actionHover
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: {
+                        if (modelData.action === "add")
+                            iconThemesController.addIcon()
+                        else if (modelData.action === "download")
+                            iconThemesController.downloadPacks()
+                        else
+                            iconThemesController.appsOnIphone()
+                    }
+                }
+            }
+        }
+    }
+
     ListView {
         id: list
-        objectName: "iconThemeList"
-        anchors.fill: parent
+        anchors.top: actions.bottom
+        anchors.bottom: parent.bottom
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.topMargin: 10
         anchors.rightMargin: 8
         clip: true
         model: iconThemeModel
@@ -115,31 +184,27 @@ Item {
                         height: 32
                         anchors.verticalCenter: parent.verticalCenter
 
-                        property bool hovered: false
-
                         Rectangle {
                             anchors.fill: parent
                             radius: 12
-                            color: deleteButton.hovered ? themePalette.error
-                                                        : themePalette.surfaceHover
+                            color: deleteMouse.containsMouse
+                                   ? themePalette.error
+                                   : themePalette.surfaceHover
                         }
-                        Image {
+                        Text {
                             anchors.centerIn: parent
-                            width: 18
-                            height: 18
-                            cache: false
-                            sourceSize.width: 18
-                            sourceSize.height: 18
-                            source: "image://icontheme/"
-                                    + (deleteButton.hovered ? "trash-hover" : "trash")
-                                    + "?v=" + iconVersion
+                            text: "\u2715"
+                            color: deleteMouse.containsMouse
+                                   ? themePalette.onAccent
+                                   : themePalette.muted
+                            font.pixelSize: 14
+                            font.weight: Font.DemiBold
                         }
                         MouseArea {
+                            id: deleteMouse
                             anchors.fill: parent
                             hoverEnabled: true
                             cursorShape: Qt.PointingHandCursor
-                            onEntered: deleteButton.hovered = true
-                            onExited: deleteButton.hovered = false
                             onClicked: iconThemeModel.remove(index)
                         }
                     }
@@ -148,22 +213,11 @@ Item {
         }
     }
 
-    // ----- slim scroll indicator -----
-    Rectangle {
-        visible: list.contentHeight > list.height + 2
-        anchors.right: parent.right
-        anchors.rightMargin: 1
-        width: 4
-        radius: 2
-        color: themePalette.track
-        height: Math.max(40, list.height * list.height / Math.max(1, list.contentHeight))
-        y: (list.height - height) * (list.contentY / Math.max(1, list.contentHeight - list.height))
-    }
-
+    // ----- empty state -----
     Text {
         visible: list.count === 0
-        anchors.centerIn: parent
-        width: parent.width - 60
+        anchors.centerIn: list
+        width: list.width - 60
         text: emptyHint
         color: themePalette.muted
         font.pixelSize: 14

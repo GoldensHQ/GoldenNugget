@@ -26,6 +26,12 @@ Two entry points are hooked at runtime:
   presenter (``src.gui.crash_ui`` posts a ``_CrashEvent`` — ``postEvent`` is
   thread-safe); the app never restarts itself from a worker thread.
 
+Not every exception that reaches those hooks is a crash: cancellation,
+interpreter/thread teardown and Qt wrappers deleted during close are dropped
+by :func:`_is_harmless_error` (logged for the record, never presented). The
+handler exists to explain an actual crash, not to open a dialog for every
+error.
+
 Apply/reset failures are routed through the same presenter: the worker threads
 report them via :class:`ApplyAlertMessage`, and the main window asks
 :func:`show_error_dialog` (GUI module) to present them with the same
@@ -368,6 +374,15 @@ def _on_main_thread() -> bool:
 
 
 def _handle_crash(exc_type, exc_value, exc_tb):
+    if _is_harmless_error(exc_type, exc_value, exc_tb):
+        # Shutdown races, cancellation and deleted Qt wrappers reach the same
+        # hooks as a real crash. Keep a line in the log for diagnosis, but do
+        # not present them: a modal "Detected an Error" dialog during close is
+        # worse than the error itself.
+        logger.debug("Ignored harmless exception (thread=%s): %s: %s",
+                     threading.current_thread().name,
+                     getattr(exc_type, "__name__", "Error"), exc_value)
+        return
     summary, tb = _format_error(exc_type, exc_value, exc_tb)
     if exc_type is not KeyboardInterrupt:
         logger.error("Uncaught exception (thread=%s): %s\n%s",
@@ -399,13 +414,6 @@ def _excepthook(exc_type, exc_value, exc_tb):
     if issubclass(exc_type, KeyboardInterrupt):
         sys.__excepthook__(exc_type, exc_value, exc_tb)
         return
-    # Qt raises this while converting an already-deleted receiver for a Python
-    # event filter; there is no handler frame, so nothing can act on it. The
-    # guarded notify() drops it per event — this covers the window before
-    # install_notify_guard() runs (startup) where PySide reports it here.
-    if _is_dead_object_event(exc_value, exc_tb):
-        logger.debug("Dropped event for a deleted Qt object: %s", exc_value)
-        return
     _handle_crash(exc_type, exc_value, exc_tb)
 
 
@@ -416,8 +424,55 @@ def _is_dead_object_event(exc_value, exc_tb) -> bool:
     code runs, so the traceback has no frame past ``notify``. Nothing can
     handle such an event; errors raised inside our own handlers have deeper
     frames and still reach the crash dialog."""
-    return ("already deleted" in str(exc_value)
+    try:
+        message = str(exc_value)
+    except Exception:
+        return False
+    return (("already deleted" in message or "has been deleted" in message)
             and exc_tb is not None and exc_tb.tb_next is None)
+
+
+#: Message fragments that identify teardown noise rather than a crash. A
+#: thread pool that was shut down while a worker still scheduled on it, or an
+#: event loop closed under a pending callback, is a state the app is already
+#: leaving -- it is not a reason to open a modal error report.
+_HARMLESS_MESSAGE_FRAGMENTS = (
+    "cannot schedule new futures after shutdown",
+    "cannot schedule new futures after interpreter shutdown",
+    "event loop is closed",
+    "coroutine ignored generatorexit",
+)
+
+
+def _is_harmless_error(exc_type, exc_value, exc_tb=None) -> bool:
+    """True for exceptions that mean "we are shutting down", not "we crashed".
+
+    Cancellation and interpreter/thread teardown raise exceptions that arrive
+    through the same hooks as a real crash (``threading.excepthook``,
+    ``QApplication.notify``); presenting them turned an ordinary close into a
+    modal error dialog. They are still logged, just never reported.
+    """
+    if exc_type is None:
+        return False
+    try:
+        if issubclass(exc_type, (KeyboardInterrupt, SystemExit, GeneratorExit)):
+            return True
+        import asyncio
+        import concurrent.futures
+        if issubclass(exc_type, (asyncio.CancelledError,
+                                 concurrent.futures.CancelledError)):
+            return True
+        if issubclass(exc_type, BrokenPipeError):
+            return True
+    except Exception:
+        pass
+    if _is_dead_object_event(exc_value, exc_tb):
+        return True
+    try:
+        message = str(exc_value).lower()
+    except Exception:
+        message = ""
+    return any(fragment in message for fragment in _HARMLESS_MESSAGE_FRAGMENTS)
 
 
 def _detect_desktop() -> str:

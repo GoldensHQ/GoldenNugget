@@ -1,10 +1,11 @@
-"""QML-rendered Icon Themes list.
+"""QML views for the Icon Themes page.
 
-The page used to build one Qt card (icon box, bundle id, label, delete
-button) per themed app. It now feeds an :class:`IconThemeListModel` into
-``src/gui/qml/icon_theme_list.qml``, so only the cards on screen exist.
-Every behavior (add dialog, icon pack downloader, app list export, delete,
-reset) stays in Python in ``src/gui/ios/icon_themes.py``.
+The page content (hint, action buttons, virtualized theme list) is drawn by
+``src/gui/qml/icon_themes_page.qml`` from an :class:`IconThemeListModel`.
+Every behavior (theme store, icon-pack import, add dialog, app list export,
+delete, reset) stays in Python in ``src/gui/ios/icon_themes.py``; this module
+owns the ``QQuickWidget`` plumbing, the shared theme palette and the image
+provider.
 """
 # QML-MIGRATION (host to be rewritten): content is QML; the QtWidgets host/chrome -> QtQuick/QML. See docs/QML_MIGRATION.md.
 
@@ -19,6 +20,7 @@ from PySide6.QtCore import (
     QAbstractListModel,
     QCoreApplication,
     QModelIndex,
+    QObject,
     QSize,
     Qt,
     QUrl,
@@ -45,6 +47,39 @@ _ROLE_NAMES = {
 }
 
 
+def qml_url(name: str) -> QUrl:
+    """Resolve a QML file under ``src/gui/qml`` (frozen builds unpack to _MEIPASS)."""
+    base = getattr(sys, "_MEIPASS", None)
+    if base:
+        path = os.path.join(base, "src", "gui", "qml", name)
+    else:
+        path = os.path.join(
+            os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+            "qml", name)
+    return QUrl.fromLocalFile(path)
+
+
+def theme_palette() -> dict:
+    """Color slots shared by every Icon Themes QML view."""
+    colors = ColorThemeManager.instance().colors
+    return {
+        "bg": colors.bg_primary,
+        "elevated": colors.bg_elevated,
+        "card": colors.bg_secondary,
+        "chip": colors.bg_tertiary,
+        "input": colors.bg_input,
+        "text": colors.text_primary,
+        "muted": colors.text_secondary,
+        "border": colors.border,
+        "surfaceHover": colors.surface_hover,
+        "error": colors.error,
+        "accent": colors.accent,
+        "accentHover": colors.accent_hover,
+        "onAccent": colors.text_inverse,
+        "track": colors.bg_tertiary,
+    }
+
+
 def _themes_tweak():
     from src.tweaks.tweaks import TweakID, tweaks
 
@@ -58,15 +93,6 @@ def _theme_has_icon(theme) -> bool:
     except Exception:
         pass
     return bool(theme.icon_path and os.path.isfile(theme.icon_path))
-
-
-def _qml_path() -> str:
-    base = getattr(sys, "_MEIPASS", None)
-    if base:
-        return os.path.join(base, "src", "gui", "qml", "icon_theme_list.qml")
-    return os.path.join(
-        os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-        "qml", "icon_theme_list.qml")
 
 
 class IconThemeListModel(QAbstractListModel):
@@ -120,34 +146,28 @@ class IconThemeListModel(QAbstractListModel):
 
 
 class IconThemeIconProvider(QQuickImageProvider):
-    """Theme images (``image://icontheme/<bundle id>``) and the trash icon."""
+    """Theme images (``image://icontheme/<bundle id>``).
+
+    Only QImage work happens here: ``requestImage`` may run on Qt's pixmap
+    reader thread, where QPixmap/QPainter-on-QPixmap is not allowed.
+    """
 
     def __init__(self):
         super().__init__(QQuickImageProvider.Image)
 
     def requestImage(self, image_id, size, requested_size=None):
-        from src.gui.theme import theme_pixmap
-
         name = urllib.parse.unquote(str(image_id).split("?")[0])
-        colors = ColorThemeManager.instance().colors
         image = QImage()
-        if name in ("trash", "trash-hover"):
-            color = colors.error if name == "trash-hover" else colors.text_secondary
+        for theme in _themes_tweak().themes:
+            if theme.bundle_id != name:
+                continue
             try:
-                image = theme_pixmap(":/icon/trash.svg", color, 18, 1.0).toImage()
+                data = theme.get_icon_data()
             except Exception:
-                image = QImage()
-        else:
-            for theme in _themes_tweak().themes:
-                if theme.bundle_id != name:
-                    continue
-                try:
-                    data = theme.get_icon_data()
-                except Exception:
-                    data = None
-                if data:
-                    image = QImage.fromData(data)
-                break
+                data = None
+            if data:
+                image = QImage.fromData(data)
+            break
         if image.isNull():
             image = QImage(1, 1, QImage.Format.Format_ARGB32)
             image.fill(Qt.GlobalColor.transparent)
@@ -157,10 +177,31 @@ class IconThemeIconProvider(QQuickImageProvider):
         return image
 
 
-class IconThemeListView(QWidget):
-    """``QQuickWidget`` host: model, theme palette and empty hint."""
+class IconThemesController(QObject):
+    """QML-facing actions of the Icon Themes page."""
 
-    def __init__(self, model: IconThemeListModel, parent=None):
+    def __init__(self, page, parent=None):
+        super().__init__(parent)
+        self._page = page
+
+    @Slot()
+    def addIcon(self) -> None:
+        self._page.show_add_icon_dialog()
+
+    @Slot()
+    def downloadPacks(self) -> None:
+        self._page.show_download_packs()
+
+    @Slot()
+    def appsOnIphone(self) -> None:
+        self._page.show_app_list_export()
+
+
+class IconThemesView(QWidget):
+    """``QQuickWidget`` host: theme list model, controller and page texts."""
+
+    def __init__(self, model: IconThemeListModel,
+                 controller: IconThemesController, texts: dict, parent=None):
         super().__init__(parent)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -172,43 +213,31 @@ class IconThemeListView(QWidget):
         engine.addImageProvider("icontheme", IconThemeIconProvider())
         context = engine.rootContext()
         context.setContextProperty("iconThemeModel", model)
-        self._icon_version = 0
-        context.setContextProperty("iconVersion", self._icon_version)
+        context.setContextProperty("iconThemesController", controller)
+        context.setContextProperty("iconVersion", 0)
         context.setContextProperty("emptyHint", "")
-        context.setContextProperty("themePalette", self._palette())
-        self._quick.setSource(QUrl.fromLocalFile(_qml_path()))
+        context.setContextProperty("themePalette", theme_palette())
+        for key, value in texts.items():
+            context.setContextProperty(key, value)
+        self._quick.setSource(qml_url("icon_themes_page.qml"))
         layout.addWidget(self._quick)
         self._apply_clear_color()
 
-    def _palette(self) -> dict:
-        colors = ColorThemeManager.instance().colors
-        return {
-            "bg": colors.bg_primary,
-            "card": colors.bg_secondary,
-            "chip": colors.bg_tertiary,
-            "text": colors.text_primary,
-            "muted": colors.text_secondary,
-            "border": colors.border,
-            "surfaceHover": colors.surface_hover,
-            "error": colors.error,
-            "accent": colors.accent,
-            "track": colors.bg_tertiary,
-        }
-
     def _apply_clear_color(self) -> None:
-        self._quick.setClearColor(QColor(ColorThemeManager.instance().colors.bg_primary))
-
-    def apply_theme(self) -> None:
-        context = self._quick.engine().rootContext()
-        context.setContextProperty("themePalette", self._palette())
-        self.bump_icons()
-        self._apply_clear_color()
-
-    def bump_icons(self) -> None:
-        """Drop the image provider's URL cache after the themes change."""
-        self._icon_version += 1
-        self._quick.engine().rootContext().setContextProperty(
-            "iconVersion", self._icon_version)
+        self._quick.setClearColor(
+            QColor(ColorThemeManager.instance().colors.bg_primary))
 
     def set_empty_hint(self, text: str) -> None:
         self._quick.engine().rootContext().setContextProperty("emptyHint", text)
+
+    def apply_theme(self) -> None:
+        self._quick.engine().rootContext().setContextProperty(
+            "themePalette", theme_palette())
+        self._apply_clear_color()
+        self.bump_icons()
+
+    def bump_icons(self) -> None:
+        """Drop the image provider's URL cache after the themes change."""
+        self._icon_version = getattr(self, "_icon_version", 0) + 1
+        self._quick.engine().rootContext().setContextProperty(
+            "iconVersion", self._icon_version)

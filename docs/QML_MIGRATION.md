@@ -25,7 +25,7 @@ vendored `awesomeui/` package (see below).
 | `QML` | Already QtQuick/QML. Done. |
 | `GLUE` | QtWidgets is only used for app bootstrap, the tray icon, native `QMessageBox`/`QFileDialog` prompts, clipboard or thread-worker dialogs. Not a page; no marker. |
 
-Current snapshot: **49 `REWRITE`**, **20 `HOST`**, **9 QML views**, **25 vendored
+Current snapshot: **48 `REWRITE`**, **21 `HOST`**, **11 QML views**, **25 vendored
 awesomeUI widget modules**, and the QtWidgets glue listed below.
 
 ## Shell / window layer
@@ -75,8 +75,8 @@ awesomeUI widget modules**, and the QtWidgets glue listed below.
 | `templates_qml.py` | `HOST` | `QQuickWidget` host for `template_list.qml`. |
 | `supervision.py` | `HOST` | Page + QML supervision list; QtWidgets dialogs. |
 | `supervision_qml.py` | `HOST` | `QQuickWidget` host for `supervision_list.qml`. |
-| `icon_themes.py` | `HOST` | Page + QML icon-theme list; `IconThemeDialog` remains QtWidgets. |
-| `icon_themes_qml.py` | `HOST` | `QQuickWidget` host for `icon_theme_list.qml`. |
+| `icon_themes.py` | `HOST` | Page + `QDialog` hosts around the QML icon-theme page and Add Icon form. |
+| `icon_themes_qml.py` | `HOST` | `QQuickWidget` host for `icon_themes_page.qml` + shared palette. |
 | `posterboard.py` | `HOST` | Page chrome/tabs/dialogs + QML tendie list and preferences. |
 | `posterboard_prefs_qml.py` | `HOST` | `ControlListView` host plus choice/color dialogs. |
 | `posterboard_qml.py` | `HOST` | `QQuickWidget` host for `posterboard_tendies.qml`. |
@@ -86,7 +86,7 @@ awesomeUI widget modules**, and the QtWidgets glue listed below.
 
 | Module | Status | Notes |
 |---|---|---|
-| `app_list_dialog.py` | `REWRITE` | `AppListExportDialog`. |
+| `app_list_dialog.py` | `HOST` | `QDialog` host around `app_list_dialog.qml`; model, controller and device fetch stay in Python. |
 | `apply_preview.py` | `REWRITE` | `ApplyPreviewDialog` (`QTreeWidget`). |
 | `bug_report_dialog.py` | `REWRITE` | `BugReportDialog`. |
 | `confirmation.py` | `REWRITE` | `ConfirmationDialog` (base of `update_dialog.py`). |
@@ -132,7 +132,9 @@ inherits `ConfirmationDialog`, so it migrates together with `confirmation.py`.
 | `control_list.qml` | `control_list_view.py` (daemons, status bar, PosterBoard prefs) |
 | `template_list.qml` | `templates_qml.py` |
 | `supervision_list.qml` | `supervision_qml.py` |
-| `icon_theme_list.qml` | `icon_themes_qml.py` |
+| `icon_themes_page.qml` | `icon_themes_qml.py` |
+| `icon_theme_dialog.qml` | `icon_themes.py` (`IconThemeDialog`) |
+| `app_list_dialog.qml` | `app_list_dialog.py` (`AppListExportDialog`) |
 | `posterboard_tendies.qml` | `posterboard_qml.py` |
 | `mobile_helper.qml` | `mobile_helper_dialog.py` |
 | `wallpaper_downloader.qml` | `wallpaper_downloader.py` |

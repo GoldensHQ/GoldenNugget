@@ -49,6 +49,7 @@ from simpleidevice.errors import (
     SID_E_IO,
     SID_E_PERMISSION_DENIED,
     SID_E_TIMEOUT,
+    SID_E_UNKNOWN,
 )
 from simpleidevice.services.afc import MAXIMUM_READ_SIZE, async_afc_service
 from src.controllers.archive_safety import safe_member
@@ -484,7 +485,11 @@ async def _push_one(afc, src: str, remote_rel: str) -> int:
 #: A push that dies on a dropped/desynced AFC session (MUX error, timeout, I/O)
 #: is repeated on a freshly opened session before the file is reported failed.
 _AFC_PUSH_ATTEMPTS = 3
-_TRANSIENT_AFC_CODES = {SID_E_CONNECTION, SID_E_TIMEOUT, SID_E_IO}
+#: AFC status 1 ("Unknown Error") maps to SID_E_UNKNOWN. The device answers it
+#: for a write it could not complete while it was busy (right after the restore
+#: reboot, afcd is often still starting up), and the same file goes through on
+#: a fresh session -- so it is retried like the connection-class failures.
+_TRANSIENT_AFC_CODES = {SID_E_CONNECTION, SID_E_TIMEOUT, SID_E_IO, SID_E_UNKNOWN}
 
 
 # Phase 5 runs right after a reboot, and lockdownd answers StartService with
@@ -822,8 +827,8 @@ async def restore_media_via_afc(lockdown_client, media_root: str,
                     last_error = e
                     if attempt >= _AFC_PUSH_ATTEMPTS or not _transient_afc_error(e):
                         break
-                    log_warn(f"AFC media: {remote}: {e} — the AFC session dropped; "
-                             f"reopening it and retrying ({attempt}/"
+                    log_warn(f"AFC media: {remote}: {e} — retrying on a fresh "
+                             f"AFC session ({attempt}/"
                              f"{_AFC_PUSH_ATTEMPTS - 1})")
                     await asyncio.sleep(min(2 ** (attempt - 1), 5))
                     await checkpoint(refresh=True)

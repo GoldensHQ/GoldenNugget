@@ -2,16 +2,13 @@
 
 import os
 
-from PySide6.QtCore import QCoreApplication, Qt
+from PySide6.QtCore import Property, QCoreApplication, QObject, Signal, Slot
+from PySide6.QtGui import QColor
+from PySide6.QtQuickWidgets import QQuickWidget
 from PySide6.QtWidgets import (
     QDialog,
-    QDialogButtonBox,
     QFileDialog,
-    QHBoxLayout,
-    QLabel,
-    QLineEdit,
     QMessageBox,
-    QPushButton,
     QVBoxLayout,
     QWidget,
 )
@@ -19,11 +16,21 @@ from PySide6.QtWidgets import (
 from src.gui.dialogs.app_list_dialog import AppListExportDialog
 from src.gui.dialogs.confirmation import ask_confirmation
 from src.gui.dialogs.icon_pack_downloader import IconPackDownloaderDialog
-from src.gui.ios.icon_themes_qml import IconThemeListModel, IconThemeListView
-from src.gui.theme import ColorThemeManager, t
+from src.gui.ios.icon_themes_qml import (
+    IconThemeListModel,
+    IconThemesController,
+    IconThemesView,
+    qml_url,
+    theme_palette,
+)
+from src.gui.theme import ColorThemeManager
 from src.tweaks.icon_themes.icon_theme import IconTheme
 from src.tweaks.preference_validation import valid_bundle_identifier
 from src.tweaks.tweaks import TweakID, tweaks
+
+
+def _tr(text: str) -> str:
+    return QCoreApplication.translate("Nugget", text)
 
 
 class IOSIconThemesPage(QWidget):
@@ -32,61 +39,31 @@ class IOSIconThemesPage(QWidget):
         self.window = window
         self.setObjectName("iosContainer")
 
-        self._c = ColorThemeManager.instance().colors
-
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
 
-        top = QVBoxLayout()
-        top.setContentsMargins(16, 16, 16, 8)
-        top.setSpacing(10)
-
-        hint = QLabel(QCoreApplication.translate(
-            "Nugget",
-            "Theme a home screen icon with a custom image and label without "
-            "jailbreaking. Tapping the icon still opens the real app. "
-            "WebClips launch \"Add to Home Screen\" shortcuts, so existing "
-            "icon shortcuts stay untouched — remove disabled apps before "
-            "themes to avoid collisions."))
-        hint.setWordWrap(True)
-        self._hint = hint
-        top.addWidget(hint)
-
-        download_btn = QPushButton(QCoreApplication.translate(
-            "Nugget", "Download Icon Packs"))
-        download_btn.setObjectName("downloadIconPacks")
-        download_btn.setCursor(Qt.PointingHandCursor)
-        download_btn.clicked.connect(self.show_download_packs)
-        self._download_btn = download_btn
-
-        apps_btn = QPushButton(QCoreApplication.translate(
-            "Nugget", "Apps on iPhone"))
-        apps_btn.setObjectName("appsOnIphone")
-        apps_btn.setCursor(Qt.PointingHandCursor)
-        apps_btn.clicked.connect(self.show_app_list_export)
-        self._apps_btn = apps_btn
-        self._add_btn = QPushButton(QCoreApplication.translate("Nugget", "Add Icon"))
-        self._add_btn.setCursor(Qt.PointingHandCursor)
-        self._add_btn.clicked.connect(lambda: self.show_add_icon_dialog())
-        actions = QHBoxLayout()
-        actions.setSpacing(8)
-        for button in (self._add_btn, download_btn, apps_btn):
-            button.setFixedHeight(42)
-            actions.addWidget(button)
-        actions.addStretch(1)
-        top.addLayout(actions)
-        layout.addLayout(top)
-
-        # The cards are drawn by QML (icon_theme_list.qml) with recycled
-        # delegates, so only the rows on screen exist.
-        self.model = IconThemeListModel(self)
-        self.view = IconThemeListView(self.model, self)
-        layout.addWidget(self.view, 1)
+        # The page chrome and the cards are drawn by QML
+        # (icon_themes_page.qml) with recycled delegates, so only the rows on
+        # screen exist.
+        self.model = IconThemeListModel(self, self)
+        self.controller = IconThemesController(self, self)
+        self.view = IconThemesView(self.model, self.controller, {
+            "hintText": _tr(
+                "Theme a home screen icon with a custom image and label without "
+                "jailbreaking. Tapping the icon still opens the real app. "
+                "WebClips launch \"Add to Home Screen\" shortcuts, so existing "
+                "icon shortcuts stay untouched — remove disabled apps before "
+                "themes to avoid collisions."),
+            "addIconText": _tr("Add Icon"),
+            "downloadPacksText": _tr("Download Icon Packs"),
+            "appsOnIphoneText": _tr("Apps on iPhone"),
+        }, self)
+        layout.addWidget(self.view)
 
         self._themes_dirty = True
-        self.view.set_empty_hint(QCoreApplication.translate(
-            "Nugget", "No icon themes yet. Choose Add Icon or download a pack."))
+        self.view.set_empty_hint(_tr(
+            "No icon themes yet. Choose Add Icon or download a pack."))
         self._retheme()
 
     def showEvent(self, event):
@@ -96,12 +73,11 @@ class IOSIconThemesPage(QWidget):
 
     def _reset_themes(self):
         reply = ask_confirmation(self.window,
-            QCoreApplication.translate("Nugget", "Reset Icon Themes"),
-            QCoreApplication.translate(
-                "Nugget",
+            _tr("Reset Icon Themes"),
+            _tr(
                 "Remove all icon themes from GoldenNugget? The themed "
                 "home-screen icons will be reset on the next apply."),
-            confirm_text=QCoreApplication.translate("Nugget", "Reset Themes"),
+            confirm_text=_tr("Reset Themes"),
             destructive=True)
         if not reply:
             return
@@ -118,13 +94,7 @@ class IOSIconThemesPage(QWidget):
         self.refresh_themes()
 
     def _retheme(self):
-        c = ColorThemeManager.instance().colors
-        self._c = c
-        self._add_btn.setStyleSheet(t("primary_button"))
-        self._hint.setStyleSheet(f"color: {c.text_secondary}; font-size: 13px; background-color: transparent;")
-        self._download_btn.setStyleSheet(t("secondary_button"))
-        self._apps_btn.setStyleSheet(t("secondary_button"))
-        # The QML list repaints itself from the palette it is handed here.
+        # The QML view repaints itself from the palette it is handed here.
         self.view.apply_theme()
 
     def refresh_themes(self):
@@ -168,9 +138,8 @@ class IOSIconThemesPage(QWidget):
             if not tweak.store_icon(theme):
                 QMessageBox.warning(
                     self.window,
-                    QCoreApplication.translate("Nugget", "Warning"),
-                    QCoreApplication.translate(
-                        "Nugget",
+                    _tr("Warning"),
+                    _tr(
                         "Could not store the icon file in the persistent "
                         "folder. The theme may not apply reliably."))
             tweak.add_theme(theme)
@@ -183,125 +152,115 @@ class IOSIconThemesPage(QWidget):
             self.refresh_themes()
 
 
+class _IconThemeDialogController(QObject):
+    """QML-facing form logic for the Add Icon Theme dialog."""
+
+    iconNameChanged = Signal()
+    errorChanged = Signal()
+
+    def __init__(self, dialog, parent=None):
+        super().__init__(parent)
+        self._dialog = dialog
+        self._icon_name = ""
+        self._error = ""
+
+    @Property(str, notify=iconNameChanged)
+    def iconName(self):
+        return self._icon_name
+
+    @Property(str, notify=errorChanged)
+    def errorText(self):
+        return self._error
+
+    def _set_error(self, text: str):
+        self._error = text
+        self.errorChanged.emit()
+
+    @Slot()
+    def chooseIcon(self):
+        path, _ = QFileDialog.getOpenFileName(
+            self._dialog,
+            _tr("Select Icon Image"),
+            "",
+            "Images (*.png *.heic *.jpg *.webp)")
+        if path:
+            self._dialog._icon_path = path
+            self._icon_name = os.path.basename(path)
+            self._set_error("")
+            self.iconNameChanged.emit()
+
+    @Slot(str, str)
+    def accept(self, bundle_id: str, display_name: str):
+        bundle_id = bundle_id.strip()
+        if not bundle_id:
+            self._set_error(_tr("Enter the app bundle id."))
+            return
+        if not self._dialog._icon_path:
+            self._set_error(_tr("Choose an icon image first."))
+            return
+        self._dialog._bundle_id = bundle_id
+        self._dialog._display_name = display_name.strip()
+        self._dialog.accept()
+
+    @Slot()
+    def cancel(self):
+        self._dialog.reject()
+
+
 class IconThemeDialog(QDialog):
     """Pick an app bundle id, an icon image and an optional label."""
 
     def __init__(self, parent=None, bundle_id: str = "",
                  display_name: str = "", preset: bool = False):
         super().__init__(parent)
-        self.setWindowTitle(QCoreApplication.translate("Nugget", "Add Icon Theme"))
+        self.setWindowTitle(_tr("Add Icon Theme"))
         self.setModal(True)
-        self.setMinimumWidth(380)
+        self.resize(460, 380)
         self._icon_path = ""
-        self._retheme()
+        self._bundle_id = bundle_id
+        self._display_name = display_name
 
         layout = QVBoxLayout(self)
-        layout.setSpacing(12)
-        layout.setContentsMargins(24, 20, 24, 20)
+        layout.setContentsMargins(0, 0, 0, 0)
 
-        bundle_row = QHBoxLayout()
-        bundle_row.setSpacing(8)
-        bundle_lbl = QLabel(QCoreApplication.translate("Nugget", "App Bundle ID"))
-        bundle_lbl.setObjectName("fieldLbl")
-        bundle_row.addWidget(bundle_lbl)
-        self.bundle_input = QLineEdit()
-        self.bundle_input.setObjectName("fieldInput")
-        self.bundle_input.setPlaceholderText("com.apple.mobilesafari")
-        if bundle_id:
-            self.bundle_input.setText(bundle_id)
-            if preset:
-                self.bundle_input.setReadOnly(True)
-        bundle_row.addWidget(self.bundle_input, 1)
-        layout.addLayout(bundle_row)
+        self._quick = QQuickWidget(self)
+        self._quick.setResizeMode(QQuickWidget.ResizeMode.SizeRootObjectToView)
+        self._quick.setClearColor(
+            QColor(ColorThemeManager.instance().colors.bg_elevated))
+        layout.addWidget(self._quick)
 
-        name_row = QHBoxLayout()
-        name_row.setSpacing(8)
-        name_lbl = QLabel(QCoreApplication.translate("Nugget", "Label"))
-        name_lbl.setObjectName("fieldLbl")
-        name_row.addWidget(name_lbl)
-        self.name_input = QLineEdit()
-        self.name_input.setObjectName("fieldInput")
-        self.name_input.setPlaceholderText(QCoreApplication.translate(
-            "Nugget", "Custom label (empty hides it)"))
-        if preset and display_name:
-            self.name_input.setText(display_name)
-        name_row.addWidget(self.name_input, 1)
-        layout.addLayout(name_row)
+        self._controller = _IconThemeDialogController(self, parent=self._quick)
 
-        hint = QLabel(QCoreApplication.translate(
-            "Nugget",
-            "The app bundle id is the same identifier the app icon uses "
-            "under the hood (e.g. com.instagram.instagram)."))
         if preset:
-            hint.setText(QCoreApplication.translate(
-                "Nugget",
+            hint = _tr(
                 "Picked from your iPhone: {0}. Type a custom label or "
-                "leave it empty to hide it.").format(bundle_id))
-        hint.setObjectName("fieldHint")
-        hint.setWordWrap(True)
-        layout.addWidget(hint)
+                "leave it empty to hide it.").format(bundle_id)
+        else:
+            hint = _tr(
+                "The app bundle id is the same identifier the app icon uses "
+                "under the hood (e.g. com.instagram.instagram).")
 
-        self.icon_row = QHBoxLayout()
-        self.icon_row.setSpacing(8)
-        icon_lbl = QLabel(QCoreApplication.translate("Nugget", "Icon"))
-        icon_lbl.setObjectName("fieldLbl")
-        self.icon_row.addWidget(icon_lbl)
-        self.icon_btn = QPushButton(QCoreApplication.translate("Nugget", "Choose Image (.png)"))
-        self.icon_btn.setObjectName("fieldInput")
-        self.icon_btn.setCursor(Qt.PointingHandCursor)
-        self.icon_btn.clicked.connect(self._choose_icon)
-        self.icon_row.addWidget(self.icon_btn, 1)
-        layout.addLayout(self.icon_row)
-
-        buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
-        buttons.accepted.connect(self._on_accept)
-        buttons.rejected.connect(self.reject)
-        layout.addWidget(buttons)
-
-    def _retheme(self):
-        c = ColorThemeManager.instance().colors
-        self.setStyleSheet(f"""
-            QDialog {{ background-color: {c.bg_elevated}; }}
-            QLabel[objectName="fieldLbl"] {{ color: {c.text_secondary}; font-size: 13px; }}
-            QLabel[objectName="fieldHint"] {{ color: {c.text_secondary}; font-size: 12px; }}
-            QLineEdit, QPushButton#fieldInput {{
-                background-color: {c.bg_input};
-                border: none;
-                border-radius: 10px;
-                color: {c.text_primary};
-                font-size: 14px;
-                padding: 10px 12px;
-            }}
-            QPushButton#fieldInput:hover {{ background-color: {c.surface_hover}; }}
-""" + t("buttons"))
-
-    def _choose_icon(self):
-        path, _ = QFileDialog.getOpenFileName(
-            self,
-            QCoreApplication.translate("Nugget", "Select Icon Image"),
-            "",
-            "Images (*.png *.heic *.jpg *.webp)")
-        if path:
-            self._icon_path = path
-            self.icon_btn.setText(os.path.basename(path))
-
-    def _on_accept(self):
-        if not self.bundle_input.text().strip():
-            QMessageBox.warning(
-                self,
-                QCoreApplication.translate("Nugget", "Warning"),
-                QCoreApplication.translate("Nugget", "Enter the app bundle id."))
-            return
-        if not self._icon_path:
-            QMessageBox.warning(
-                self,
-                QCoreApplication.translate("Nugget", "Warning"),
-                QCoreApplication.translate("Nugget", "Choose an icon image first."))
-            return
-        self.accept()
+        context = self._quick.engine().rootContext()
+        context.setContextProperty("dialogController", self._controller)
+        context.setContextProperty("themePalette", theme_palette())
+        context.setContextProperty("initialBundleId", bundle_id)
+        context.setContextProperty("initialDisplayName",
+                                   display_name if preset else "")
+        context.setContextProperty("bundleReadOnly", bool(preset and bundle_id))
+        context.setContextProperty("texts", {
+            "bundleLabel": _tr("App Bundle ID"),
+            "labelLabel": _tr("Label"),
+            "labelPlaceholder": _tr("Custom label (empty hides it)"),
+            "hint": hint,
+            "iconLabel": _tr("Icon"),
+            "chooseImage": _tr("Choose Image (.png)"),
+            "cancel": _tr("Cancel"),
+            "accept": _tr("Add"),
+        })
+        self._quick.setSource(qml_url("icon_theme_dialog.qml"))
 
     def build_theme(self):
         return IconTheme(
-            bundle_id=self.bundle_input.text().strip(),
-            display_name=self.name_input.text().strip(),
+            bundle_id=self._bundle_id,
+            display_name=self._display_name,
             icon_path=self._icon_path)
