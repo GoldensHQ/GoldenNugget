@@ -12,7 +12,6 @@ Small yet big update
 - Mark QtWidgets components as to be rewritten
 - Add Herobrine
 - Remove dead code
-- Remove Apply Histroy fully 
 - Remove Apply Baseline
 - Merge upstream libimobiledevice into simpleidevice
 ## Bug Fixes
