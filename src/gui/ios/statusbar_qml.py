@@ -2,29 +2,32 @@
 
 Same pattern as the Tweaks and Daemons pages: the rows live in a
 :class:`ControlListModel` and are drawn by ``src/gui/qml/control_list.qml``
-with recycled delegates. The page keeps every behavior — text/number editors,
-iOS 27 gating, the master switch and its first-run signal-bar prompt — in
+with recycled delegates. The page chrome and the value/choice editors are QML
+too (``statusbar_page.qml``, ``statusbar_value_editor.qml``,
+``statusbar_choice_dialog.qml``); every behavior — text/number editors, iOS 27
+gating, the master switch and its first-run signal-bar prompt — stays in
 Python.
 """
-# QML-MIGRATION (host to be rewritten): content is QML; the QtWidgets host/chrome -> QtQuick/QML. See docs/QML_MIGRATION.md.
 
 
 from __future__ import annotations
 
 from packaging.version import InvalidVersion, Version
-from PySide6.QtCore import QCoreApplication
-from PySide6.QtWidgets import (
-    QDialog,
-    QHBoxLayout,
-    QLabel,
-    QMessageBox,
-    QVBoxLayout,
-    QWidget,
+from PySide6.QtCore import (
+    Property,
+    QCoreApplication,
+    QObject,
+    QRegularExpression,
+    QTimer,
+    Signal,
+    Slot,
 )
+from PySide6.QtQuick import QQuickItem
 
 from src.controllers.settings import Settings
 from src.devicemanagement.device_capabilities import device_os_name
-from src.gui.ios.components import NumberInputDialog, TextInputDialog
+from src.gui.ios.control_model import ControlIconProvider, ControlListModel
+from src.gui.qml_support import QmlPage, QmlWindow, theme_palette
 from src.gui.theme import ColorThemeManager
 from src.tweaks.status_bar.status_setter import StatusBarItem
 from src.tweaks.tweaks import TweakID, tweaks
@@ -46,41 +49,284 @@ ARCHIVE_ICON_ITEMS = frozenset({
 })
 
 
+def _tr(text: str) -> str:
+    return QCoreApplication.translate("Nugget", text)
+
+
 def _network_label(value):
     return NETWORK_TYPES.get(value, str(value))
 
 
-class QmlStatusBarContent(QWidget):
-    """The Status Bar rows, drawn by QML."""
+def _palette() -> dict:
+    """Theme slots for the page chrome plus the shared list."""
+    palette = theme_palette()
+    palette["badge"] = "#c62828"
+    return palette
+
+
+# ---------- page chrome controller ----------
+
+class _StatusBarController(QObject):
+    """QML-facing adapter for the master switch."""
+
+    changed = Signal()
+
+    def __init__(self, content: "QmlStatusBarContent"):
+        super().__init__()
+        self._content = content
+
+    @Property(bool, notify=changed)
+    def masterEnabled(self) -> bool:
+        return bool(self._content.status_manager.enabled)
+
+    @Property(str, notify=changed)
+    def masterTitle(self) -> str:
+        return _tr("Enable Status Bar Modifications")
+
+    @Property(str, notify=changed)
+    def masterDetail(self) -> str:
+        return _tr("Choose visual overrides below. Nothing changes on your device "
+                   "until you apply.")
+
+    @Slot(bool)
+    def setMasterEnabled(self, checked: bool) -> None:
+        self._content._on_enabled_toggled(bool(checked))
+
+
+# ---------- value / choice editors ----------
+
+class _ValueEditorController(QObject):
+    """Text or integer entry with the range/pattern validation the old
+    ``TextInputDialog``/``NumberInputDialog`` widgets applied."""
+
+    changed = Signal()
+
+    def __init__(self, title: str, mode: str, current, *, minimum: int = 0,
+                 maximum: int = 0, pattern: str | None = None,
+                 placeholder: str = ""):
+        super().__init__()
+        self._dialog = None
+        self._title = title
+        self._mode = mode
+        self._minimum = int(minimum)
+        self._maximum = int(maximum)
+        self._pattern = pattern
+        self._placeholder = placeholder
+        self._text = "" if current is None else str(current)
+        self._value = None
+        self._validate()
+
+    @Property(str, notify=changed)
+    def titleText(self) -> str:
+        return self._title
+
+    @Property(str, notify=changed)
+    def valueText(self) -> str:
+        return self._text
+
+    @Property(str, notify=changed)
+    def placeholder(self) -> str:
+        return self._placeholder
+
+    @Property(str, notify=changed)
+    def hintText(self) -> str:
+        if self._mode != "number":
+            return ""
+        return _tr("Range: {0} – {1}").format(self._minimum, self._maximum)
+
+    @Property(bool, notify=changed)
+    def okEnabled(self) -> bool:
+        return self._value is not None
+
+    @Property(str, notify=changed)
+    def confirmText(self) -> str:
+        return _tr("OK")
+
+    @Property(str, notify=changed)
+    def cancelText(self) -> str:
+        return _tr("Cancel")
+
+    @Slot(str)
+    def setValue(self, text: str) -> None:
+        self._text = text or ""
+        self._validate()
+        self.changed.emit()
+
+    def _validate(self) -> None:
+        self._value = None
+        if self._mode == "text":
+            if not self._pattern or QRegularExpression(self._pattern).match(self._text).hasMatch():
+                self._value = self._text
+            return
+        text = self._text.strip()
+        if not QRegularExpression(r"^[+-]?\d+$").match(text).hasMatch():
+            return
+        number = int(text)
+        if self._minimum <= number <= self._maximum:
+            self._value = number
+
+    def get_value(self):
+        return self._value
+
+    @Slot()
+    def accept(self) -> None:
+        if self._value is not None and self._dialog is not None:
+            self._dialog.accept()
+
+    @Slot()
+    def cancel(self) -> None:
+        if self._dialog is not None:
+            self._dialog.reject()
+
+
+class _ChoiceController(QObject):
+    """Searchable single-choice list (the old awesomeUI ``ChoiceDialog``)."""
+
+    changed = Signal()
+
+    def __init__(self, title: str, options, current, placeholder: str):
+        super().__init__()
+        self._dialog = None
+        self._title = title
+        self._options = [(label, value) for label, value in options]
+        self._query = ""
+        self._selected = current
+        self._placeholder = placeholder
+
+    @Property(str, notify=changed)
+    def titleText(self) -> str:
+        return self._title
+
+    @Property(str, notify=changed)
+    def placeholder(self) -> str:
+        return self._placeholder
+
+    @Property("QVariantList", notify=changed)
+    def rows(self) -> list:
+        query = self._query.casefold().strip()
+        rows = []
+        for label, value in self._options:
+            if query and query not in label.casefold():
+                continue
+            rows.append({"label": label, "value": value,
+                         "selected": value == self._selected})
+        return rows
+
+    @Property(str, notify=changed)
+    def confirmText(self) -> str:
+        return _tr("Choose")
+
+    @Property(str, notify=changed)
+    def cancelText(self) -> str:
+        return _tr("Cancel")
+
+    @Slot(str)
+    def setQuery(self, text: str) -> None:
+        self._query = text or ""
+        self.changed.emit()
+
+    @Slot(int)
+    def choose(self, index: int) -> None:
+        rows = self.rows
+        if 0 <= index < len(rows):
+            self._selected = rows[index]["value"]
+            self.changed.emit()
+
+    def get_value(self):
+        return self._selected
+
+    @Slot()
+    def accept(self) -> None:
+        if self._selected is not None and self._dialog is not None:
+            self._dialog.accept()
+
+    @Slot()
+    def cancel(self) -> None:
+        if self._dialog is not None:
+            self._dialog.reject()
+
+
+class _ValueEditorDialog(QmlWindow):
+    def __init__(self, controller: _ValueEditorController, parent=None):
+        self._controller = controller
+        controller._dialog = self
+        super().__init__(
+            "statusbar_value_editor.qml",
+            {"valueController": controller},
+            parent=parent,
+            title=controller.titleText,
+            size=(420, 260),
+            clear_color="bg",
+        )
+
+
+class _ChoiceDialog(QmlWindow):
+    def __init__(self, controller: _ChoiceController, parent=None):
+        self._controller = controller
+        controller._dialog = self
+        super().__init__(
+            "statusbar_choice_dialog.qml",
+            {"choiceController": controller},
+            parent=parent,
+            title=controller.titleText,
+            size=(460, 520),
+            clear_color="bg",
+        )
+
+
+class QmlStatusBarContent(QmlPage):
+    """The Status Bar rows and their editors, drawn by QML."""
 
     def __init__(self, window, parent=None):
-        super().__init__(parent)
         self.window = window
         self.status_manager = tweaks[TweakID.StatusBar]
         self._rows: list = []
         self._built_version = None
-
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(0)
-
-        top = QVBoxLayout()
-        top.setContentsMargins(16, 16, 16, 0)
-        top.setSpacing(10)
-        top.addWidget(self._make_master_card())
-        layout.addLayout(top)
-
-        from src.gui.ios.control_list_view import ControlListView
-        from src.gui.ios.control_model import ControlListModel
+        self._icon_version = 0
+        # Read by the main window's navigation to decide whether to retheme.
+        self._applied_theme_revision = ColorThemeManager.instance().revision
 
         self.model = ControlListModel(self)
-        self.view = ControlListView(self.model, self)
-        layout.addWidget(self.view, 1)
+        self._controller = _StatusBarController(self)
+
+        super().__init__(
+            window.ios_pages.qml_engine(),
+            "statusbar_page.qml",
+            {
+                "statusbarController": self._controller,
+                "controlModel": self.model,
+                "iconVersion": self._icon_version,
+                "emptyHint": "",
+                "guideTitle": "",
+                "guideDescription": "",
+                "guideFavorite": "",
+                "guideCautions": "",
+                "guideEnabled": "",
+                "guideDisabled": "",
+                "themePalette": _palette(),
+            },
+            parent,
+            image_providers={"tweakicon": ControlIconProvider()},
+        )
 
         ColorThemeManager.instance().theme_changed.connect(self._retheme)
         self.rebuild()
         self._retheme()
         self._sync_whole_card_toggle()
+
+    # ---------- lifecycle ----------
+
+    def prepare_content(self, *, finish=True):
+        """The view is the page; keep the lazy-build API the main window calls."""
+        return self
+
+    def on_shown(self):
+        super().on_shown()
+        # The page outlives device changes, so re-gate every time it is shown.
+        if self._built_version != self._current_version():
+            self.rebuild()
+        else:
+            self.refresh_from_state()
 
     def _sync_whole_card_toggle(self):
         enabled = False
@@ -89,40 +335,16 @@ class QmlStatusBarContent(QWidget):
                 self.window.settings.value("tweak_click_anywhere", False, type=bool))
         except Exception:
             enabled = False
-        self.view.set_whole_card_toggle(enabled)
+        self.set_whole_card_toggle(enabled)
 
     def set_whole_card_toggle(self, enabled: bool) -> None:
-        self.view.set_whole_card_toggle(bool(enabled))
+        self.model._set_whole_card_toggle(bool(enabled))
+
+    def refresh_from_tweaks(self) -> None:
+        """Resync every row with the current tweak state (page API)."""
+        self.refresh_from_state()
 
     # ---------- building ----------
-
-    def _make_master_card(self) -> QWidget:
-        from awesomeui.liquid.controls import LiquidCard, LiquidSwitch
-
-        c = ColorThemeManager.instance().colors
-        card = LiquidCard()
-        row = QHBoxLayout(card)
-        row.setContentsMargins(16, 12, 16, 12)
-        row.setSpacing(12)
-        text = QVBoxLayout()
-        text.setSpacing(4)
-        self._master_title = QLabel(self.tr('Enable Status Bar Modifications'))
-        self._master_title.setWordWrap(True)
-        self._master_detail = QLabel(self.tr(
-            'Choose visual overrides below. Nothing changes on your device until you apply.'))
-        self._master_detail.setWordWrap(True)
-        self._master_title.setStyleSheet(
-            f'color:{c.text_primary};font-size:15px;background-color:transparent;')
-        self._master_detail.setStyleSheet(
-            f'color:{c.text_secondary};font-size:13px;background-color:transparent;')
-        text.addWidget(self._master_title)
-        text.addWidget(self._master_detail)
-        row.addLayout(text, 1)
-        self.enabled_switch = LiquidSwitch(self.status_manager.enabled)
-        self.enabled_switch.setAccessibleName(self._master_title.text())
-        self.enabled_switch.toggled.connect(self._on_enabled_toggled)
-        row.addWidget(self.enabled_switch)
-        return card
 
     def _current_version(self) -> str:
         try:
@@ -141,12 +363,12 @@ class QmlStatusBarContent(QWidget):
 
     def _text_display(self, value: str, shown: bool) -> str:
         if not shown:
-            return QCoreApplication.translate("Nugget", "Default")
-        return value if value else QCoreApplication.translate("Nugget", "Hidden")
+            return _tr("Default")
+        return value if value else _tr("Hidden")
 
     def _number_display(self, value, shown: bool, network: bool) -> str:
         if not shown:
-            return QCoreApplication.translate("Nugget", "Default")
+            return _tr("Default")
         return _network_label(value) if network else str(value)
 
     def _text_row(self, title, get_overridden, get_current, setter, unsetter,
@@ -389,9 +611,7 @@ class QmlStatusBarContent(QWidget):
             elif kind == "switch":
                 row.checked = bool(payload["get_checked"]())
             row.enabled = bool(m.enabled)
-        self.enabled_switch.blockSignals(True)
-        self.enabled_switch.setChecked(m.enabled)
-        self.enabled_switch.blockSignals(False)
+        self._controller.changed.emit()
         self.model.refresh_all()
 
     # ---------- actions ----------
@@ -439,16 +659,15 @@ class QmlStatusBarContent(QWidget):
         title = payload["title"]
         if kind == "text":
             current = payload["get_current"]() or ""
-            dialog = TextInputDialog(title, current, self,
-                                     pattern=payload.get("pattern"),
-                                     placeholder=payload.get("placeholder"))
-            if dialog.exec() != QDialog.DialogCode.Accepted:
+            accepted, value = self._text_editor(
+                title, current, pattern=payload.get("pattern"),
+                placeholder=payload.get("placeholder"))
+            if not accepted:
                 return
-            value = dialog.get_value()
             try:
                 payload["setter"](value)
             except ValueError as exc:
-                QMessageBox.warning(self, title, str(exc))
+                self._alert(title, str(exc))
                 return
             row.checked = True
             row.value = self._text_display(value, True)
@@ -458,20 +677,18 @@ class QmlStatusBarContent(QWidget):
                 values = list(NETWORK_TYPES)
                 if current not in values:
                     values.append(current)
-                from awesomeui.liquid.choice_editor import ChoiceDialog
-                dialog = ChoiceDialog(
-                    [(_network_label(value), value, True, None) for value in values],
-                    current, self)
-                dialog.input.setPlaceholderText(self.tr('Search network labels'))
-                if dialog.exec() != QDialog.DialogCode.Accepted:
+                accepted, value = self._choice_editor(
+                    title,
+                    [(_network_label(value), value) for value in values],
+                    current,
+                    self.tr("Search network labels"))
+                if not accepted:
                     return
-                value = dialog.get_value()
             else:
-                dialog = NumberInputDialog(
-                    title, current, payload["min"], payload["max"], self)
-                if dialog.exec() != QDialog.DialogCode.Accepted:
+                accepted, value = self._number_editor(
+                    title, current, payload["min"], payload["max"])
+                if not accepted:
                     return
-                value = dialog.get_value()
             payload["setter"](value)
             payload["current"] = value
             row.checked = True
@@ -484,19 +701,109 @@ class QmlStatusBarContent(QWidget):
         if checked and not settings.value("statusbar/signal_choice_done", False, type=bool):
             current = (self.status_manager.get_gsm_signal_strength_bars_override()
                        if self.status_manager.is_gsm_signal_strength_bars_overridden() else 4)
-            dialog = NumberInputDialog(
-                QCoreApplication.translate("Nugget", "Choose cellular signal bars (0–5)"),
-                current, 0, 5, self)
-            if dialog.exec() != QDialog.DialogCode.Accepted:
-                self.enabled_switch.blockSignals(True)
-                self.enabled_switch.setChecked(False)
-                self.enabled_switch.blockSignals(False)
+            accepted, value = self._number_editor(
+                _tr("Choose cellular signal bars (0–5)"), current, 0, 5)
+            if not accepted:
+                self._controller.changed.emit()
                 return
-            value = dialog.get_value()
             self.status_manager.set_gsm_signal_strength_bars(value)
             settings.setValue("statusbar/signal_choice_done", True)
         self.status_manager.set_enabled(checked)
         self.refresh_from_state()
+
+    # ---------- editors ----------
+
+    def _run_dialog(self, dialog: QmlWindow) -> bool:
+        try:
+            return dialog.exec() == 1
+        finally:
+            dialog.deleteLater()
+
+    def _text_editor(self, title, current, pattern=None, placeholder=None):
+        controller = _ValueEditorController(
+            title, "text", current, pattern=pattern,
+            placeholder=placeholder or self.tr("Enter value..."))
+        dialog = _ValueEditorDialog(controller, self.window)
+        if not self._run_dialog(dialog):
+            return False, None
+        return True, controller.get_value()
+
+    def _number_editor(self, title, current, minimum, maximum):
+        controller = _ValueEditorController(
+            title, "number", current, minimum=minimum, maximum=maximum)
+        dialog = _ValueEditorDialog(controller, self.window)
+        if not self._run_dialog(dialog):
+            return False, None
+        return True, controller.get_value()
+
+    def _choice_editor(self, title, options, current, placeholder):
+        controller = _ChoiceController(title, options, current, placeholder)
+        dialog = _ChoiceDialog(controller, self.window)
+        if not self._run_dialog(dialog):
+            return False, None
+        return True, controller.get_value()
+
+    def _alert(self, title: str, message: str) -> None:
+        from src.gui.dialogs.confirmation import ConfirmationDialog
+
+        dialog = ConfirmationDialog(self.window, title, message, _tr("OK"))
+        dialog.cancel_btn.hide()
+        try:
+            dialog.exec()
+        finally:
+            dialog.deleteLater()
+
+    # ---------- shared list plumbing ----------
+
+    def _loaded_root(self):
+        root = self.item
+        if root is None:
+            return None
+        loader = root.findChild(QQuickItem, "controlLoader")
+        if loader is None:
+            return None
+        return loader.property("item")
+
+    def _list_view(self):
+        root = self._loaded_root()
+        if root is None:
+            return None
+        return root.findChild(QQuickItem, "controlList")
+
+    def save_scroll(self) -> float:
+        lst = self._list_view()
+        if lst is None:
+            return 0.0
+        try:
+            return float(lst.property("contentY"))
+        except (TypeError, ValueError):
+            return 0.0
+
+    def restore_scroll(self, y: float) -> None:
+        if self._list_view() is None:
+            return
+        saved = float(y)
+
+        def _do():
+            target = self._list_view()
+            if target is None:
+                return
+            try:
+                max_y = max(0.0, float(target.property("contentHeight"))
+                            - float(target.property("height")))
+            except (TypeError, ValueError):
+                max_y = 0.0
+            target.setProperty("contentY", max(0.0, min(saved, max_y)))
+
+        QTimer.singleShot(0, _do)
+
+    def jump_to_row(self, row: int) -> None:
+        root = self._loaded_root()
+        if root is not None:
+            root.setProperty("jumpTarget", int(row))
+
+    def set_empty_hint(self, text: str) -> None:
+        self.set_property("emptyHint", text)
 
     # ---------- header / theme ----------
 
@@ -507,13 +814,13 @@ class QmlStatusBarContent(QWidget):
     def jump_to_category(self, category: str) -> None:
         for index, row in enumerate(self.model.rows()):
             if row.kind == 0 and row.category == category:
-                self.view.jump_to_row(index)
+                self.jump_to_row(index)
                 return
 
+    def _palette(self) -> dict:
+        return _palette()
+
     def _retheme(self) -> None:
-        c = ColorThemeManager.instance().colors
-        self._master_title.setStyleSheet(
-            f'color:{c.text_primary};font-size:15px;background-color:transparent;')
-        self._master_detail.setStyleSheet(
-            f'color:{c.text_secondary};font-size:13px;background-color:transparent;')
-        self.view.apply_theme()
+        self.apply_theme()
+        self._icon_version += 1
+        self.set_property("iconVersion", self._icon_version)

@@ -3,33 +3,29 @@
 The catalog window has two lists: presets (share codes) and .batter
 templates. A template is downloaded by id, checked against the size and
 SHA-256 in the index, stored in the app's data folder and added to the
-Templates list; nothing is applied until the user presses Apply."""
-# QML-MIGRATION (to be rewritten): QtWidgets UI -> QtQuick/QML. See docs/QML_MIGRATION.md.
+Templates list; nothing is applied until the user presses Apply.
+
+Both dialogs draw their content from ``src/gui/qml/preset_catalog.qml`` and
+``src/gui/qml/submit_preset.qml``; the catalog state, the network access and
+the preset/template handling stay in this module.
+"""
 
 import time
 
-from PySide6.QtCore import QCoreApplication, Qt, QUrl
+from PySide6.QtCore import Property, QCoreApplication, QObject, QUrl, Signal, Slot
 from PySide6.QtGui import QDesktopServices, QGuiApplication
 from PySide6.QtNetwork import QNetworkAccessManager, QNetworkReply, QNetworkRequest
-from PySide6.QtWidgets import (
-    QCheckBox,
-    QDialog,
-    QHBoxLayout,
-    QLabel,
-    QLineEdit,
-    QListWidget,
-    QListWidgetItem,
-    QMessageBox,
-    QPlainTextEdit,
-    QVBoxLayout,
-)
+from PySide6.QtWidgets import QMessageBox, QWidget
 
 from src.controllers import preset_catalog, share_code
-from src.gui.dialogs.share_preset import _ThemedDialog
-from src.gui.ios.components import IOSSegmentedFilter
+from src.controllers.risk_assessment import RiskLevel
+from src.gui.qml_support import QmlWindow
 from src.gui.theme import ColorThemeManager
+from src.gui.theme.theme_manager import connect_visible_theme
 
 AUTHOR_KEY = "catalog_author"
+RISK_ROWS = 4
+_RISK_SLOTS = {RiskLevel.LOW: "success", RiskLevel.MEDIUM: "warning", RiskLevel.HIGH: "error"}
 
 
 def _tr(text):
@@ -45,6 +41,21 @@ def _size_text(size):
     if size >= 1048576:
         return _tr("{0} MB").format(f"{size / 1048576:.1f}")
     return _tr("{0} KB").format(max(1, round(size / 1024)))
+
+
+def _risk_payload(report):
+    """(verdict, colour, reason rows) shared by the risk cards."""
+    factors = report.sorted_factors()
+    if not factors:
+        rows = [QCoreApplication.translate(
+            "RiskAssessment", "Nothing in this selection is known to cause problems.")]
+    else:
+        rows = ["• " + factor.text for factor in factors[:RISK_ROWS]]
+        if len(factors) > RISK_ROWS:
+            rows.append(QCoreApplication.translate(
+                "RiskAssessment", "…and {0} more").format(len(factors) - RISK_ROWS))
+    color = getattr(ColorThemeManager.instance().colors, _RISK_SLOTS[report.level])
+    return report.level.label(), color, rows
 
 
 def add_template(path, device_version=""):
@@ -71,23 +82,182 @@ def _device_context(window):
             HotLoad(manager.pref_manager.settings))
 
 
-class CatalogDialog(_ThemedDialog):
-    """List on the left, the selected preset with its risk on the right."""
+class _CatalogController(QObject):
+    """QML-facing state and actions of the catalog view."""
+
+    changed = Signal()
+
+    def __init__(self, dialog, parent=None):
+        super().__init__(parent)
+        self._dialog = dialog
+
+    # ---------- list / filters ----------
+
+    @Property("QVariantList", notify=changed)
+    def rows(self):
+        return self._dialog._rows
+
+    @Property(str, notify=changed)
+    def selectedId(self):
+        return self._dialog._selected_id or ""
+
+    @Property(bool, notify=changed)
+    def showingTemplates(self):
+        return self._dialog.showing_templates()
+
+    @Property(bool, notify=changed)
+    def compatibleVisible(self):
+        return bool(self._dialog.device_version)
+
+    @Property(bool, notify=changed)
+    def compatibleChecked(self):
+        return self._dialog._compatible
+
+    @Property(bool, notify=changed)
+    def refreshEnabled(self):
+        return self._dialog._refresh_enabled
+
+    @Property(str, notify=changed)
+    def statusText(self):
+        return self._dialog._status_text
+
+    @Property(bool, notify=changed)
+    def statusVisible(self):
+        return self._dialog._status_visible
+
+    # ---------- detail ----------
+
+    @Property(str, notify=changed)
+    def titleText(self):
+        return self._dialog._detail["title"]
+
+    @Property(str, notify=changed)
+    def metaText(self):
+        return self._dialog._detail["meta"]
+
+    @Property(str, notify=changed)
+    def descriptionText(self):
+        return self._dialog._detail["description"]
+
+    @Property(bool, notify=changed)
+    def descriptionVisible(self):
+        return bool(self._dialog._detail["description"])
+
+    @Property(str, notify=changed)
+    def writesText(self):
+        return self._dialog._detail["writes"]
+
+    @Property(bool, notify=changed)
+    def writesVisible(self):
+        return bool(self._dialog._detail["writes"])
+
+    @Property(str, notify=changed)
+    def importText(self):
+        return self._dialog._detail["import"]
+
+    @Property(bool, notify=changed)
+    def importEnabled(self):
+        return bool(self._dialog._detail["actions"])
+
+    @Property(bool, notify=changed)
+    def previewVisible(self):
+        return bool(self._dialog._detail["preview"])
+
+    @Property(str, notify=changed)
+    def riskTitle(self):
+        return self._dialog._detail["risk"][0]
+
+    @Property(str, notify=changed)
+    def riskColor(self):
+        return self._dialog._detail["risk"][1]
+
+    @Property("QVariantList", notify=changed)
+    def riskFactors(self):
+        return self._dialog._detail["risk"][2]
+
+    @Property(bool, notify=changed)
+    def riskVisible(self):
+        return bool(self._dialog._detail["risk"][0])
+
+    # ---------- actions ----------
+
+    @Slot(str)
+    def setKind(self, kind):
+        self._dialog._kind = "templates" if kind == "templates" else "presets"
+        self._dialog._fill_list()
+
+    @Slot(str)
+    def setSearch(self, text):
+        self._dialog._search = text or ""
+        self._dialog._fill_list()
+
+    @Slot(bool)
+    def setCompatibleOnly(self, checked):
+        self._dialog._compatible = bool(checked)
+        self._dialog._fill_list()
+
+    @Slot(str)
+    def selectEntry(self, entry_id):
+        self._dialog._selected_id = entry_id or None
+        self._dialog._show_selected()
+
+    @Slot()
+    def refresh(self):
+        self._dialog.fetch()
+
+    @Slot()
+    def preview(self):
+        self._dialog._preview()
+
+    @Slot()
+    def importEntry(self):
+        self._dialog._import()
+
+    @Slot()
+    def openRepo(self):
+        self._dialog._open_repo()
+
+    @Slot()
+    def closeDialog(self):
+        self._dialog.done(1)
+
+
+class _CatalogWindow(QmlWindow):
+    """Standalone catalog: the same QML and controller as the embedded view."""
+
+    def __init__(self, dialog: "CatalogDialog", parent=None):
+        self._dialog = dialog
+        super().__init__(
+            "preset_catalog.qml",
+            dialog._view_properties(embedded=False),
+            parent=parent,
+            title=dialog._title,
+            size=(900, 640),
+            clear_color="bg_primary",
+        )
+        connect_visible_theme(self)
+
+    def _retheme(self):
+        self.apply_theme()
+        self._dialog._controller.changed.emit()
+
+
+class CatalogDialog(QObject):
+    """List on the left, the selected preset with its risk on the right.
+
+    The content is QML. ``embedded=True`` means the Community Catalog page
+    owns the QML item and this object only supplies its controller/state; the
+    standalone mode opens as a pure QML window through :meth:`exec`.
+    """
 
     def __init__(self, preset_manager, device_version="", device_model="", hotload=None,
                  parent=None, fetch=True, embedded=False):
-        super().__init__(_tr("Community Catalog"), parent)
+        super().__init__(parent)
+        self._parent_widget = parent if isinstance(parent, QWidget) else None
         # embedded: a plain widget on the Community Catalog page, whose nav bar
         # already shows the title and which has nothing to close
         self.embedded = embedded
         self.on_change = None   # called after an import or an added template
-        if embedded:
-            self.setWindowFlags(Qt.WindowType.Widget)
-            self.setModal(False)
-            self._layout.setContentsMargins(16, 16, 16, 16)
-            heading = self.findChild(QLabel, "confirmTitle")
-            if heading is not None:
-                heading.hide()
         self.pm = preset_manager
         self.device_version = device_version
         self.device_model = device_model
@@ -99,82 +269,25 @@ class CatalogDialog(_ThemedDialog):
         self.installed = {}     # see preset_catalog.installed_items
         self.add_template = add_template
         self._download = None
-        self.risk_panel = None
         self._reply = None
         self._saved_at = 0
-        if not embedded:
-            self.setMinimumSize(880, 620)
-        self._muted(_tr("Presets and templates shared by the community and reviewed by the GoldenNugget "
-                        "team. Nothing reaches your iPhone until you apply."))
-        self.kind = IOSSegmentedFilter([(_tr("Presets"), "presets"), (_tr("Templates"), "templates")])
-        self.kind.currentIndexChanged.connect(lambda *_: self._fill_list())
-        self._layout.addWidget(self.kind)
-
-        filters = QHBoxLayout()
-        filters.setSpacing(12)
-        self.search = QLineEdit()
-        self.search.setPlaceholderText(_tr("Search by name, author or tag"))
-        self.search.setClearButtonEnabled(True)
-        self.search.textChanged.connect(self._fill_list)
-        filters.addWidget(self.search, 1)
-        self.compatible_only = QCheckBox(_tr("Only for iOS {0}").format(device_version))
-        self.compatible_only.setChecked(bool(device_version))
-        self.compatible_only.setVisible(bool(device_version))
-        self.compatible_only.toggled.connect(self._fill_list)
-        filters.addWidget(self.compatible_only)
-        self.refresh_button = self._button(_tr("Refresh"), self.fetch)
-        filters.addWidget(self.refresh_button)
-        self._layout.addLayout(filters)
-        self.status = self._muted("")
-
-        body = QHBoxLayout()
-        body.setSpacing(16)
-        self.list = QListWidget()
-        self.list.setFixedWidth(320)
-        self.list.currentItemChanged.connect(lambda *_: self._show_selected())
-        body.addWidget(self.list)
-        detail = QVBoxLayout()
-        detail.setSpacing(8)
-        self.title = QLabel()
-        self.title.setObjectName("catalogName")
-        self.title.setWordWrap(True)
-        detail.addWidget(self.title)
-        self.meta = QLabel()
-        self.meta.setObjectName("confirmMuted")
-        self.meta.setWordWrap(True)
-        detail.addWidget(self.meta)
-        self.description = QLabel()
-        self.description.setWordWrap(True)
-        self.description.setTextFormat(Qt.PlainText)
-        self.description.setObjectName("catalogText")
-        detail.addWidget(self.description)
-        self.writes = QLabel()
-        self.writes.setWordWrap(True)
-        self.writes.setTextFormat(Qt.PlainText)
-        self.writes.setObjectName("confirmMuted")
-        self.writes.setTextInteractionFlags(Qt.TextSelectableByMouse)
-        detail.addWidget(self.writes)
-        self._risk_holder = QVBoxLayout()
-        detail.addLayout(self._risk_holder)
-        detail.addStretch()
-        actions = QHBoxLayout()
-        actions.setSpacing(12)
-        actions.addStretch()
-        self.preview_button = self._button(
-            QCoreApplication.translate("DeviceTwin", "Preview on iPhone"), self._preview)
-        actions.addWidget(self.preview_button)
-        self.import_button = self._button(_tr("Import"), self._import, secondary=False)
-        actions.addWidget(self.import_button)
-        detail.addLayout(actions)
-        body.addLayout(detail, 1)
-        self._layout.addLayout(body, 1)
-
-        footer = QHBoxLayout()
-        footer.addWidget(self._button(_tr("How to Submit…"), self._open_repo))
-        footer.addStretch()
-        if not embedded:
-            footer.addWidget(self._button(_tr("Close"), self.accept))
-        self._layout.addLayout(footer)
+        self._host = None
+        self._refresh_enabled = True
+        self._search = ""
+        self._compatible = bool(device_version)
+        self._kind = "presets"
+        self._selected_id = None
+        self._rows = []
+        self._status_text = ""
+        self._status_visible = False
+        self._detail = {
+            "title": "", "meta": "", "description": "", "writes": "",
+            "import": _tr("Import"), "preview": False, "actions": False,
+            "risk": ("", "", []),
+        }
+        self._title = _tr("Community Catalog")
+        self._controller = _CatalogController(self)
+        self._view = None
         self._retheme()
         self._show_selected()
 
@@ -184,19 +297,77 @@ class CatalogDialog(_ThemedDialog):
         if fetch:
             self.fetch()
 
-    def _retheme(self):
-        super()._retheme()
-        c = ColorThemeManager.instance().colors
-        self.setStyleSheet(self.styleSheet() + f"""
-            QListWidget {{ background-color: {c.bg_input}; border: none; border-radius: 10px;
-                color: {c.text_primary}; font-size: 13px; padding: 4px; }}
-            QListWidget::item {{ padding: 8px; border-radius: 6px; }}
-            QListWidget::item:selected {{ background-color: {c.scrollbar_pressed}; color: {c.text_primary}; }}
-            QLabel#catalogName {{ color: {c.text_primary}; font-size: 18px; font-weight: 600; }}
-            QLabel#catalogText {{ color: {c.text_primary}; font-size: 14px; }}
-        """)
+    # ---------- view plumbing ----------
 
-    # --- loading ---------------------------------------------------------
+    def _view_properties(self, embedded=None):
+        """Context properties shared by the embedded view and the standalone window."""
+        return {
+            "catalogController": self._controller,
+            "texts": self._texts(),
+            "embedded": self.embedded if embedded is None else embedded,
+        }
+
+    def _texts(self):
+        return {
+            "heading": _tr("Community Catalog"),
+            "intro": _tr("Presets and templates shared by the community and reviewed by the "
+                         "GoldenNugget team. Nothing reaches your iPhone until you apply."),
+            "presets": _tr("Presets"),
+            "templates": _tr("Templates"),
+            "search": _tr("Search by name, author or tag"),
+            "compatibleOnly": _tr("Only for iOS {0}").format(self.device_version),
+            "refresh": _tr("Refresh"),
+            "howToSubmit": _tr("How to Submit…"),
+            "close": _tr("Close"),
+            "preview": QCoreApplication.translate("DeviceTwin", "Preview on iPhone"),
+            "noPresets": _tr("No presets found"),
+            "noTemplates": _tr("No templates found"),
+        }
+
+    def _retheme(self):
+        if self._view is not None:
+            self._view.apply_theme()
+        if self._host is not None:
+            self._host.apply_theme()
+        self._controller.changed.emit()
+
+    def _notify(self):
+        self._controller.changed.emit()
+
+    def _ui_parent(self):
+        """What a nested dialog should be centered on: the open window, if any."""
+        return self._host if self._host is not None else self._parent_widget
+
+    def _prompt_parent(self):
+        """A QWidget parent for native prompts (a QWindow cannot parent one)."""
+        host = self._host
+        widget = getattr(host, "_widget_parent", None) if host is not None else None
+        return widget if widget is not None else self._parent_widget
+
+    def _exec(self) -> int:
+        """Run the standalone catalog as a QML window; embedded pages never call this."""
+        if self.embedded:
+            return 0
+        host = _CatalogWindow(self, self._parent_widget)
+        self._host = host
+        try:
+            return int(host.exec())
+        finally:
+            self._host = None
+            host.deleteLater()
+
+    def exec(self) -> int:
+        return self._exec()
+
+    def done(self, result):
+        """Close the standalone window; the embedded page stays where it is."""
+        self.stop()
+        host, self._host = self._host, None
+        if host is not None:
+            host.done(1 if result else 0)
+
+    # ---------- loading ----------
+
     def fetch(self):
         if self._reply is not None:
             return
@@ -208,10 +379,11 @@ class CatalogDialog(_ThemedDialog):
         self._reply = self._nam.get(request)
         self._reply.downloadProgress.connect(self._on_progress)
         self._reply.finished.connect(self._on_finished)
-        self.refresh_button.setEnabled(False)
+        self._refresh_enabled = False
         if not self.entries and not self.templates:
-            self.status.setText(_tr("Loading the catalog…"))
-            self.status.setVisible(True)
+            self._status_text = _tr("Loading the catalog…")
+            self._status_visible = True
+        self._notify()
 
     def _on_progress(self, received, _total):
         if received > preset_catalog.MAX_INDEX_BYTES and self._reply is not None:
@@ -219,7 +391,8 @@ class CatalogDialog(_ThemedDialog):
 
     def _on_finished(self):
         reply, self._reply = self._reply, None
-        self.refresh_button.setEnabled(True)
+        self._refresh_enabled = True
+        self._notify()
         if reply is None:
             return
         data = bytes(reply.readAll())
@@ -234,16 +407,19 @@ class CatalogDialog(_ThemedDialog):
 
     def _offline(self, message):
         if self.entries or self.templates:
-            self.status.setText(_tr("Could not reach the catalog, so this is the copy saved on {0}.").format(
-                time.strftime("%Y-%m-%d", time.localtime(self._saved_at))) if self._saved_at else message)
+            self._status_text = _tr(
+                "Could not reach the catalog, so this is the copy saved on {0}.").format(
+                time.strftime("%Y-%m-%d", time.localtime(self._saved_at))) if self._saved_at else message
         else:
-            self.status.setText(_tr("Could not load the catalog: {0}").format(message))
-        self.status.setVisible(True)
+            self._status_text = _tr("Could not load the catalog: {0}").format(message)
+        self._status_visible = True
+        self._notify()
 
     def load_data(self, data, saved_at=0):
         """Show the presets in index.json ``data``; returns False when it is unusable."""
         try:
-            entries, templates, rejected = preset_catalog.parse_catalog(data, self.pm._valid_import_structure)
+            entries, templates, rejected = preset_catalog.parse_catalog(
+                data, self.pm._valid_import_structure)
         except preset_catalog.CatalogError as error:
             if not self.entries and not self.templates:
                 self._offline(_error_text(error))
@@ -259,7 +435,8 @@ class CatalogDialog(_ThemedDialog):
     def refresh_installed(self):
         """Re-read what is imported or downloaded, for the update marks."""
         self.installed = preset_catalog.installed_items(self.pm)
-        text = _tr("{0} preset(s) and {1} template(s) in the catalog.").format(len(self.entries), len(self.templates))
+        text = _tr("{0} preset(s) and {1} template(s) in the catalog.").format(
+            len(self.entries), len(self.templates))
         published = getattr(self, "_published_at", 0) or 0
         if published:
             text += " " + _tr("Published {0}.").format(
@@ -269,8 +446,8 @@ class CatalogDialog(_ThemedDialog):
         updates = self.update_count()
         if updates:
             text += " " + _tr("{0} update(s) available.").format(updates)
-        self.status.setText(text)
-        self.status.setVisible(True)
+        self._status_text = text
+        self._status_visible = True
         self._fill_list()
 
     def update_count(self):
@@ -280,67 +457,69 @@ class CatalogDialog(_ThemedDialog):
         return preset_catalog.entry_status(entry, self.installed)
 
     def showing_templates(self):
-        return self.kind.currentData() == "templates"
+        return self._kind == "templates"
 
     def _source(self):
         return self.templates if self.showing_templates() else self.entries
 
     def visible_entries(self):
-        version = self.device_version if self.compatible_only.isChecked() else ""
-        query = self.search.text()
+        version = self.device_version if self._compatible else ""
+        query = self._search
         return [entry for entry in self._source() if entry.supports(version) and entry.matches(query)]
 
     def _fill_list(self):
         selected = self.selected_entry()
-        self.list.clear()
+        rows = []
         for entry in self.visible_entries():
             mark = {preset_catalog.UPDATE: "  ·  " + _tr("Update available"),
                     preset_catalog.INSTALLED: "  ·  ✓"}.get(self.status_of(entry)[0], "")
             if entry.untested:
                 mark += "  ·  ⚠ " + _tr("Not tested on a device")
-            item = QListWidgetItem(f"{entry.name}\n{entry.author}{mark}")
-            item.setData(Qt.ItemDataRole.UserRole, entry.id)
-            item.setToolTip(", ".join(entry.tags))
-            self.list.addItem(item)
-            if selected is not None and entry.id == selected.id:
-                self.list.setCurrentItem(item)
-        if self.list.currentItem() is None and self.list.count():
-            self.list.setCurrentRow(0)
+            rows.append({
+                "id": entry.id,
+                "name": entry.name,
+                "author": entry.author,
+                "mark": mark,
+                "tooltip": ", ".join(entry.tags),
+            })
+        self._rows = rows
+        known = {row["id"] for row in rows}
+        if selected is not None and selected.id in known:
+            self._selected_id = selected.id
+        elif rows:
+            self._selected_id = rows[0]["id"]
+        else:
+            self._selected_id = None
         self._show_selected()
 
     def selected_entry(self):
-        item = self.list.currentItem() if hasattr(self, "list") else None
-        entry_id = item.data(Qt.ItemDataRole.UserRole) if item else None
+        entry_id = self._selected_id
         return next((entry for entry in self._source() if entry.id == entry_id), None)
 
     def _show_selected(self):
         from src.controllers.risk_assessment import assess
-        from src.gui.ios.risk_panel import RiskPanel
         entry = self.selected_entry()
-        if self.risk_panel is not None:
-            self._risk_holder.removeWidget(self.risk_panel)
-            self.risk_panel.hide()
-            self.risk_panel.deleteLater()
-            self.risk_panel = None
         templates = self.showing_templates()
-        self.preview_button.setVisible(not templates)
         state = self.status_of(entry)[0] if entry is not None else None
         if state == preset_catalog.UPDATE:
-            self.import_button.setText(_tr("Update"))
+            import_text = _tr("Update")
         elif state == preset_catalog.INSTALLED:
-            self.import_button.setText(_tr("Download Again") if templates else _tr("Import Again"))
+            import_text = _tr("Download Again") if templates else _tr("Import Again")
         else:
-            self.import_button.setText(_tr("Download and Add") if templates else _tr("Import"))
-        for button in (self.preview_button, self.import_button):
-            button.setEnabled(entry is not None and self._download is None)
-        self.writes.setVisible(templates and entry is not None)
+            import_text = _tr("Download and Add") if templates else _tr("Import")
+        detail = {
+            "title": "", "meta": "", "description": "", "writes": "",
+            "import": import_text, "preview": not templates,
+            "actions": entry is not None and self._download is None,
+            "risk": ("", "", []),
+        }
         if entry is None:
-            empty = _tr("No templates found") if templates else _tr("No presets found")
-            self.title.setText(empty if self._source() else "")
-            self.meta.setText("")
-            self.description.setText("")
+            detail["title"] = (_tr("No templates found") if templates
+                               else _tr("No presets found")) if self._source() else ""
+            self._detail = detail
+            self._notify()
             return
-        self.title.setText(entry.name)
+        detail["title"] = entry.name
         parts = [_tr("by {0}").format(entry.author),
                  _tr("{0} tweak(s)").format(entry.tweak_count)]
         if templates:
@@ -355,15 +534,16 @@ class CatalogDialog(_ThemedDialog):
             parts.append(_tr("a newer version than yours"))
         elif state == preset_catalog.INSTALLED:
             parts.append(_tr("already added") if templates else _tr("already imported"))
-        self.meta.setText("  ·  ".join(parts))
-        self.description.setText(entry.description)
-        self.description.setVisible(bool(entry.description))
+        detail["meta"] = "  ·  ".join(parts)
+        detail["description"] = entry.description
         if templates:
-            self.writes.setText(self._writes_text(entry))
-            return
-        report = assess(self._tweaks(entry), self.device_version, self.device_model, hotload=self.hotload)
-        self.risk_panel = RiskPanel(report)
-        self._risk_holder.addWidget(self.risk_panel)
+            detail["writes"] = self._writes_text(entry)
+        else:
+            report = assess(self._tweaks(entry), self.device_version, self.device_model,
+                            hotload=self.hotload)
+            detail["risk"] = _risk_payload(report)
+        self._detail = detail
+        self._notify()
 
     @staticmethod
     def _writes_text(entry):
@@ -378,13 +558,15 @@ class CatalogDialog(_ThemedDialog):
     def _tweaks(self, entry):
         return share_code.decode(entry.code)["tweaks"]
 
-    # --- actions ---------------------------------------------------------
+    # ---------- actions ----------
+
     def _preview(self):
         entry = self.selected_entry()
         if entry is None:
             return
         from src.gui.dialogs.device_twin import show_twin
-        show_twin(self, self._tweaks(entry), self.device_version, self.device_model, title=entry.name)
+        show_twin(self._ui_parent(), self._tweaks(entry), self.device_version,
+                  self.device_model, title=entry.name)
 
     def _import(self):
         entry = self.selected_entry()
@@ -397,12 +579,14 @@ class CatalogDialog(_ThemedDialog):
         try:
             if state == preset_catalog.UPDATE:
                 # an update replaces the imported preset under its current name
-                name = self.pm.import_share_code(entry.code, existing, preset_catalog.catalog_mark(entry),
-                                                 replace=True)
+                name = self.pm.import_share_code(entry.code, existing,
+                                                preset_catalog.catalog_mark(entry),
+                                                replace=True)
             else:
-                name = self.pm.import_share_code(entry.code, entry.name, preset_catalog.catalog_mark(entry))
+                name = self.pm.import_share_code(entry.code, entry.name,
+                                                preset_catalog.catalog_mark(entry))
         except (share_code.ShareCodeError, OSError) as error:
-            QMessageBox.critical(self, self.windowTitle(), _error_text(error))
+            QMessageBox.critical(self._prompt_parent(), self._title, _error_text(error))
             return
         self.imported.append(name)
         self.refresh_installed()
@@ -411,7 +595,7 @@ class CatalogDialog(_ThemedDialog):
             text = _tr("“{0}” was updated. Load it again on the Presets page to use the new version.")
         else:
             text = _tr("“{0}” was saved to your presets. Load it on the Presets page to use it.")
-        QMessageBox.information(self, self.windowTitle(), text.format(name))
+        QMessageBox.information(self._prompt_parent(), self._title, text.format(name))
 
     def _start_download(self, entry):
         if self._download is not None:
@@ -426,9 +610,9 @@ class CatalogDialog(_ThemedDialog):
         reply.downloadProgress.connect(lambda received, _total: (
             received > entry.size and reply.abort()))
         reply.finished.connect(self._on_downloaded)
-        self.import_button.setEnabled(False)
-        self.status.setText(_tr("Downloading “{0}”…").format(entry.name))
-        self.status.setVisible(True)
+        self._status_text = _tr("Downloading “{0}”…").format(entry.name)
+        self._status_visible = True
+        self._show_selected()
 
     def _on_downloaded(self):
         if self._download is None:
@@ -437,10 +621,11 @@ class CatalogDialog(_ThemedDialog):
         data = bytes(reply.readAll())
         error, message = reply.error(), reply.errorString()
         reply.deleteLater()
-        self.status.setText("")
+        self._status_text = ""
         self._show_selected()
         if error != QNetworkReply.NetworkError.NoError:
-            QMessageBox.critical(self, self.windowTitle(), _tr("Could not download the template: {0}").format(message))
+            QMessageBox.critical(self._prompt_parent(), self._title,
+                                 _tr("Could not download the template: {0}").format(message))
             return
         self.install_template(entry, data)
 
@@ -450,17 +635,17 @@ class CatalogDialog(_ThemedDialog):
             path = preset_catalog.save_template(entry, data)
             self.add_template(path, self.device_version)
         except preset_catalog.CatalogError as error:
-            QMessageBox.critical(self, self.windowTitle(), _error_text(error))
+            QMessageBox.critical(self._prompt_parent(), self._title, _error_text(error))
             return False
         except Exception as error:  # the template loader raises several kinds
-            QMessageBox.critical(self, self.windowTitle(),
+            QMessageBox.critical(self._prompt_parent(), self._title,
                                  _tr("The template could not be added: {0}").format(error))
             return False
         self.added_templates.append(path)
         self.refresh_installed()
         self._changed()
         QMessageBox.information(
-            self, self.windowTitle(),
+            self._prompt_parent(), self._title,
             _tr("“{0}” was added to PosterBoard → Templates. Turn on the tweaks you want there, "
                 "then apply.").format(entry.name))
         return True
@@ -476,120 +661,201 @@ class CatalogDialog(_ThemedDialog):
                 pending.abort()
                 pending.deleteLater()
         self._reply = self._download = None
+        self._refresh_enabled = True
 
     def _open_repo(self):
         anchor = "#submitting-a-template" if self.showing_templates() else "#submitting-a-preset"
         QDesktopServices.openUrl(QUrl(preset_catalog.REPO_URL + anchor))
 
-    def done(self, result):
-        self.stop()
-        super().done(result)
+
+class _SubmitController(QObject):
+    """QML-facing fields, risk verdict and actions of the submit dialog."""
+
+    changed = Signal()
+
+    def __init__(self, dialog, name, author, ios_version, report, parent=None):
+        super().__init__(parent)
+        self._dialog = dialog
+        self.name_text = name or ""
+        self.author_text = author or ""
+        self.description_text = ""
+        self.tags_text = ""
+        self.ios_min_text = ios_version or ""
+        self.ios_max_text = ""
+        self.tested = False
+        self.error_text = ""
+        self.error_visible = False
+        self._risk = _risk_payload(report)
+
+    @Property(str, notify=changed)
+    def nameText(self):
+        return self.name_text
+
+    @Property(str, notify=changed)
+    def authorText(self):
+        return self.author_text
+
+    @Property(str, notify=changed)
+    def descriptionText(self):
+        return self.description_text
+
+    @Property(str, notify=changed)
+    def tagsText(self):
+        return self.tags_text
+
+    @Property(str, notify=changed)
+    def iosMinText(self):
+        return self.ios_min_text
+
+    @Property(str, notify=changed)
+    def iosMaxText(self):
+        return self.ios_max_text
+
+    @Property(str, notify=changed)
+    def riskTitle(self):
+        return self._risk[0]
+
+    @Property(str, notify=changed)
+    def riskColor(self):
+        return self._risk[1]
+
+    @Property("QVariantList", notify=changed)
+    def riskFactors(self):
+        return self._risk[2]
+
+    @Property(str, notify=changed)
+    def errorText(self):
+        return self.error_text
+
+    @Property(bool, notify=changed)
+    def errorVisible(self):
+        return self.error_visible
+
+    def refresh_risk(self):
+        self._risk = _risk_payload(self._dialog._report)
+        self.changed.emit()
+
+    def set_error(self, text):
+        self.error_text = text or ""
+        self.error_visible = bool(text)
+        self.changed.emit()
+
+    @Slot(str)
+    def setName(self, text):
+        self.name_text = text or ""
+
+    @Slot(str)
+    def setAuthor(self, text):
+        self.author_text = text or ""
+
+    @Slot(str)
+    def setDescription(self, text):
+        self.description_text = text or ""
+
+    @Slot(str)
+    def setTags(self, text):
+        self.tags_text = text or ""
+
+    @Slot(str)
+    def setIosMin(self, text):
+        self.ios_min_text = text or ""
+
+    @Slot(str)
+    def setIosMax(self, text):
+        self.ios_max_text = text or ""
+
+    @Slot(bool)
+    def setTested(self, checked):
+        self.tested = bool(checked)
+
+    @Slot()
+    def submit(self):
+        self._dialog._submit()
+
+    @Slot()
+    def cancel(self):
+        self._dialog.reject()
 
 
-class SubmitPresetDialog(_ThemedDialog):
+class SubmitPresetDialog(QmlWindow):
     """Fill in the catalog details for a saved preset, then open GitHub."""
 
     def __init__(self, preset_manager, preset_name, code, settings=None, device_version="",
                  device_model="", hotload=None, parent=None):
-        super().__init__(_tr("Submit to Catalog"), parent)
         self.pm = preset_manager
         self.code = code
         self.settings = settings
         self.submitted = None
-        self.setMinimumWidth(560)
         data = preset_manager.read_preset(preset_name) or {"tweaks": {}, "metadata": {}}
         meta = data.get("metadata", {})
-        self._muted(_tr("Your preset is sent as a pull request to the GoldenNugget-Presets repository on "
-                        "GitHub (you need a free GitHub account). The team reviews it before it appears "
-                        "in the catalog. Templates, icon themes and wallpapers are not included."))
-
-        names = QHBoxLayout()
-        names.setSpacing(12)
-        self.name_edit = self._field(_tr("Name"), "", preset_name, preset_catalog.TEXT_LIMITS["name"], names)
         author = settings.value(AUTHOR_KEY, "", type=str) if settings is not None else ""
-        self.author_edit = self._field(_tr("Author"), _tr("Your nickname"), author,
-                                       preset_catalog.TEXT_LIMITS["author"], names)
-        self._layout.addLayout(names)
-        self.description_edit = QPlainTextEdit(meta.get("description", ""))
-        self.description_edit.setPlaceholderText(_tr("What it changes, in a sentence or two"))
-        self.description_edit.setFixedHeight(76)
-        self.description_edit.setAccessibleName(_tr("Description"))
-        description = QVBoxLayout()
-        description.setSpacing(4)
-        description.addWidget(self._caption(_tr("Description")))
-        description.addWidget(self.description_edit)
-        self._layout.addLayout(description)
-        details = QHBoxLayout()
-        details.setSpacing(12)
         ios = meta.get("ios_version", "")
         ios = ios if preset_catalog.VERSION_PATTERN.match(ios or "") else ""
-        self.tags_edit = self._field(_tr("Tags"), _tr("battery, minimal"), "", None, details, 2)
-        self.ios_min_edit = self._field(_tr("Lowest iOS"), _tr("Any"), ios, 8, details)
-        self.ios_max_edit = self._field(_tr("Highest iOS"), _tr("Any"), "", 8, details)
-        self._layout.addLayout(details)
-        self.tested_check = QCheckBox(_tr("I tested this preset on my iPhone"))
-        self.tested_check.setToolTip(_tr("Leave it off and the catalog marks the preset as not tested on a device."))
-        self._layout.addWidget(self.tested_check)
-
         from src.controllers.risk_assessment import assess
-        from src.gui.ios.risk_panel import RiskPanel
-        self._layout.addWidget(RiskPanel(assess(
-            share_code.decode(code)["tweaks"], device_version, device_model, hotload=hotload)))
-        self.error = self._muted("")
-        self.error.setObjectName("catalogError")
-        self.error.setVisible(False)
+        self._report = assess(share_code.decode(code)["tweaks"], device_version,
+                              device_model, hotload=hotload)
+        self._controller = _SubmitController(self, preset_name, author, ios, self._report)
+        super().__init__(
+            "submit_preset.qml",
+            {
+                "submitController": self._controller,
+                "texts": self._texts(),
+                "limits": preset_catalog.TEXT_LIMITS,
+            },
+            parent=parent,
+            title=_tr("Submit to Catalog"),
+            size=(660, 780),
+            clear_color="bg_primary",
+        )
+        self.setObjectName("submitPreset")
+        connect_visible_theme(self)
 
-        buttons = QHBoxLayout()
-        buttons.setSpacing(12)
-        buttons.addStretch()
-        buttons.addWidget(self._button(_tr("Cancel"), self.reject))
-        buttons.addWidget(self._button(_tr("Open GitHub"), self._submit, secondary=False))
-        self._layout.addLayout(buttons)
-        self._retheme()
+    def _texts(self):
+        return {
+            "heading": _tr("Submit to Catalog"),
+            "intro": _tr(
+                "Your preset is sent as a pull request to the GoldenNugget-Presets repository on "
+                "GitHub (you need a free GitHub account). The team reviews it before it appears "
+                "in the catalog. Templates, icon themes and wallpapers are not included."),
+            "name": _tr("Name"),
+            "author": _tr("Author"),
+            "authorPlaceholder": _tr("Your nickname"),
+            "description": _tr("Description"),
+            "descriptionPlaceholder": _tr("What it changes, in a sentence or two"),
+            "tags": _tr("Tags"),
+            "tagsPlaceholder": _tr("battery, minimal"),
+            "iosMin": _tr("Lowest iOS"),
+            "iosMax": _tr("Highest iOS"),
+            "iosAny": _tr("Any"),
+            "tested": _tr("I tested this preset on my iPhone"),
+            "testedHint": _tr(
+                "Leave it off and the catalog marks the preset as not tested on a device."),
+            "cancel": _tr("Cancel"),
+            "openGithub": _tr("Open GitHub"),
+        }
 
     def _retheme(self):
-        super()._retheme()
-        c = ColorThemeManager.instance().colors
-        self.setStyleSheet(self.styleSheet() + f"QLabel#catalogError {{ color: {c.error}; }}")
-
-    @staticmethod
-    def _caption(text):
-        label = QLabel(text)
-        label.setObjectName("confirmMuted")
-        return label
-
-    def _field(self, caption, placeholder, text, limit, row, stretch=1):
-        """A captioned line edit added as one column of ``row``."""
-        column = QVBoxLayout()
-        column.setSpacing(4)
-        column.addWidget(self._caption(caption))
-        edit = QLineEdit(text)
-        edit.setPlaceholderText(placeholder)
-        edit.setAccessibleName(caption)
-        if limit:
-            edit.setMaxLength(limit)
-        column.addWidget(edit)
-        row.addLayout(column, stretch)
-        return edit
+        self.apply_theme()
+        self._controller.refresh_risk()
 
     def build(self):
         """(file name, file text) for the entered details; raises CatalogError."""
+        c = self._controller
         return preset_catalog.submission(
-            self.name_edit.text(), self.author_edit.text(), self.code,
-            description=self.description_edit.toPlainText(),
-            ios_min=self.ios_min_edit.text().strip(), ios_max=self.ios_max_edit.text().strip(),
-            tags=self.tags_edit.text().split(","), validate=self.pm._valid_import_structure,
-            untested=not self.tested_check.isChecked())
+            c.name_text, c.author_text, self.code,
+            description=c.description_text,
+            ios_min=c.ios_min_text.strip(), ios_max=c.ios_max_text.strip(),
+            tags=c.tags_text.split(","), validate=self.pm._valid_import_structure,
+            untested=not c.tested)
 
     def _submit(self):
         try:
             filename, text = self.build()
         except (preset_catalog.CatalogError, share_code.ShareCodeError) as error:
-            self.error.setText(_error_text(error))
-            self.error.setVisible(True)
+            self._controller.set_error(_error_text(error))
             return
         if self.settings is not None:
-            self.settings.setValue(AUTHOR_KEY, self.author_edit.text().strip())
+            self.settings.setValue(AUTHOR_KEY, self._controller.author_text.strip())
         url, prefilled = preset_catalog.submit_url(filename, text)
         if not prefilled:
             QGuiApplication.clipboard().setText(text)
@@ -599,7 +865,7 @@ class SubmitPresetDialog(_ThemedDialog):
         if not prefilled:
             steps = _tr("The preset is too long to fill in automatically, so it was copied. "
                         "Paste it into the empty file on GitHub.") + "\n\n" + steps
-        QMessageBox.information(self, self.windowTitle(), steps)
+        QMessageBox.information(self._widget_parent, self.windowTitle(), steps)
         self.accept()
 
 
@@ -634,6 +900,6 @@ def submit_preset_flow(parent, pm, name, window=None) -> bool:
     if settings is None or not hasattr(settings, "value"):
         settings = None
     dialog = SubmitPresetDialog(pm, name, code, settings, version, model, hotload, parent)
-    accepted = dialog.exec() == QDialog.DialogCode.Accepted
+    accepted = dialog.exec() == 1  # QDialog.Accepted
     dialog.deleteLater()
     return accepted

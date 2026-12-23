@@ -5,7 +5,6 @@ The page content is drawn by QML (``src/gui/qml/settings_list.qml``) from a
 does, which dialog opens, which value is persisted. The QML controller in
 ``src/gui/ios/settings_qml.py`` only forwards the row actions back here.
 """
-# QML-MIGRATION (host to be rewritten): content is QML; the QtWidgets host/chrome -> QtQuick/QML. See docs/QML_MIGRATION.md.
 
 
 from __future__ import annotations
@@ -13,14 +12,11 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import QCoreApplication, Qt, QTimer
+from PySide6.QtCore import QCoreApplication, QObject, Qt, QTimer, Slot
 from PySide6.QtWidgets import (
     QFileDialog,
-    QLabel,
     QMessageBox,
     QProgressDialog,
-    QVBoxLayout,
-    QWidget,
 )
 
 from src.controllers.hotload import HotLoad
@@ -49,7 +45,6 @@ from src.gui.theme import ColorThemeManager
 from src.gui.theme.accent_picker import _ACCENT_NAMES
 from src.gui.theme.colors import ACCENT_PRESETS
 from src.gui.thread_workers.apply_worker import ResetPairingThread
-from src.gui.widgets import IOSSearchField
 from src.tweaks.tweaks import TweakID, tweaks
 
 
@@ -57,12 +52,29 @@ def _tr(text: str) -> str:
     return QCoreApplication.translate("Nugget", text)
 
 
-class IOSSettingsPage(QWidget):
-    def __init__(self, window, parent=None):
+class _DatabaseLabel(QObject):
+    """Data holder standing in for the QLabel the PosterBoard wizard writes to.
+
+    ``PosterBoardDBWizard`` only calls ``setText`` on the object it is handed;
+    keeping the text on the page (and rendering it through the QML row) is what
+    lets the page drop the off-screen QLabel.
+    """
+
+    def __init__(self, owner, parent=None):
         super().__init__(parent)
+        self._owner = owner
+
+    def text(self) -> str:
+        return self._owner._pb_db_text
+
+    @Slot(str)
+    def setText(self, text: str) -> None:
+        self._owner._pb_db_text = text or ""
+
+
+class IOSSettingsPage(SettingsListView):
+    def __init__(self, window, parent=None):
         self.window = window
-        self.setObjectName("iosContainer")
-        self.setFocusPolicy(Qt.ClickFocus)
         self._first_show = True
         self.lang_indexes: list[str] = []
         self.preset_manager = PresetManager()
@@ -72,15 +84,25 @@ class IOSSettingsPage(QWidget):
 
         self._all_rows: list[SettingsRow] = []
         self._rows: dict[str, SettingsRow] = {}
+        self._search_query = ""
         self._advanced_expanded = bool(
             self.window.settings.value("advanced_settings_expanded", False, type=bool))
         self._reset_pairing_thread = None
         self._pb_rebuild_thread = None
+        self._pb_db_text = _tr("sqlite: None")
 
-        # The PosterBoard wizard writes its status into a QLabel; keep one as
-        # an off-screen data holder so the wizard's API stays unchanged.
-        self.pb_db_lbl = QLabel(_tr("sqlite: None"), self)
-        self.pb_db_lbl.hide()
+        # Created before the QML page base so its context properties exist
+        # when the QML source is loaded; the page adopts them as children.
+        self.model = SettingsListModel()
+        self.controller = SettingsController(self)
+        super().__init__(self.model, self.controller, parent,
+                         engine=window.ios_pages.qml_engine())
+        self.setObjectName("iosContainer")
+        self.setFocusPolicy(Qt.ClickFocus)
+
+        # The wizard's API takes a label-like object; this keeps the text in
+        # Python and out of the widget tree.
+        self.pb_db_lbl = _DatabaseLabel(self, self)
 
         self._developer = None
         if not getattr(sys, "frozen", False):
@@ -90,29 +112,10 @@ class IOSSettingsPage(QWidget):
             self._developer.statusChanged.connect(self._on_developer_status)
             self._developer.autoReloadChanged.connect(self._sync_developer_row)
 
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(0)
-
-        self.search = IOSSearchField(self)
-        self.search.setPlaceholderText(_tr("Search settings…"))
-        self.search.setAccessibleName(self.search.placeholderText())
-        search_wrap = QWidget(self)
-        search_layout = QVBoxLayout(search_wrap)
-        search_layout.setContentsMargins(16, 16, 16, 8)
-        search_layout.addWidget(self.search)
-        layout.addWidget(search_wrap)
-
-        self.model = SettingsListModel(self)
-        self.controller = SettingsController(self, self)
-        self.view = SettingsListView(self.model, self.controller, self)
-        layout.addWidget(self.view, 1)
-        self.view.set_whole_card_toggle(bool(
-            self.window.settings.value("tweak_click_anywhere", False, type=bool)))
-
         self._build_rows()
         self.model.set_rows(self._all_rows)
-        self.search.connect_filter(self._apply_filter)
+        self.set_whole_card_toggle(bool(
+            self.window.settings.value("tweak_click_anywhere", False, type=bool)))
         self._retheme()
 
     # ------------------------------------------------------------------
@@ -349,10 +352,17 @@ class IOSSettingsPage(QWidget):
     # filtering / navigation / theme
     # ------------------------------------------------------------------
 
+    def _on_search(self, query: str) -> None:
+        """Search-field text from QML (the field itself is drawn there now)."""
+        self._search_query = query or ""
+        self._apply_filter()
+
     def _apply_filter(self, *_args) -> None:
-        query = self.search.text()
+        if not hasattr(self, "model"):
+            return
+        query = getattr(self, "_search_query", "")
         self.model.set_filter(query)
-        self.view.set_empty_hint(
+        self.set_empty_hint(
             _tr("No settings match your search.") if query.strip() else "")
 
     def nav_categories(self) -> list:
@@ -371,12 +381,12 @@ class IOSSettingsPage(QWidget):
             self._on_section_expanded(key, True)
         for index, candidate in enumerate(self.model.rows()):
             if candidate is row:
-                self.view.jump_to_row(index)
+                self.jump_to_row(index)
                 return
 
     def _retheme(self) -> None:
         self._sync_accent_row()
-        self.view.apply_theme()
+        self.apply_theme()
         self._applied_theme_revision = self._tm.revision
 
     def _sync_accent_row(self) -> None:
@@ -388,8 +398,8 @@ class IOSSettingsPage(QWidget):
         row.value = row.items[names.index(current)] if current in names else ""
         self.model.refresh_row(row)
 
-    def showEvent(self, event):
-        super().showEvent(event)
+    def on_shown(self):
+        super().on_shown()
         if self._tm.revision != self._applied_theme_revision:
             self._retheme()
         row = self._rows.get("incompatible_tweaks")
@@ -442,6 +452,11 @@ class IOSSettingsPage(QWidget):
         row.selected = index
         self.model.refresh_row(row)
 
+    def _on_row_text(self, key: str, text: str) -> None:
+        row = self._rows.get(key)
+        if row is not None:
+            row.value = text
+
     def _on_section_expanded(self, key: str, expanded: bool) -> None:
         if key != "advanced":
             return
@@ -479,11 +494,15 @@ class IOSSettingsPage(QWidget):
         from awesomeui.liquid.controls import refresh_card_highlights
 
         refresh_card_highlights()
+        built_page = getattr(self.window, "built_page", None)
+        home = built_page("ios_home") if callable(built_page) else None
+        if home is not None:
+            home.refresh_glass_mode()
 
     def _on_tweak_click_anywhere_toggled(self, checked):
         self.window.settings.setValue("tweak_click_anywhere", checked)
         self.window._sync_settings()
-        self.view.set_whole_card_toggle(checked)
+        self.set_whole_card_toggle(checked)
         built_page = getattr(self.window, "built_page", None)
         if built_page is None:
             return
@@ -501,14 +520,10 @@ class IOSSettingsPage(QWidget):
         self.window.settings.setValue("enable_incompatible_tweaks", checked)
         self.window.settings.setValue("incompatible_tweaks_choice_done", True)
         self.window.settings.sync()
+        # Every tweak page now renders through the QML list; a rebuild
+        # re-evaluates compatibility for the current device.
         for content in self.window.findChildren(IOSSectionContent):
-            if content._inner is not None:
-                content.rebuild()
-        # The main Tweaks page renders through QML, not IOSSectionContent.
-        built_page = getattr(self.window, "built_page", None)
-        tweaks_page = built_page("ios_tweaks") if built_page is not None else None
-        if tweaks_page is not None:
-            tweaks_page.rebuild()
+            content.rebuild()
 
     def _on_ignore_pb_frame_limit(self, checked):
         set_ignore_frame_limit(checked)

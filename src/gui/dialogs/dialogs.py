@@ -1,207 +1,202 @@
-# QML-MIGRATION (to be rewritten): QtWidgets UI -> QtQuick/QML. See docs/QML_MIGRATION.md.
+"""PosterBoard help and About GoldenNugget dialogs (QML views)."""
 
 
-from PySide6.QtCore import QCoreApplication, QSize, Qt, QUrl
-from PySide6.QtGui import QDesktopServices, QFont, QIcon, QPixmap
-from PySide6.QtWidgets import (
-    QDialog,
-    QDialogButtonBox,
-    QFrame,
-    QHBoxLayout,
-    QLabel,
-    QScrollArea,
-    QSizePolicy,
-    QToolButton,
-    QVBoxLayout,
-    QWidget,
-)
+from PySide6.QtCore import Property, QCoreApplication, QObject, QUrl, Signal, Slot
+from PySide6.QtGui import QDesktopServices
 
-
-class PBHelpDialog(QDialog):
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        QBtn = (
-            QDialogButtonBox.Ok
-        )
-        self.buttonBox = QDialogButtonBox(QBtn)
-        self.buttonBox.accepted.connect(self.accept)
-        self.setWindowTitle(self.tr("PosterBoard Info"))
-        self.setStyleSheet(t("confirm_dialog"))
-
-        layout = QVBoxLayout()
-        message = QLabel(self.tr("Descriptors will be under the Collections section when adding a new wallpaper.\n\nIf the wallpapers don't appear in the menu, you either have to wait a bit for them to load,\nor you've reached the maximum amount of wallpapers (15) and have to wipe them."))
-        layout.addWidget(message)
-
-        imgBox = QWidget()
-        imgBox.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
-        imgBox.setStyleSheet("QWidget { background: none; padding: 0px; border: none; }")
-        hlayout = QHBoxLayout()
-        tut1 = QToolButton()
-        tut1.setIconSize(QSize(138, 300))
-        tut1.setStyleSheet("QToolButton { background: none; padding: 0px; border: none; }")
-        tut1.setIcon(QIcon(QPixmap(":/gui/pb_tutorial1.png")))
-        hlayout.addWidget(tut1)
-        tut2 = QToolButton()
-        tut2.setIconSize(QSize(138, 300))
-        tut2.setStyleSheet("QToolButton { background: none; padding: 0px; border: none; }")
-        tut2.setIcon(QIcon(QPixmap(":/gui/pb_tutorial2.png")))
-        hlayout.addWidget(tut2)
-        imgBox.setLayout(hlayout)
-
-        layout.addWidget(imgBox)
-        layout.addWidget(self.buttonBox)
-        self.setLayout(layout)
-
-
-# App version
-from src.gui.theme import ColorThemeManager, t
+from src.gui.qml_support import QmlWindow
+from src.gui.theme import ColorThemeManager
+from src.gui.theme.theme_manager import connect_visible_theme
 from src.gui.version import display_version
 
 
-class AboutProgramDialog(QDialog):
+def _pb_tr(text: str) -> str:
+    return QCoreApplication.translate("PBHelpDialog", text)
+
+
+def _about_tr(text: str) -> str:
+    return QCoreApplication.translate("AboutProgramDialog", text)
+
+
+class _PBHelpController(QObject):
+    changed = Signal()
+
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setWindowTitle(self.tr("About GoldenNugget"))
-        self.setMinimumSize(500, 600)
-        self.setModal(True)
-        self._theme_styles = []
-        self._retheme()
-        QBtn = QDialogButtonBox.Ok
-        self.buttonBox = QDialogButtonBox(QBtn)
-        self.buttonBox.accepted.connect(self.accept)
-        
-        layout = QVBoxLayout()
-        layout.setSpacing(16)
-        layout.setContentsMargins(24, 24, 24, 24)
-        
-        # App icon and name
-        header_layout = QHBoxLayout()
-        header_layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        
-        icon_label = QLabel()
-        icon_label.setPixmap(QPixmap(":/credits/big_nugget.png").scaled(80, 80, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
-        header_layout.addWidget(icon_label)
-        
-        name_layout = QVBoxLayout()
-        name_layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        
-        app_name = QLabel("GoldenNugget")
-        app_name_font = QFont()
-        app_name_font.setPointSize(28)
-        app_name_font.setBold(True)
-        app_name.setFont(app_name_font)
-        app_name.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        name_layout.addWidget(app_name)
-        
-        version_label = QLabel(display_version())
-        version_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self._style(version_label, "about_version")
-        name_layout.addWidget(version_label)
-        
-        header_layout.addLayout(name_layout)
-        layout.addLayout(header_layout)
-        
-        # Separator
-        separator = QFrame()
-        separator.setFrameShape(QFrame.Shape.HLine)
-        self._style(separator, "about_separator")
-        layout.addWidget(separator)
-        
-        # Description
-        desc = QLabel(self.tr("Customize your iOS device with animated wallpapers, system tweaks, and more. Built for iOS 26.2+."))
-        desc.setWordWrap(True)
-        desc.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self._style(desc, "about_description")
-        layout.addWidget(desc)
-        
-        # Credits section
-        credits_title = QLabel(self.tr("Credits"))
-        self._style(credits_title, "about_credit_heading")
-        layout.addWidget(credits_title)
-        
-        # Scrollable credits
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        scroll.setFrameShape(QFrame.Shape.NoFrame)
-        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        self._style(scroll, 'about_credits_scroll')
+        self._title = _pb_tr("PosterBoard Info")
+        self._message = _pb_tr(
+            "Descriptors will be under the Collections section when adding a new wallpaper.\n\n"
+            "If the wallpapers don't appear in the menu, you either have to wait a bit for them to load,\n"
+            "or you've reached the maximum amount of wallpapers (15) and have to wipe them.")
+        self._ok_text = QCoreApplication.translate("Nugget", "OK")
 
-        credits_widget = QWidget()
-        credits_layout = QVBoxLayout(credits_widget)
-        credits_layout.setSpacing(8)
-        credits_layout.setContentsMargins(8, 8, 8, 8)
-        
-        # Credits data - from original home page
+    @Property(str, notify=changed)
+    def titleText(self) -> str:
+        return self._title
+
+    @Property(str, notify=changed)
+    def messageText(self) -> str:
+        return self._message
+
+    @Property(str, notify=changed)
+    def okText(self) -> str:
+        return self._ok_text
+
+    @Slot()
+    def accept(self) -> None:
+        if self._dialog is not None:
+            self._dialog.accept()
+
+    @Slot()
+    def reject(self) -> None:
+        if self._dialog is not None:
+            self._dialog.reject()
+
+    _dialog = None
+
+
+class _AboutController(QObject):
+    changed = Signal()
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._app_name = "GoldenNugget"
+        self._version = display_version()
+        self._description = _about_tr(
+            "Customize your iOS device with animated wallpapers, system tweaks, "
+            "and more. Built for iOS 26.2+.")
+        self._credits_title = _about_tr("Credits")
         from src.gui.credits import CREDITS
-        credits = CREDITS
-        
-        for title, name, url in credits:
-            item = QWidget()
-            item_layout = QHBoxLayout(item)
-            item_layout.setContentsMargins(0, 0, 0, 0)
-            
-            title_label = QLabel(f"{QCoreApplication.translate('SupportPanel', title)}:")
-            self._style(title_label, "about_credit_role")
-            item_layout.addWidget(title_label)
-            
-            name_btn = QToolButton()
-            name_btn.setText(QCoreApplication.translate("SupportPanel", name))
-            name_btn.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly)
-            name_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-            self._style(name_btn, 'about_credit_name')
-            name_btn.clicked.connect(lambda _, u=url: QDesktopServices.openUrl(QUrl(u)))
-            item_layout.addWidget(name_btn)
-            item_layout.addStretch()
-            
-            credits_layout.addWidget(item)
-        
-        scroll.setWidget(credits_widget)
-        layout.addWidget(scroll, 1)
-        
-        # Links
-        links_layout = QHBoxLayout()
-        links_layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        links_layout.setSpacing(24)
-        
-        github_btn = QToolButton()
-        github_btn.setText("GitHub")
-        github_btn.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly)
-        github_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._style(github_btn, "about_footer_link")
-        github_btn.clicked.connect(lambda: QDesktopServices.openUrl(QUrl("https://github.com/GoldensHQ/GoldenNugget")))
-        links_layout.addWidget(github_btn)
-        
-        website_btn = QToolButton()
-        website_btn.setText(self.tr("Wallpapers"))
-        website_btn.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly)
-        website_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._style(website_btn, "about_footer_link")
-        website_btn.clicked.connect(lambda: QDesktopServices.openUrl(QUrl("https://cowabun.ga/wallpapers")))
-        links_layout.addWidget(website_btn)
-        
-        discord_btn = QToolButton()
-        discord_btn.setText("Discord")
-        discord_btn.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly)
-        discord_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._style(discord_btn, "about_footer_link")
-        discord_btn.clicked.connect(lambda: QDesktopServices.openUrl(QUrl("https://discord.gg/Rm6r4zeE3y")))
-        links_layout.addWidget(discord_btn)
-        
-        layout.addLayout(links_layout)
-        layout.addWidget(self.buttonBox)
-        self.setLayout(layout)
-        ColorThemeManager.instance().theme_changed.connect(self._retheme)
+        self._credits = [
+            {
+                "title": QCoreApplication.translate("SupportPanel", title),
+                "name": QCoreApplication.translate("SupportPanel", name),
+                "url": url,
+            }
+            for title, name, url in CREDITS
+        ]
+        self._links = [
+            {"label": "GitHub", "url": "https://github.com/GoldensHQ/GoldenNugget"},
+            {"label": _about_tr("Wallpapers"), "url": "https://cowabun.ga/wallpapers"},
+            {"label": "Discord", "url": "https://discord.gg/Rm6r4zeE3y"},
+        ]
+        self._ok_text = QCoreApplication.translate("Nugget", "OK")
 
-    def _style(self, widget, key):
-        self._theme_styles.append((widget, key))
-        widget.setStyleSheet(t(key))
+    @Property(str, notify=changed)
+    def appName(self) -> str:
+        return self._app_name
+
+    @Property(str, notify=changed)
+    def versionText(self) -> str:
+        return self._version
+
+    @Property(str, notify=changed)
+    def descriptionText(self) -> str:
+        return self._description
+
+    @Property(str, notify=changed)
+    def creditsTitle(self) -> str:
+        return self._credits_title
+
+    @Property("QVariantList", notify=changed)
+    def credits(self) -> list:
+        return self._credits
+
+    @Property("QVariantList", notify=changed)
+    def links(self) -> list:
+        return self._links
+
+    @Property(str, notify=changed)
+    def okText(self) -> str:
+        return self._ok_text
+
+    @Slot(str)
+    def openUrl(self, url: str) -> None:
+        QDesktopServices.openUrl(QUrl(url))
+
+    @Slot()
+    def accept(self) -> None:
+        if self._dialog is not None:
+            self._dialog.accept()
+
+    @Slot()
+    def reject(self) -> None:
+        if self._dialog is not None:
+            self._dialog.reject()
+
+    _dialog = None
+
+
+class _OkButtonProxy:
+    def __init__(self, dialog):
+        self._dialog = dialog
+
+    def setEnabled(self, enabled: bool) -> None:
+        pass
+
+    def isEnabled(self) -> bool:
+        return True
+
+    def setText(self, text: str) -> None:
+        pass
+
+    def text(self) -> str:
+        return "OK"
+
+    def click(self) -> None:
+        self._dialog.accept()
+
+
+class _OkButtonBoxProxy:
+    def __init__(self, dialog):
+        self._button = _OkButtonProxy(dialog)
+
+    def button(self, role):
+        return self._button
+
+
+class PBHelpDialog(QmlWindow):
+    def __init__(self, parent=None):
+        self._controller = _PBHelpController()
+        super().__init__(
+            "pb_help.qml",
+            {"pbHelpController": self._controller},
+            parent=parent,
+            title=_pb_tr("PosterBoard Info"),
+            size=(760, 620),
+            clear_color="bg_elevated",
+        )
+        self._controller.setParent(self)
+        self._controller._dialog = self
+        self.buttonBox = _OkButtonBoxProxy(self)
+        self._retheme()
+        connect_visible_theme(self)
 
     def _retheme(self):
-        self.setStyleSheet(t('about_dialog'))
-        for widget, key in self._theme_styles:
-            widget.setStyleSheet(t(key))
+        self.apply_theme()
+
+
+class AboutProgramDialog(QmlWindow):
+    def __init__(self, parent=None):
+        self._controller = _AboutController()
+        super().__init__(
+            "about_dialog.qml",
+            {"aboutController": self._controller},
+            parent=parent,
+            title=_about_tr("About GoldenNugget"),
+            size=(520, 640),
+            clear_color="bg_elevated",
+        )
+        self._controller.setParent(self)
+        self._controller._dialog = self
+        self.setMinimumSize(500, 600)
+        self.setModal(True)
+        self.buttonBox = _OkButtonBoxProxy(self)
+        self._retheme()
+        connect_visible_theme(self)
+
+    def _retheme(self):
+        self.apply_theme()
 
 
 from src.gui.dialogs.update_dialog import UpdateDialog as UpdateAppDialog
-
-

@@ -1,10 +1,10 @@
-# QML-MIGRATION (to be rewritten): QtWidgets UI -> QtQuick/QML. See docs/QML_MIGRATION.md.
+# QML-MIGRATION (host to be rewritten): content is QML; the QtWidgets host/chrome -> QtQuick/QML. See docs/QML_MIGRATION.md.
 
 import logging
 import sys
 from typing import TYPE_CHECKING
 
-from PySide6 import QtCore, QtGui, QtWidgets
+from PySide6 import QtCore, QtWidgets
 from PySide6.QtCore import QCoreApplication
 
 try:
@@ -59,112 +59,77 @@ from src.gui.main_window_mixins import (
     NavigationMixin,
     SettingsMixin,
 )
+from src.gui.page_stack import PageStack
+from src.gui.qml_support import QmlPage
 from src.gui.theme import ColorThemeManager, t
 from src.gui.thread_workers.apply_worker import DeviceMonitorThread
 from src.tweaks.registry import Section
 
 
-class _PageSpinner(QtWidgets.QWidget):
-    """Rotating-arc busy indicator for the first-open loading screen."""
+class _LoadingLabel(QtCore.QObject):
+    """The loading text in the shape the old ``QLabel`` exposed."""
 
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        self.setFixedSize(26, 26)
-        self._angle = 0
-        self._timer = QtCore.QTimer(self)
-        self._timer.timeout.connect(self._tick)
+    changed = QtCore.Signal()
 
-    def showEvent(self, event):
-        self._timer.start(40)
-        super().showEvent(event)
+    def __init__(self, text: str = ""):
+        super().__init__()
+        self._text = text or ""
 
-    def hideEvent(self, event):
-        self._timer.stop()
-        super().hideEvent(event)
+    def text(self) -> str:
+        return self._text
 
-    def _tick(self):
-        self._angle = (self._angle + 24) % 360
-        self.update()
-
-    def paintEvent(self, event):
-        # The accent is read at paint time: no retheme wiring needed and the
-        # indicator always shows the current accent. Theme slots are hex
-        # strings, so a QColor has to be built here (QPen takes a color
-        # string only solo, without the width).
-        #
-        # Paint is guarded: a raise inside paintEvent poisons the whole
-        # backing store on Windows (cascading "painter not active" until
-        # restart), so the spinner must never contribute one.
-        try:
-            pen = QtGui.QPen(
-                QtGui.QColor(ColorThemeManager.instance().colors.accent), 2.5)
-            pen.setCapStyle(QtCore.Qt.PenCapStyle.RoundCap)
-            painter = QtGui.QPainter(self)
-            painter.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
-            painter.setPen(pen)
-            painter.drawArc(self.rect().adjusted(3, 3, -3, -3),
-                            self._angle * 16, 300 * 16)
-        except Exception:
-            logging.getLogger("GoldenNugget.gui").exception("loading spinner paint failed")
+    def setText(self, text: str) -> None:
+        text = text or ""
+        if text != self._text:
+            self._text = text
+            self.changed.emit()
 
 
-class PageLoadingSlot(QtWidgets.QWidget):
+class PageLoadingSlot(QmlPage):
     """Placeholder stack slot of a reserved page: spinner + Loading text.
 
     While a page is not built yet this is what the user sees on first
     navigation; the real page replaces it in the same slot (MainWindow.
     _finish_page_build) and stays cached there afterwards.
+
+    The view is ``page_loading.qml``; this page keeps the slot's public shape
+    (``label``) and replays the intro animation when the slot is first shown.
     """
 
-    SLIDE_PX = 16  # intro lift: the content slides up by this while fading in
+    SLIDE_PX = 16  # the intro lift, kept for callers of the old widget
 
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        # One animated wrapper: the slot centers it, and showEvent fades the
-        # wrapper in while it settles SLIDE_PX upward. The spinner is shared
-        # (keeps one QTimer) and the label sits inside the same wrapper.
-        self._body = QtWidgets.QWidget(self)
-        body_layout = QtWidgets.QVBoxLayout(self._body)
-        body_layout.setContentsMargins(0, 0, 0, 0)
-        body_layout.addWidget(_PageSpinner(), 0,
-                              QtCore.Qt.AlignmentFlag.AlignHCenter)
-        body_layout.addSpacing(10)
-        self.label = QtWidgets.QLabel(
+    def __init__(self, engine, parent=None):
+        self.label = _LoadingLabel(
             QCoreApplication.translate("Nugget", "Loading… Please Wait"))
-        # A styled QLabel is a styled-background widget and would paint a
-        # dark box over the themed page — keep it transparent (styling
-        # contract) and let the window-wide color rule pick the text color.
-        self.label.setStyleSheet("background-color: transparent;")
-        self.label.setAlignment(QtCore.Qt.AlignmentFlag.AlignHCenter)
-        body_layout.addWidget(self.label, 0,
-                              QtCore.Qt.AlignmentFlag.AlignHCenter)
-        layout = QtWidgets.QVBoxLayout(self)
-        layout.addStretch(1)
-        layout.addWidget(self._body, 0)
-        layout.addStretch(2)
+        super().__init__(engine, "page_loading.qml", parent=parent)
+        self._sync_label()
+        self.label.changed.connect(self._sync_label)
+        ColorThemeManager.instance().theme_changed.connect(self.apply_theme)
 
-    def showEvent(self, event):
-        super().showEvent(event)
-        # One event-loop pass so the layout has placed _body; the intro
+    def _sync_label(self) -> None:
+        root = self.item
+        if root is not None:
+            root.setProperty("loadingText", self.label.text())
+
+    def _reduce_motion(self) -> bool:
+        app = QtWidgets.QApplication.instance()
+        return bool(app.property("liquid_reduce_motion")) if app is not None else False
+
+    def on_shown(self):
+        super().on_shown()
+        # One event-loop pass so the view has been laid out; the intro then
         # animates from a true position, not (0, 0).
         QtCore.QTimer.singleShot(0, self._play_intro)
 
     def _play_intro(self):
-        """Let the loading content settle upward (no opacity effect: one that
-        sits over a 40 ms-updating spinner re-renders its source pixmap
-        mid-paint on Windows and poisons the backing store with
-        "painter not active" spam).
-
-        Uses the house ``animate`` helper, so the accessibility
-        ``liquid_reduce_motion`` switch plays it instantly.
-        """
-        from awesomeui.liquid.motion import animate
-        body = self._body
-        y = body.y()
-        body.move(QtCore.QPoint(0, y + self.SLIDE_PX))
-        animate(self, y + self.SLIDE_PX, y,
-                lambda value: body.move(QtCore.QPoint(0, round(value))),
-                duration=280)
+        root = self.item
+        if root is None:
+            return
+        root.setProperty("reduceMotion", self._reduce_motion())
+        try:
+            root.playIntro()
+        except RuntimeError:
+            return  # the window was torn down while the intro was queued
 
 
 class MainWindow(QtWidgets.QMainWindow, DeviceBarMixin, SettingsMixin,
@@ -217,7 +182,7 @@ class MainWindow(QtWidgets.QMainWindow, DeviceBarMixin, SettingsMixin,
         # 5 = statusbar, 6 = apply, 7 = springboard, 8 = internal, 9 = liquidglass,
         # 10 = icon themes, 11 = passcode themes, 12 = presets, 13 = community catalog,
         # 14 = tweak templates, 15 = supervision
-        self.ios_pages = QtWidgets.QStackedWidget(self)
+        self.ios_pages = PageStack(self)
         self.ios_pages.setStyleSheet(t("page_bg"))
         # Apply the window-wide stylesheet while the stack is still empty. Qt
         # re-polishes every descendant on setStyleSheet, so applying it after
@@ -259,9 +224,10 @@ class MainWindow(QtWidgets.QMainWindow, DeviceBarMixin, SettingsMixin,
 
         # Shared reusable header: one instance for every iOS subpage,
         # reconfigured on page change (title / back / right action).
-        from src.gui.liquid.navigation import LiquidNavBar
+        from src.gui.nav_bar import NavBar
 
-        self.ios_nav = LiquidNavBar("", on_back=self._go_back)
+        self.ios_nav = NavBar(self.ios_pages.qml_engine(), "", on_back=self._go_back)
+        self.ios_pages.mount_nav(self.ios_nav.item)
         self._ios_page_titles = {
             0: "GoldenNugget",
             1: QtCore.QCoreApplication.translate("Nugget", "Tweaks"),
@@ -319,35 +285,17 @@ class MainWindow(QtWidgets.QMainWindow, DeviceBarMixin, SettingsMixin,
         ios_root_layout = QtWidgets.QVBoxLayout(ios_root)
         ios_root_layout.setContentsMargins(0, 0, 0, 0)
         ios_root_layout.setSpacing(0)
-        # The header is one surface with the window (LiquidNavBar paints the
-        # page background itself), so the wrapper carries no inset: the old
-        # 8px margin existed only to give a floating glass panel room for its
-        # rounded corners.
-        nav_wrap = QtWidgets.QWidget(ios_root)
-        nav_wrap.setObjectName("iosNavWrap")
-        nav_wrap_layout = QtWidgets.QVBoxLayout(nav_wrap)
-        nav_wrap_layout.setContentsMargins(0, 0, 0, 0)
-        nav_wrap_layout.setSpacing(0)
-        nav_wrap_layout.addWidget(self.ios_nav)
-        ios_root_layout.addWidget(nav_wrap)
-        ios_root_hbox = QtWidgets.QHBoxLayout()
-        ios_root_hbox.setContentsMargins(0, 0, 0, 0)
-        ios_root_hbox.setSpacing(0)
-        ios_column = QtWidgets.QWidget(ios_root)
-        ios_column.setMaximumWidth(self.IOS_CONTENT_MAX_WIDTH)
-        ios_root_hbox.addStretch(0)
-        ios_root_hbox.addWidget(ios_column, 1)
-        ios_root_hbox.addStretch(0)
-        ios_column_layout = QtWidgets.QVBoxLayout(ios_column)
-        ios_column_layout.setContentsMargins(0, 0, 0, 0)
-        ios_column_layout.setSpacing(0)
-        ios_column_layout.addWidget(self.ios_pages, 1)
-        ios_root_layout.addLayout(ios_root_hbox, 1)
+        # The page stack spans the window; page content is centred and capped
+        # at IOS_CONTENT_MAX_WIDTH inside page_stack.qml, so the dock and the
+        # header are positioned against the window, not a centred column.
+        self.ios_pages.set_content_max_width(self.IOS_CONTENT_MAX_WIDTH)
+        ios_root_layout.addWidget(self.ios_pages, 1)
         # The dock's default layout is ours: the four main tweak pages.
         from src.gui.dock_layout import seed_default_dock_layout
         seed_default_dock_layout(self.settings)
-        from src.gui.liquid.dock import LiquidDock as BottomNavigation
-        self.bottom_navigation = BottomNavigation(self, ios_root)
+        from src.gui.dock import DockController
+        self.bottom_navigation = DockController(self)
+        self.ios_pages.mount_overlay(self.bottom_navigation.item)
 
         # One stack holds the iOS shell and the no-device placeholder; the
         # placeholder covers the whole surface until a supported device shows
@@ -440,7 +388,8 @@ class MainWindow(QtWidgets.QMainWindow, DeviceBarMixin, SettingsMixin,
         widget construction until something actually asks for it. The
         placeholder is the first-open loading screen (spinner + label).
         """
-        index = self.ios_pages.addWidget(PageLoadingSlot())
+        index = self.ios_pages.addWidget(
+            PageLoadingSlot(self.ios_pages.qml_engine()))
         self._lazy_pages[name] = (index, factory)
         self._page_names[index] = name
 
@@ -527,7 +476,17 @@ class MainWindow(QtWidgets.QMainWindow, DeviceBarMixin, SettingsMixin,
         try:
             self._build_lazy_page(name)
         except RuntimeError:
-            return  # window torn down while the build was queued
+            if not _shiboken_is_valid(self):
+                return  # window torn down while the build was queued
+            logging.getLogger("GoldenNugget.gui").exception(
+                "Page %s: deferred build failed", name)
+            import traceback
+
+            from src.gui.crash_ui import show_error_dialog
+            show_error_dialog(
+                f"Failed to load the {index} page ({name})",
+                traceback.format_exc())
+            return
         except Exception:
             # The build failing must never leave the loading screen in the
             # slot with no visible signal; surface it through the crash
@@ -669,7 +628,8 @@ class MainWindow(QtWidgets.QMainWindow, DeviceBarMixin, SettingsMixin,
         if _still_running(pairing_worker):
             terminating.append(QCoreApplication.translate("Nugget", "pairing reset"))
         if terminating:
-            reply = QtWidgets.QMessageBox.question(
+            from src.gui.dialogs.confirmation import ask_confirmation
+            confirmed = ask_confirmation(
                 self,
                 QCoreApplication.tr("Background device operation"),
                 QCoreApplication.translate(
@@ -678,10 +638,11 @@ class MainWindow(QtWidgets.QMainWindow, DeviceBarMixin, SettingsMixin,
                     "mid-write and leave the protective backup corrupted.\n\n"
                     "Close anyway?").replace(
                         "%1", " and ".join(terminating)),
-                QtWidgets.QMessageBox.Yes | QtWidgets.QMessageBox.Cancel,
-                QtWidgets.QMessageBox.StandardButton.Cancel,
+                QCoreApplication.translate("Nugget", "Close Anyway"),
+                destructive=True,
+                icon=":/icon/restore-warning.svg",
             )
-            if reply != QtWidgets.QMessageBox.StandardButton.Yes:
+            if not confirmed:
                 event.ignore()
                 return
             # User insisted: let the operation wind down on its own so the

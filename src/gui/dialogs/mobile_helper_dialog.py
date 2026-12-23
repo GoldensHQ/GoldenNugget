@@ -17,7 +17,6 @@ Device I/O rides background QThreads (one at a time); the IPA download rides
 Qt event-loop objects (QNetworkAccessManager). The mobile app reads the
 pairing file **at launch** — send it while the app is closed, then reopen it.
 """
-# QML-MIGRATION (host to be rewritten): content is QML; the QtWidgets host/chrome -> QtQuick/QML. See docs/QML_MIGRATION.md.
 
 
 from __future__ import annotations
@@ -39,22 +38,19 @@ from PySide6.QtCore import (
     Signal,
     Slot,
 )
-from PySide6.QtGui import QColor
 from PySide6.QtNetwork import QNetworkAccessManager, QNetworkReply, QNetworkRequest
-from PySide6.QtQuickWidgets import QQuickWidget
 from PySide6.QtWidgets import (
     QFileDialog,
     QInputDialog,
     QLineEdit,
     QMessageBox,
     QProgressDialog,
-    QVBoxLayout,
-    QWidget,
 )
 
 from src.devicemanagement import mobile_helper as mh
 from src.exceptions.nugget_exception import NuggetException
 from src.gui.dialogs.confirmation import ask_confirmation
+from src.gui.qml_support import QmlPage
 from src.gui.theme import ColorThemeManager
 from src.utils.paths import app_data_dir
 from src.utils.thread_affinity import pin_backend_thread
@@ -184,20 +180,20 @@ class _MobileHelperController(QObject):
         self._page.window._go_back()
 
 
-class IOSMobileHelperPage(QWidget):
+class IOSMobileHelperPage(QmlPage):
     """Install and pairing delivery."""
 
     _PROGRESS_RE = re.compile(r"PROGRESS (\d{1,3})")
     _STAGE_RE = re.compile(r"STAGE (\w+)")
 
     def __init__(self, window, parent=None):
-        super().__init__(parent)
         self.window = window
-        self.setWindowTitle(QCoreApplication.translate("Nugget", "GoldenNugget Mobile Helper"))
-        self.resize(560, 480)
 
         self._thread = None
-        self._nam = QNetworkAccessManager(self)
+        # Parentless until QmlPage's QObject base is initialized; adopted after
+        # super().__init__ (parenting it to ``self`` here raises RuntimeError
+        # on an uninitialized shiboken base and left the page on its spinner).
+        self._nam = QNetworkAccessManager()
         self._release_reply = None
         self._ipa_reply = None
         self._ipa_file = None
@@ -206,28 +202,17 @@ class IOSMobileHelperPage(QWidget):
         self._download_progress = None
         self._install_progress = None
 
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-
-        self._quick = QQuickWidget(self)
-        self._quick.setResizeMode(QQuickWidget.ResizeMode.SizeRootObjectToView)
-        self._quick.setClearColor(QColor(ColorThemeManager.instance().colors.bg_elevated))
-        layout.addWidget(self._quick)
-
-        self._controller = _MobileHelperController(self, parent=self._quick)
-
-        ctx = self._quick.rootContext()
-        c = ColorThemeManager.instance().colors
-        self._apply_theme_context(ctx, c)
-        ctx.setContextProperty("controller", self._controller)
-
-        qml_path = os.path.abspath(os.path.join(
-            os.path.dirname(__file__), "..", "qml", "mobile_helper.qml"))
-        self._quick.setSource(QUrl.fromLocalFile(qml_path))
-
+        self._controller = _MobileHelperController(self)
+        super().__init__(
+            window.ios_pages.qml_engine(),
+            "mobile_helper.qml",
+            {"controller": self._controller,
+             "themeBgElevated": ColorThemeManager.instance().colors.bg_elevated},
+            parent=parent,
+            clear_color="bg_elevated",
+        )
+        self._nam.setParent(self)
         ColorThemeManager.instance().theme_changed.connect(self._retheme)
-
-        self.resize(560, 480)
 
     # --- helpers ---
 
@@ -333,7 +318,7 @@ class IOSMobileHelperPage(QWidget):
             "Release {0} — {1} ({2} MB) will be downloaded from GitHub "
             "and installed on the iPhone.").format(
                 version, asset.get("name", "GoldenNuggetMobile.ipa"), mb_size)
-        return ask_confirmation(self,
+        return ask_confirmation(self.window,
                                 QCoreApplication.translate("Nugget", "Download GoldenNugget Mobile?"),
                                 message,
                                 confirm_text=QCoreApplication.translate("Nugget", "Download"))
@@ -344,7 +329,7 @@ class IOSMobileHelperPage(QWidget):
         self._ipa_response_size = asset.get("size", 0) or 0
         self._download_progress = QProgressDialog(
             QCoreApplication.translate("Nugget", "Downloading…"),
-            None, 0, max(1, self._ipa_response_size), self)
+            None, 0, max(1, self._ipa_response_size), self.window)
         self._download_progress.setWindowTitle(QCoreApplication.translate(
             "Nugget", "Downloading {0}").format(asset.get("name", "GoldenNuggetMobile.ipa")))
         self._download_progress.setCancelButton(None)
@@ -420,7 +405,7 @@ class IOSMobileHelperPage(QWidget):
 
     def _install_from_file(self):
         path, _ = QFileDialog.getOpenFileName(
-            self,
+            self.window,
             QCoreApplication.translate("Nugget", "Choose the GoldenNugget Mobile .ipa"),
             os.path.expanduser("~"),
             "iOS app (*.ipa)")
@@ -440,7 +425,7 @@ class IOSMobileHelperPage(QWidget):
         self._start_install(path)
 
     def _prompt_sign_method(self) -> str | None:
-        box = QMessageBox(self)
+        box = QMessageBox(self.window)
         box.setWindowTitle(QCoreApplication.translate("Nugget", "Sign this .ipa?"))
         box.setText(QCoreApplication.translate(
             "Nugget",
@@ -468,12 +453,12 @@ class IOSMobileHelperPage(QWidget):
     def _two_factor_prompt(self, request) -> str | None:
         if getattr(request, "is_sms", False):
             code, ok = QInputDialog.getText(
-                self, QCoreApplication.translate("Nugget", "Apple ID 2FA"),
+                self.window, QCoreApplication.translate("Nugget", "Apple ID 2FA"),
                 QCoreApplication.translate("Nugget", "Enter the SMS code:"),
                 QLineEdit.Normal, "")
         else:
             code, ok = QInputDialog.getText(
-                self, QCoreApplication.translate("Nugget", "Apple ID 2FA"),
+                self.window, QCoreApplication.translate("Nugget", "Apple ID 2FA"),
                 QCoreApplication.translate("Nugget", "Enter the code sent to your trusted devices:"),
                 QLineEdit.Normal, "")
         if not ok:
@@ -483,7 +468,7 @@ class IOSMobileHelperPage(QWidget):
 
     def _sign_ipa_with_apple_id(self, ipa_path: str) -> str | None:
         email, ok = QInputDialog.getText(
-            self, QCoreApplication.translate("Nugget", "Apple ID"),
+            self.window, QCoreApplication.translate("Nugget", "Apple ID"),
             QCoreApplication.translate("Nugget", "Apple ID email:"),
             QLineEdit.Normal, "")
         if not ok or not email.strip():
@@ -500,7 +485,7 @@ class IOSMobileHelperPage(QWidget):
                 except Exception:
                     stored = None
                 if stored:
-                    box = QMessageBox(self)
+                    box = QMessageBox(self.window)
                     box.setWindowTitle(QCoreApplication.translate("Nugget", "Apple ID"))
                     box.setText(QCoreApplication.translate(
                         "Nugget",
@@ -520,7 +505,7 @@ class IOSMobileHelperPage(QWidget):
 
         if password is None:
             pwd, ok = QInputDialog.getText(
-                self, QCoreApplication.translate("Nugget", "Apple ID"),
+                self.window, QCoreApplication.translate("Nugget", "Apple ID"),
                 QCoreApplication.translate("Nugget", "Password:"),
                 QLineEdit.Password, "")
             if not ok or not pwd:
@@ -570,22 +555,22 @@ class IOSMobileHelperPage(QWidget):
                     "in settings."))
             return None
         cert, _ = QFileDialog.getOpenFileName(
-            self, QCoreApplication.translate("Nugget", "Choose certificate (.p12/.pem)"),
+            self.window, QCoreApplication.translate("Nugget", "Choose certificate (.p12/.pem)"),
             os.path.expanduser("~"), "Certificate (*.p12 *.pem *.cer)")
         if not cert:
             return None
         key, _ = QFileDialog.getOpenFileName(
-            self, QCoreApplication.translate("Nugget", "Choose private key"),
+            self.window, QCoreApplication.translate("Nugget", "Choose private key"),
             os.path.expanduser("~"), "Private key (*.key *.pem)")
         if not key:
             return None
         prov, _ = QFileDialog.getOpenFileName(
-            self, QCoreApplication.translate("Nugget", "Choose provisioning profile"),
+            self.window, QCoreApplication.translate("Nugget", "Choose provisioning profile"),
             os.path.expanduser("~"), "Provisioning profile (*.mobileprovision)")
         if not prov:
             return None
         password, ok = QInputDialog.getText(
-            self, QCoreApplication.translate("Nugget", "Certificate password"),
+            self.window, QCoreApplication.translate("Nugget", "Certificate password"),
             QCoreApplication.translate("Nugget", "Password for the certificate (leave empty if none):"),
             QLineEdit.EchoMode.Password)
         if not ok:
@@ -606,7 +591,7 @@ class IOSMobileHelperPage(QWidget):
     def _start_install(self, ipa_path: str):
         self._install_progress = QProgressDialog(
             QCoreApplication.translate("Nugget", "Installing GoldenNugget Mobile…"),
-            None, 0, 100, self)
+            None, 0, 100, self.window)
         self._install_progress.setWindowTitle(QCoreApplication.translate(
             "Nugget", "Installing"))
         self._install_progress.setWindowModality(Qt.WindowModal)
@@ -705,7 +690,7 @@ class IOSMobileHelperPage(QWidget):
             # App missing — offer to save the record for a manual import. The
             # bytes are already in hand, so no device round-trip is needed.
             path, _ = QFileDialog.getSaveFileName(
-                self,
+                self.window,
                 QCoreApplication.translate(
                     "Nugget", "GoldenNugget Mobile is not installed — save the pairing file?"),
                 os.path.join(os.path.expanduser("~"), f"{self._udid()}.mobiledevicepairing"),
@@ -742,19 +727,10 @@ class IOSMobileHelperPage(QWidget):
             "badge": "#c62828",
         }
 
-    def _apply_theme_context(self, ctx, c):
-        ctx.setContextProperty("themeBgPrimary", c.bg_primary)
-        ctx.setContextProperty("themeBgSecondary", c.bg_secondary)
-        ctx.setContextProperty("themeBgElevated", c.bg_elevated)
-        ctx.setContextProperty("themeBgTertiary", c.bg_tertiary)
-        ctx.setContextProperty("themeTextPrimary", c.text_primary)
-        ctx.setContextProperty("themeTextSecondary", c.text_secondary)
-        ctx.setContextProperty("themeAccent", c.accent)
-        ctx.setContextProperty("themeBorder", c.border)
-        ctx.setContextProperty("themePalette", self._palette_from(c))
+    def _palette(self):
+        return self._palette_from(ColorThemeManager.instance().colors)
 
     def _retheme(self):
-        c = ColorThemeManager.instance().colors
-        ctx = self._quick.rootContext()
-        self._apply_theme_context(ctx, c)
-        self._quick.setClearColor(QColor(c.bg_elevated))
+        self.set_property(
+            "themeBgElevated", ColorThemeManager.instance().colors.bg_elevated)
+        self.apply_theme()

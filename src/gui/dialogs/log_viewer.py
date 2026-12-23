@@ -22,37 +22,34 @@ parsed back out of it, so rotated files and hand-edited ones still filter.
 Only the newest ``TAIL_BYTES`` are held, which keeps a multi-megabyte
 verbose session cheap to re-render every second.
 """
-# QML-MIGRATION (to be rewritten): QtWidgets UI -> QtQuick/QML. See docs/QML_MIGRATION.md.
 
 
 from __future__ import annotations
 
 import os
 
-from PySide6.QtCore import QT_TRANSLATE_NOOP, QCoreApplication, Qt, QTimer, QUrl
-from PySide6.QtGui import QDesktopServices, QFont, QFontDatabase
-from PySide6.QtWidgets import (
-    QDialog,
-    QHBoxLayout,
-    QLabel,
-    QPlainTextEdit,
-    QPushButton,
-    QVBoxLayout,
+from PySide6.QtCore import (
+    Property,
+    QT_TRANSLATE_NOOP,
+    QCoreApplication,
+    QObject,
+    QTimer,
+    QUrl,
+    Signal,
+    Slot,
 )
+from PySide6.QtGui import QDesktopServices, QFont, QFontDatabase
 
-from awesomeui.controls import _auto_retheme
-from awesomeui.liquid.choice_editor import GlassComboBox as QComboBox
-from awesomeui.liquid.controls import LiquidSwitch
 from src.controllers.nugget_logger import get_log_path
-from src.gui.theme import t
-from src.gui.widgets import IOSSearchField
+from src.gui.qml_support import QmlWindow
+from src.gui.theme.theme_manager import connect_visible_theme
 
 # Newest slice of the log that is ever held in memory. The rotating handler
 # writes up to 16 MiB per file, and the interesting part of a long session
 # (the failure and everything leading up to it) is always at the end.
 TAIL_BYTES = 1024 * 1024
 # Hard cap on rendered lines, so a pathological single-line record cannot
-# make setPlainText() crawl.
+# make the log view crawl.
 MAX_LINES = 20000
 
 # Level name -> numeric rank, matching logging's own levels. Only the four
@@ -139,124 +136,149 @@ def filter_lines(lines: list[str], min_rank: int, needle: str) -> list[str]:
     return out
 
 
-class LogViewerDialog(QDialog):
+class _LogViewerController(QObject):
+    """QML-facing log text, status line and actions."""
+
+    logTextChanged = Signal()
+    statusTextChanged = Signal()
+    followChanged = Signal()
+
+    def __init__(self, dialog: "LogViewerDialog"):
+        super().__init__()
+        self._dialog = dialog
+        self._log_text = ""
+        self._status = ""
+        self._follow = True
+
+    # ---------- properties ----------
+
+    @Property(str, notify=logTextChanged)
+    def logText(self):
+        return self._log_text
+
+    @Property(str, notify=statusTextChanged)
+    def statusText(self):
+        return self._status
+
+    @Property(bool, notify=followChanged)
+    def follow(self):
+        return self._follow
+
+    def set_log_text(self, text: str) -> None:
+        if text != self._log_text:
+            self._log_text = text
+            self.logTextChanged.emit()
+
+    def set_status(self, text: str) -> None:
+        if text != self._status:
+            self._status = text
+            self.statusTextChanged.emit()
+
+    def set_follow_value(self, checked: bool) -> None:
+        if bool(checked) != self._follow:
+            self._follow = bool(checked)
+            self.followChanged.emit()
+
+    # ---------- actions from QML ----------
+
+    @Slot(str)
+    def setSearch(self, text: str) -> None:
+        self._dialog._set_search(text)
+
+    @Slot(int)
+    def setLevel(self, index: int) -> None:
+        self._dialog._set_level(index)
+
+    @Slot(bool)
+    def setFollow(self, checked: bool) -> None:
+        self._dialog._on_follow_toggled(checked)
+
+    @Slot()
+    def reload(self) -> None:
+        self._dialog._reload()
+
+    @Slot()
+    def openFile(self) -> None:
+        self._dialog._open_file()
+
+    @Slot()
+    def openFolder(self) -> None:
+        self._dialog._open_folder()
+
+    @Slot()
+    def copyVisible(self) -> None:
+        self._dialog._copy_visible()
+
+    @Slot()
+    def exportDiagnostics(self) -> None:
+        self._dialog._export_diagnostics()
+
+    @Slot()
+    def closeDialog(self) -> None:
+        self._dialog.accept()
+
+
+class LogViewerDialog(QmlWindow):
     """Modal viewer for the session log, with a level filter and search."""
 
     REFRESH_MS = 1000
 
     def __init__(self, parent=None):
-        super().__init__(parent)
-        self.setWindowTitle(QCoreApplication.translate("Nugget", "Application Log"))
-        self.setModal(True)
-        self.resize(900, 620)
-        self.setMinimumSize(520, 360)
-
         self._path = get_log_path()
         self._offset = 0
         self._buffer = ""
+        self._search_text = ""
+        self._level_rank = 0
+        self._controller = _LogViewerController(self)
 
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(20, 18, 20, 18)
-        layout.setSpacing(12)
-
-        title = QLabel(QCoreApplication.translate("Nugget", "Application Log"), self)
-        title.setObjectName("logViewerTitle")
-        layout.addWidget(title)
-
-        path_lbl = QLabel(self._path, self)
-        path_lbl.setObjectName("logViewerPath")
-        # selectable so the path can be copied straight into a bug report
-        path_lbl.setTextInteractionFlags(Qt.TextSelectableByMouse)
-        path_lbl.setWordWrap(True)
-        layout.addWidget(path_lbl)
-
-        filters = QHBoxLayout()
-        filters.setSpacing(8)
-
-        self._search = IOSSearchField(self)
-        self._search.setPlaceholderText(QCoreApplication.translate("Nugget", "Search log..."))
-        self._search.textChanged.connect(self._reapply)
-        filters.addWidget(self._search, 1)
-
-        self._level_combo = QComboBox(self)
-        for label, rank in _LEVEL_CHOICES:
-            self._level_combo.addItem(
-                QCoreApplication.translate("Nugget", label), rank)
-        self._level_combo.setCurrentIndex(0)
-        self._level_combo.currentIndexChanged.connect(self._reapply)
-        filters.addWidget(self._level_combo)
-
-        self._follow = LiquidSwitch(True, self)
-        self._follow.setToolTip(
-            QCoreApplication.translate("Nugget", "Keep scrolling to the newest lines as they are written"))
-        self._follow.toggled.connect(self._on_follow_toggled)
-        follow_box = QHBoxLayout()
-        follow_box.setContentsMargins(4, 0, 0, 0)
-        follow_box.setSpacing(6)
-        follow_lbl = QLabel(QCoreApplication.translate("Nugget", "Live"), self)
-        follow_box.addWidget(follow_lbl)
-        follow_box.addWidget(self._follow)
-        filters.addLayout(follow_box)
-
-        layout.addLayout(filters)
-
-        self._view = QPlainTextEdit(self)
-        self._view.setReadOnly(True)
-        self._view.setLineWrapMode(QPlainTextEdit.NoWrap)
-        self._view.setPlaceholderText(QCoreApplication.translate("Nugget", "No log output yet."))
-        # fixed pitch so the pipe-separated columns line up; set here instead
-        # of in the stylesheet because styles.py names no font family
-        self._view.setFont(_monospace_font())
-        layout.addWidget(self._view, 1)
-
-        self._status = QLabel("", self)
-        self._status.setObjectName("logViewerStatus")
-        layout.addWidget(self._status)
-
-        buttons = QHBoxLayout()
-        buttons.setSpacing(8)
-
-        refresh_btn = QPushButton(QCoreApplication.translate("Nugget", "Reload"), self)
-        refresh_btn.setToolTip(QCoreApplication.translate("Nugget", "Re-read the log from the beginning"))
-        refresh_btn.clicked.connect(self._reload)
-        buttons.addWidget(refresh_btn)
-
-        open_btn = QPushButton(QCoreApplication.translate("Nugget", "Open File"), self)
-        open_btn.setToolTip(QCoreApplication.translate("Nugget", "Open the log in your default text editor"))
-        open_btn.clicked.connect(self._open_file)
-        buttons.addWidget(open_btn)
-
-        folder_btn = QPushButton(QCoreApplication.translate("Nugget", "Open Folder"), self)
-        folder_btn.setToolTip(QCoreApplication.translate("Nugget", "Open the folder holding the log"))
-        folder_btn.clicked.connect(self._open_folder)
-        buttons.addWidget(folder_btn)
-
-        copy_btn = QPushButton(QCoreApplication.translate("Nugget", "Copy Visible"), self)
-        copy_btn.setToolTip(QCoreApplication.translate("Nugget", "Copy the lines currently shown to the clipboard"))
-        copy_btn.clicked.connect(self._copy_visible)
-        buttons.addWidget(copy_btn)
-
-        diagnostics_btn = QPushButton(QCoreApplication.translate('Nugget', 'Export Diagnostics'), self)
-        diagnostics_btn.clicked.connect(self._export_diagnostics)
-        buttons.addWidget(diagnostics_btn)
-
-        buttons.addStretch(1)
-
-        close_btn = QPushButton(QCoreApplication.translate("Nugget", "Close"), self)
-        close_btn.setObjectName("logViewerPrimary")
-        close_btn.setDefault(True)
-        close_btn.clicked.connect(self.accept)
-        buttons.addWidget(close_btn)
-
-        layout.addLayout(buttons)
+        level_labels = [
+            QCoreApplication.translate("Nugget", label)
+            for label, _ in _LEVEL_CHOICES
+        ]
+        level_ranks = [rank for _, rank in _LEVEL_CHOICES]
+        super().__init__(
+            "log_viewer.qml",
+            {
+                "logViewerController": self._controller,
+                "titleText": QCoreApplication.translate("Nugget", "Application Log"),
+                "pathText": self._path,
+                "searchPlaceholder": QCoreApplication.translate("Nugget", "Search log..."),
+                "levelLabels": level_labels,
+                "levelRanks": level_ranks,
+                "liveText": QCoreApplication.translate("Nugget", "Live"),
+                "followTooltip": QCoreApplication.translate(
+                    "Nugget", "Keep scrolling to the newest lines as they are written"),
+                "emptyText": QCoreApplication.translate("Nugget", "No log output yet."),
+                "monoFamily": _monospace_font().family(),
+                "reloadText": QCoreApplication.translate("Nugget", "Reload"),
+                "reloadTooltip": QCoreApplication.translate(
+                    "Nugget", "Re-read the log from the beginning"),
+                "openFileText": QCoreApplication.translate("Nugget", "Open File"),
+                "openFileTooltip": QCoreApplication.translate(
+                    "Nugget", "Open the log in your default text editor"),
+                "openFolderText": QCoreApplication.translate("Nugget", "Open Folder"),
+                "openFolderTooltip": QCoreApplication.translate(
+                    "Nugget", "Open the folder holding the log"),
+                "copyText": QCoreApplication.translate("Nugget", "Copy Visible"),
+                "copyTooltip": QCoreApplication.translate(
+                    "Nugget", "Copy the lines currently shown to the clipboard"),
+                "diagnosticsText": QCoreApplication.translate("Nugget", "Export Diagnostics"),
+                "closeText": QCoreApplication.translate("Nugget", "Close"),
+            },
+            parent=parent,
+            title=QCoreApplication.translate("Nugget", "Application Log"),
+            size=(900, 620),
+            clear_color="bg_primary",
+        )
+        self.setMinimumSize(520, 360)
+        self.setObjectName("logViewer")
+        connect_visible_theme(self)
 
         self._timer = QTimer(self)
         self._timer.setInterval(self.REFRESH_MS)
         self._timer.timeout.connect(self._tick)
         self._timer.start()
 
-        self._retheme()
-        _auto_retheme(self)
         self.reload()
 
     # ---- data ------------------------------------------------------------
@@ -298,9 +320,7 @@ class LogViewerDialog(QDialog):
         self._render(self._buffer.splitlines()[-MAX_LINES:])
 
     def _render(self, lines: list[str]):
-        shown = filter_lines(
-            lines, self._level_combo.currentData() or 0,
-            self._search.text())
+        shown = filter_lines(lines, self._level_rank, self._search_text)
         text = "\n".join(shown)
         old_text = getattr(self, "_rendered_text", None)
         self._last_shown = len(shown)
@@ -308,19 +328,18 @@ class LogViewerDialog(QDialog):
         if text == old_text:
             self._update_status(len(shown))
             return
-
-        bar = self._view.verticalScrollBar()
-        # Sticking to the bottom is the terminal behaviour and is what the
-        # "Live" switch promises; anyone who scrolled up keeps their place.
-        at_bottom = bar.value() >= bar.maximum() - 2
-        if old_text and text.startswith(old_text + "\n"):
-            self._view.appendPlainText(text[len(old_text) + 1:])
-        else:
-            self._view.setPlainText(text)
         self._rendered_text = text
-        if at_bottom:
-            bar.setValue(bar.maximum())
+        self._controller.set_log_text(text)
         self._update_status(len(shown))
+
+    def _set_search(self, text: str):
+        self._search_text = text or ""
+        self._reapply()
+
+    def _set_level(self, index: int):
+        if 0 <= index < len(_LEVEL_CHOICES):
+            self._level_rank = _LEVEL_CHOICES[index][1]
+        self._reapply()
 
     def _reapply(self):
         """Level/search changed: re-filter what is already buffered."""
@@ -338,19 +357,18 @@ class LogViewerDialog(QDialog):
         else:
             status = QCoreApplication.translate("Nugget", "Empty log  -  {0} KB on disk").format(
                 f"{size // 1024:,}")
-        self._status.setText(status)
+        self._controller.set_status(status)
 
     # ---- actions ---------------------------------------------------------
 
     def _on_follow_toggled(self, checked: bool):
         # "Live" owns the poll: off means the view only changes when the user
         # asks for it, so a long session does not keep repainting.
+        self._controller.set_follow_value(checked)
         if not checked:
             self._timer.stop()
             return
         self._tick()
-        bar = self._view.verticalScrollBar()
-        bar.setValue(bar.maximum())
         self._timer.start()
 
     def _reload(self):
@@ -358,16 +376,18 @@ class LogViewerDialog(QDialog):
 
     def _copy_visible(self):
         from PySide6.QtWidgets import QApplication
-        text = self._view.toPlainText()
+        text = getattr(self, "_rendered_text", "") or ""
         QApplication.clipboard().setText(text)
-        self._status.setText(QCoreApplication.translate("Nugget", "Copied {0} lines to the clipboard").format(
-            f"{len(text.splitlines()):,}"))
+        self._controller.set_status(
+            QCoreApplication.translate("Nugget", "Copied {0} lines to the clipboard").format(
+                f"{len(text.splitlines()):,}"))
 
     def _open_file(self):
         if os.path.exists(self._path):
             QDesktopServices.openUrl(QUrl.fromLocalFile(self._path))
         else:
-            self._status.setText(QCoreApplication.translate("Nugget", "Log file not found yet."))
+            self._controller.set_status(
+                QCoreApplication.translate("Nugget", "Log file not found yet."))
 
     def _open_folder(self):
         folder = os.path.dirname(self._path) or "."
@@ -376,7 +396,7 @@ class LogViewerDialog(QDialog):
     # ---- lifecycle -------------------------------------------------------
 
     def _retheme(self):
-        self.setStyleSheet(t("log_viewer"))
+        self.apply_theme()
 
     def reject(self):
         self._timer.stop()

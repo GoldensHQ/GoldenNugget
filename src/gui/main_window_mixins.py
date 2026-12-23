@@ -5,7 +5,7 @@ the apply/reset flow. Each mixin only reaches ``self`` attributes that
 ``class MainWindow(QtWidgets.QMainWindow, DeviceBarMixin, SettingsMixin,
 NavigationMixin, ApplyMixin)``.
 """
-# QML-MIGRATION (to be rewritten): QtWidgets UI -> QtQuick/QML. See docs/QML_MIGRATION.md.
+# QML-MIGRATION (host to be rewritten): content is QML; the QtWidgets host/chrome -> QtQuick/QML. See docs/QML_MIGRATION.md.
 
 
 import os
@@ -23,9 +23,9 @@ from src.devicemanagement.device_capabilities import device_text
 from src.devicemanagement.progress_status import is_waiting_after_reboot
 from src.gui.autosave import AutosaveMixin
 from src.gui.dialogs.reset_dialog import ResetDialog
-from src.gui.ios.tweaks import _hidden_feature_names
 from src.gui.logger import get_logger
 from src.gui.notifications import notify
+from src.gui.qml_support import QmlWindow
 from src.gui.theme import ColorThemeManager
 from src.gui.thread_workers.apply_worker import (
     ApplyAlertMessage,
@@ -35,6 +35,7 @@ from src.gui.thread_workers.apply_worker import (
     set_sudo_pwd,
 )
 from src.gui.widgets import IOSCollapsibleSection
+from src.tweaks.hidden import current_hidden_feature_names as _hidden_feature_names
 from src.tweaks.tweaks import TweakID, tweaks
 from src.utils.alerts import AlertIcon
 
@@ -68,6 +69,239 @@ def _right_action_list(entry):
     if isinstance(entry[0], str):
         return (entry,)
     return tuple(entry)
+
+
+#: Icons the shell message dialog uses per message kind.
+_MESSAGE_ICONS = {
+    "info": ":/icon/questionmark.circle.svg",
+    "question": ":/icon/questionmark.circle.svg",
+    "warning": ":/icon/restore-warning.svg",
+    "critical": ":/icon/restore-warning.svg",
+}
+
+
+class _ShellMessageController(QtCore.QObject):
+    """QML-facing state of ``shell_message.qml`` (see ``_ShellMessage``)."""
+
+    changed = QtCore.Signal()
+    chosen = QtCore.Signal(int)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._title = ""
+        self._text = ""
+        self._informative = ""
+        self._detail = ""
+        self._detail_open = False
+        self._icon_url = ""
+        self._buttons: list[dict] = []
+        self._check_text = ""
+        self._check_checked = False
+        self._input_label = ""
+        self._input_text = ""
+        self._input_password = False
+        self.cancel_index = -1
+
+    # ---- properties ------------------------------------------------------
+
+    @QtCore.Property(str, notify=changed)
+    def title(self):
+        return self._title
+
+    @QtCore.Property(str, notify=changed)
+    def text(self):
+        return self._text
+
+    @QtCore.Property(str, notify=changed)
+    def informative(self):
+        return self._informative
+
+    @QtCore.Property(str, notify=changed)
+    def detail(self):
+        return self._detail
+
+    @QtCore.Property(bool, notify=changed)
+    def detailOpen(self):
+        return self._detail_open
+
+    @QtCore.Property(str, notify=changed)
+    def iconUrl(self):
+        return self._icon_url
+
+    @QtCore.Property(str, notify=changed)
+    def buttonsJson(self):
+        import json
+        return json.dumps(self._buttons)
+
+    @QtCore.Property(str, notify=changed)
+    def checkText(self):
+        return self._check_text
+
+    @QtCore.Property(bool, notify=changed)
+    def checkVisible(self):
+        return bool(self._check_text)
+
+    @QtCore.Property(bool, notify=changed)
+    def checkChecked(self):
+        return self._check_checked
+
+    @QtCore.Property(bool, notify=changed)
+    def inputVisible(self):
+        return bool(self._input_label)
+
+    @QtCore.Property(str, notify=changed)
+    def inputLabel(self):
+        return self._input_label
+
+    @QtCore.Property(bool, notify=changed)
+    def inputPassword(self):
+        return self._input_password
+
+    # ---- slots -----------------------------------------------------------
+
+    @QtCore.Slot(int)
+    def choose(self, index: int) -> None:
+        self.chosen.emit(int(index))
+
+    @QtCore.Slot()
+    def cancel(self) -> None:
+        self.chosen.emit(self.cancel_index)
+
+    @QtCore.Slot()
+    def acceptDefault(self) -> None:
+        default = next((i for i, item in enumerate(self._buttons)
+                        if item.get("default")), 0)
+        self.chosen.emit(default)
+
+    @QtCore.Slot()
+    def toggleDetail(self) -> None:
+        self._detail_open = not self._detail_open
+        self.changed.emit()
+
+    @QtCore.Slot(bool)
+    def setChecked(self, checked: bool) -> None:
+        self._check_checked = bool(checked)
+        self.changed.emit()
+
+    @QtCore.Slot(str)
+    def setInputText(self, text: str) -> None:
+        self._input_text = text or ""
+
+
+class _ShellMessage(QmlWindow):
+    """One generic message prompt, drawn by ``shell_message.qml``.
+
+    ``buttons`` is a sequence of labels / ``(label, danger)`` / dicts with
+    ``label``, ``danger`` and ``default``. After :meth:`exec` the chosen button
+    index is in :attr:`choice` (-1 when dismissed by Escape), the checkbox in
+    :attr:`checked` and the text field in :attr:`input_text`.
+    """
+
+    def __init__(self, parent, *, title: str, text: str, informative: str = "",
+                 detail: str = "", icon: str = "info", buttons=("OK",),
+                 check_text: str = "", input_label: str = "",
+                 password: bool = False, default_index: int | None = None,
+                 cancel_index: int = -1):
+        self._controller = _ShellMessageController()
+        self._controller._title = title or ""
+        self._controller._text = text or ""
+        self._controller._informative = informative or ""
+        self._controller._detail = detail or ""
+        self._controller._check_text = check_text or ""
+        self._controller._input_label = input_label or ""
+        self._controller._input_password = bool(password)
+        self._controller.cancel_index = cancel_index
+        normalized = []
+        for item in buttons:
+            if isinstance(item, str):
+                normalized.append({"label": item})
+            elif isinstance(item, (tuple, list)):
+                label, danger = (item + (False,))[:2] if len(item) < 2 else item[:2]
+                normalized.append({"label": label, "danger": bool(danger)})
+            else:
+                normalized.append(dict(item))
+        if default_index is not None and 0 <= default_index < len(normalized):
+            normalized[default_index]["default"] = True
+        elif normalized:
+            normalized[0]["default"] = True
+        self._controller._buttons = normalized
+        path = _MESSAGE_ICONS.get(icon, "")
+        if path:
+            colors = ColorThemeManager.instance().colors
+            color = colors.error if icon == "critical" else (
+                colors.warning if icon == "warning" else colors.text_primary)
+            from src.gui.qml_support import QmlIcons
+            self._controller._icon_url = QmlIcons().url(path, color, 28)
+        self.choice = -1
+        self._controller.chosen.connect(self._on_chosen)
+        super().__init__("shell_message.qml",
+                         {"dialogController": self._controller},
+                         parent=parent, title=title, size=(560, 380),
+                         clear_color="bg")
+
+    def _on_chosen(self, index: int) -> None:
+        self.choice = int(index)
+        self.done(self.choice)
+
+    @property
+    def checked(self) -> bool:
+        return self._controller._check_checked
+
+    @property
+    def input_text(self) -> str:
+        return self._controller._input_text
+
+
+def _show_message(parent, **kwargs) -> _ShellMessage:
+    """Build, run and return a :class:`_ShellMessage`."""
+    dialog = _ShellMessage(parent, **kwargs)
+    dialog.exec()
+    dialog.deleteLater()
+    return dialog
+
+
+class _ProgressController(QtCore.QObject):
+    """QML-facing state of ``progress_dialog.qml``."""
+
+    changed = QtCore.Signal()
+
+    def __init__(self, title: str, label: str, parent=None):
+        super().__init__(parent)
+        self._title = title or ""
+        self._label = label or ""
+
+    @QtCore.Property(str, notify=changed)
+    def title(self):
+        return self._title
+
+    @QtCore.Property(str, notify=changed)
+    def label(self):
+        return self._label
+
+    @QtCore.Property(bool, constant=True)
+    def reduceMotion(self):
+        app = QtWidgets.QApplication.instance()
+        return bool(app.property("liquid_reduce_motion")) if app is not None else False
+
+    def set_label(self, text: str) -> None:
+        self._label = text or ""
+        self.changed.emit()
+
+
+class _ProgressWindow(QmlWindow):
+    """Indeterminate progress window, drawn by ``progress_dialog.qml``."""
+
+    def __init__(self, parent, *, title: str, label: str = ""):
+        self._controller = _ProgressController(title, label)
+        super().__init__("progress_dialog.qml",
+                         {"progressController": self._controller},
+                         parent=parent, title=title, size=(440, 190),
+                         clear_color="bg")
+
+    def setLabelText(self, text: str) -> None:
+        self._controller.set_label(text)
+
+
 
 
 if TYPE_CHECKING:
@@ -270,35 +504,33 @@ class DeviceBarMixin(_WindowBase):
         def _show():
             self._mobile_promo_shown = True
             # singleShot belongs to the app, not this window: closing the app
-            # within the 800 ms window would build a QMessageBox on a deleted
+            # within the 800 ms window would build a dialog on a deleted
             # C++ object and crash through the handler.
             if not _shiboken_is_valid(self):
                 return
-            dialog = QtWidgets.QMessageBox(self)
-            dialog.setWindowTitle(QCoreApplication.translate("Nugget", "GoldenNugget Mobile"))
-            dialog.setIcon(QtWidgets.QMessageBox.Information)
-            dialog.setText(QCoreApplication.translate(
-                "Nugget",
-                "Did you know that GoldenNugget has a mobile version?\n\n"
-                "You can use it right on your iPhone without even touching "
-                "the PC."))
-            install_btn = dialog.addButton(
-                QCoreApplication.translate("Nugget", "Install"),
-                QtWidgets.QMessageBox.AcceptRole)
-            dialog.addButton(
-                QCoreApplication.translate("Nugget", "Later"),
-                QtWidgets.QMessageBox.RejectRole)
-            never_btn = dialog.addButton(
-                QCoreApplication.translate("Nugget", "Don't show me this again"),
-                QtWidgets.QMessageBox.ActionRole)
-            dialog.setDefaultButton(install_btn)
-            dialog.exec()
-            clicked = dialog.clickedButton()
-            if clicked is never_btn:
+            dialog = _show_message(
+                self,
+                title=QCoreApplication.translate("Nugget", "GoldenNugget Mobile"),
+                text=QCoreApplication.translate(
+                    "Nugget",
+                    "Did you know that GoldenNugget has a mobile version?\n\n"
+                    "You can use it right on your iPhone without even touching "
+                    "the PC."),
+                icon="info",
+                buttons=(
+                    (QCoreApplication.translate("Nugget", "Install"), False),
+                    (QCoreApplication.translate("Nugget", "Later"), False),
+                    (QCoreApplication.translate(
+                        "Nugget", "Don't show me this again"), False),
+                ),
+                default_index=0,
+                cancel_index=1,
+            )
+            if dialog.choice == 2:
                 self.settings.setValue("mobile_helper/promo_dismissed", True)
                 self.settings.sync()
                 return
-            if clicked is install_btn:
+            if dialog.choice == 0:
                 self.show_ios_page(16)
 
         # Let the shell finish re-drawing around the new device first; the
@@ -433,19 +665,18 @@ class DeviceBarMixin(_WindowBase):
         if not is_ios_beta_build(ver, build):
             return
         self._dev_beta_warning_shown = True
-        # Keep the same standard warning dialog shape used previously by
-        # alert_message; only the optional persistent checkbox is new.
-        dialog = QtWidgets.QMessageBox()
-        dialog.setIcon(QtWidgets.QMessageBox.Warning)
-        dialog.setWindowTitle(self.tr("Warning"))
-        dialog.setText(device_text(self.tr(
-            "Warning: You are running an iOS beta build ({0}).\n\n"
-            "This has been known to cause problems and potentially lead to bootloops.\n\n"
-            "Use at your own risk!").format(f"{ver} ({build})"),
-            self.device_manager.get_current_device_model()))
-        dialog.setCheckBox(QtWidgets.QCheckBox(self.tr("Don't show this warning again"), dialog))
-        dialog.exec()
-        if dialog.checkBox().isChecked():
+        dialog = _show_message(
+            self,
+            title=self.tr("Warning"),
+            text=device_text(self.tr(
+                "Warning: You are running an iOS beta build ({0}).\n\n"
+                "This has been known to cause problems and potentially lead to bootloops.\n\n"
+                "Use at your own risk!").format(f"{ver} ({build})"),
+                self.device_manager.get_current_device_model()),
+            icon="warning",
+            check_text=self.tr("Don't show this warning again"),
+        )
+        if dialog.checked:
             self.settings.setValue("hide_dev_beta_warning", True)
             self.settings.sync()
 
@@ -872,6 +1103,8 @@ class NavigationMixin(_WindowBase):
             self._slide_page_in(page, from_left=index == self.HOME_PAGE)
 
     def _slide_page_in(self, page, from_left=False):
+        if not isinstance(page, QtWidgets.QWidget):
+            return
         y = page.y()
         if page.width() <= 0 or page.height() <= 0:
             page.move(QtCore.QPoint(0, y))
@@ -1048,11 +1281,12 @@ class ApplyMixin(_WindowBase):
         and the dialog re-opens with the fresh date.
         """
         if not self.device_manager.get_current_device_udid():
-            QtWidgets.QMessageBox.warning(
+            _show_message(
                 self,
-                QCoreApplication.translate("Nugget", "No iPhone connected"),
-                QCoreApplication.translate(
-                    "Nugget", "Connect and unlock an iPhone before applying tweaks."))
+                title=QCoreApplication.translate("Nugget", "No iPhone connected"),
+                text=QCoreApplication.translate(
+                    "Nugget", "Connect and unlock an iPhone before applying tweaks."),
+                icon="warning")
             return False
         liquid = getattr(self, 'liquid', None)
         if liquid is not None and liquid.restore._confirming:
@@ -1061,13 +1295,14 @@ class ApplyMixin(_WindowBase):
         while True:
             lines, total = self._build_apply_summary()
             if not lines:
-                QtWidgets.QMessageBox.information(
+                _show_message(
                     self,
-                    QCoreApplication.translate("Nugget", "Nothing to apply"),
-                    QCoreApplication.translate(
+                    title=QCoreApplication.translate("Nugget", "Nothing to apply"),
+                    text=QCoreApplication.translate(
                         "Nugget",
                         "No tweaks, daemons, wallpapers or templates are enabled. "
-                        "Enable something first."))
+                        "Enable something first."),
+                    icon="info")
                 return False
             if cache_enabled:
                 cache_line = self._backup_cache_summary_line()
@@ -1253,28 +1488,26 @@ class ApplyMixin(_WindowBase):
 
     def _confirm_tweak_conflicts(self):
         from src.controllers.tweak_conflicts import current_conflicts
-        from src.gui.theme import t
         conflicts = current_conflicts(self.device_manager)
         if not conflicts:
             return True
-        dialog = QtWidgets.QMessageBox(self)
-        dialog.setStyleSheet(t("confirm_dialog"))
-        dialog.setIcon(QtWidgets.QMessageBox.Warning)
-        dialog.setWindowTitle(QCoreApplication.translate("TweakConflicts", "Conflicting tweaks"))
-        dialog.setText(QCoreApplication.translate(
-            "TweakConflicts", "Some selected tweaks contradict or overwrite each other. "
-            "Return to the list to change your selection, or continue with the current selection."))
-        dialog.setInformativeText("\n\n".join(item.description() for item in conflicts[:5]))
-        dialog.setDetailedText("\n\n".join(item.description() for item in conflicts))
-        back = dialog.addButton(QCoreApplication.translate("TweakConflicts", "Review selection"),
-                                QtWidgets.QMessageBox.RejectRole)
-        proceed = dialog.addButton(QCoreApplication.translate("TweakConflicts", "Continue anyway"),
-                                   QtWidgets.QMessageBox.AcceptRole)
-        proceed.setObjectName("cancelBtn")
-        dialog.setDefaultButton(back)
-        dialog.setEscapeButton(back)
-        dialog.exec()
-        return dialog.clickedButton() is proceed
+        dialog = _show_message(
+            self,
+            title=QCoreApplication.translate("TweakConflicts", "Conflicting tweaks"),
+            text=QCoreApplication.translate(
+                "TweakConflicts", "Some selected tweaks contradict or overwrite each other. "
+                "Return to the list to change your selection, or continue with the current selection."),
+            informative="\n\n".join(item.description() for item in conflicts[:5]),
+            detail="\n\n".join(item.description() for item in conflicts),
+            icon="warning",
+            buttons=(
+                (QCoreApplication.translate("TweakConflicts", "Review selection"), False),
+                (QCoreApplication.translate("TweakConflicts", "Continue anyway"), False),
+            ),
+            default_index=0,
+            cancel_index=0,
+        )
+        return dialog.choice == 1
 
     def _show_apply_preview(self, parent):
         from src.controllers.apply_preview import load_preview, safe_capture_preview
@@ -1326,22 +1559,19 @@ class ApplyMixin(_WindowBase):
         from src.gui.thread_workers.apply_worker import CacheUpdateThread
         udid = self.device_manager.get_current_device_udid()
         if not udid:
-            QtWidgets.QMessageBox.information(
+            _show_message(
                 self,
-                QCoreApplication.translate("Nugget", "Update Cache"),
-                QCoreApplication.translate(
-                    "Nugget", "No device is selected. Connect your device first."))
+                title=QCoreApplication.translate("Nugget", "Update Cache"),
+                text=QCoreApplication.translate(
+                    "Nugget", "No device is selected. Connect your device first."),
+                icon="info")
             return False
         worker = CacheUpdateThread(manager=self.device_manager)
         self._cache_update_thread = worker  # keep a strong ref while running
-        prog = QtWidgets.QProgressDialog(
-            QCoreApplication.translate(
-                "Nugget", "Updating backup cache..."),
-            "", 0, 0, self)
-        prog.setWindowTitle(QCoreApplication.translate("Nugget", "Update Cache"))
-        prog.setWindowModality(QtCore.Qt.WindowModal)
-        prog.setCancelButton(None)
-        prog.setMinimumDuration(0)
+        prog = _ProgressWindow(
+            self,
+            title=QCoreApplication.translate("Nugget", "Update Cache"),
+            label=QCoreApplication.translate("Nugget", "Updating backup cache..."))
         result = [False]
 
         def _on_progress(txt):
@@ -1349,7 +1579,7 @@ class ApplyMixin(_WindowBase):
 
         def _on_finish(ok: bool, _err: str):
             result[0] = ok
-            prog.close()
+            prog.done(0)
 
         worker.progress.connect(_on_progress)
         worker.finished_with_result.connect(_on_finish)
@@ -1366,16 +1596,24 @@ class ApplyMixin(_WindowBase):
             self.show_ios_page(6)
             return
         if not self.device_manager.get_current_device_udid():
-            QtWidgets.QMessageBox.information(
-                self, QCoreApplication.translate("Nugget", "No device connected"),
-                QCoreApplication.translate("Nugget", "Connect a device before applying or removing tweaks."))
+            _show_message(
+                self,
+                title=QCoreApplication.translate("Nugget", "No device connected"),
+                text=QCoreApplication.translate(
+                    "Nugget", "Connect a device before applying or removing tweaks."),
+                icon="info")
             return
         if self._defer_until_posterboard_ready("apply", lambda: self.apply_changes(reset_pages)):
             return
         if getattr(self, "_posterboard_selection_error", ""):
-            QtWidgets.QMessageBox.warning(self, self.tr("Device configuration unavailable"),
-                self.tr("The saved wallpaper configuration could not be read. Reconnect the device before applying changes.")
-                + "\n\n" + self._posterboard_selection_error)
+            _show_message(
+                self,
+                title=self.tr("Device configuration unavailable"),
+                text=self.tr(
+                    "The saved wallpaper configuration could not be read. "
+                    "Reconnect the device before applying changes.")
+                    + "\n\n" + self._posterboard_selection_error,
+                icon="warning")
             return
         if not self.apply_in_progress:
             # Applies (not resets) get a what-will-change summary first.
@@ -1401,9 +1639,17 @@ class ApplyMixin(_WindowBase):
         if alert is None:
             # do sudo dialog input
             get_sudo_pwd() # clear if it is already there
-            pwd, ok = QtWidgets.QInputDialog.getText(None, QCoreApplication.translate("Nugget", "Enter Sudo Password"), QCoreApplication.translate("Nugget", "Enter Your Computer's Password:"), QtWidgets.QLineEdit.Password, "")
-            if ok and pwd:
-                set_sudo_pwd(pwd)
+            dialog = _show_message(
+                None,
+                title=QCoreApplication.translate("Nugget", "Enter Sudo Password"),
+                text=QCoreApplication.translate("Nugget", "Enter Your Computer's Password:"),
+                input_label=QCoreApplication.translate("Nugget", "Password"),
+                password=True,
+                buttons=(QCoreApplication.translate("Nugget", "OK"),
+                         QCoreApplication.translate("Nugget", "Cancel")),
+                cancel_index=1)
+            if dialog.choice == 0 and dialog.input_text:
+                set_sudo_pwd(dialog.input_text)
             return
         alert.txt = device_text(alert.txt, self.device_manager.get_current_device_model())
         if log_to_console:
@@ -1413,25 +1659,27 @@ class ApplyMixin(_WindowBase):
         icon = _qt_alert_icon(alert.icon)
         # Apply/reset failures carry a traceback: route them through the same
         # parsed crash dialog (severity/likely cause + Copy Error + Report on
-        # GitHub + Open Log), instead of a raw QMessageBox.
+        # GitHub + Open Log), instead of a raw message box.
         if (icon == QtWidgets.QMessageBox.Critical
                 and alert.exc_type is not None and alert.detailed_txt):
             from src.gui.crash_ui import _classify
             info = _classify(alert.exc_type, alert.exc_value)
             self._embedded_alert_error(alert, info)
             return
-        detailsBox = QtWidgets.QMessageBox()
-        detailsBox.setIcon(icon)
-        detailsBox.setWindowTitle(alert.title)
-        detailsBox.setText(alert.txt)
-        if alert.detailed_txt != None:
-            detailsBox.setDetailedText(alert.detailed_txt)
-        restore_btn = None
+        kind = ("critical" if icon == QtWidgets.QMessageBox.Critical
+                else "warning" if icon == QtWidgets.QMessageBox.Warning
+                else "info")
+        buttons = [(QCoreApplication.translate("Nugget", "OK"), False)]
         if alert.backup_path:
-            restore_btn = detailsBox.addButton(
-                self.tr("Restore data from backup"), QtWidgets.QMessageBox.AcceptRole)
-        detailsBox.exec()
-        if restore_btn is not None and detailsBox.clickedButton() is restore_btn:
+            buttons.append((self.tr("Restore data from backup"), False))
+        dialog = _show_message(
+            self,
+            title=alert.title,
+            text=alert.txt,
+            detail=alert.detailed_txt or "",
+            icon=kind,
+            buttons=buttons)
+        if alert.backup_path and dialog.choice == 1:
             self._start_cache_restore()
 
 
@@ -1547,9 +1795,17 @@ class ApplyMixin(_WindowBase):
 
     def on_password_request(self, title: str, label: str, box):
         try:
-            password, ok = QtWidgets.QInputDialog.getText(
-                self, title, label, QtWidgets.QLineEdit.Password)
-            box.put(password if (ok and password) else None)
+            dialog = _show_message(
+                self,
+                title=title,
+                text=label,
+                input_label=QCoreApplication.translate("Nugget", "Password"),
+                password=True,
+                buttons=(QCoreApplication.translate("Nugget", "OK"),
+                         QCoreApplication.translate("Nugget", "Cancel")),
+                cancel_index=1)
+            password = dialog.input_text if dialog.choice == 0 else ""
+            box.put(password if password else None)
         except Exception:
             try:
                 box.put(None)
@@ -1562,17 +1818,15 @@ class ApplyMixin(_WindowBase):
         the security recovery). Built here — never on the worker thread — and
         the decision is boxed back to the waiting worker."""
         try:
-            mbox = QtWidgets.QMessageBox(self)
-            mbox.setWindowTitle(title)
-            mbox.setIcon(QtWidgets.QMessageBox.Warning)
-            mbox.setText(text)
-            mbox.addButton(
-                QCoreApplication.tr("Abort"), QtWidgets.QMessageBox.RejectRole)
-            resume_btn = mbox.addButton(
-                QCoreApplication.tr("Resume"), QtWidgets.QMessageBox.AcceptRole)
-            mbox.setDefaultButton(resume_btn)
-            mbox.exec()
-            result = "resume" if mbox.clickedButton() is resume_btn else "abort"
+            dialog = _show_message(
+                self,
+                title=title,
+                text=text,
+                icon="warning",
+                buttons=(QCoreApplication.tr("Abort"), QCoreApplication.tr("Resume")),
+                default_index=1,
+                cancel_index=0)
+            result = "resume" if dialog.choice == 1 else "abort"
         except Exception:
             result = "abort"
         try:
@@ -1649,48 +1903,32 @@ class ApplyMixin(_WindowBase):
         self.ios_apply.result_card.hide()
 
     def prompt_first_launch_backup(self) -> bool:
-        box = QtWidgets.QMessageBox(self)
-        box.setIcon(QtWidgets.QMessageBox.Warning)
-        box.setWindowTitle(QCoreApplication.translate("Nugget", "Back up your device"))
-        box.setText(QCoreApplication.translate(
-            "Nugget",
-            "Have you made a backup of your iPhone? Tweaks and daemon changes "
-            "are risky — a bad tweak can bootloop the device or force a full "
-            "restore, which erases everything. Create a backup in iTunes or "
-            "Finder before using GoldenNugget."))
-        # Informative text, not detailed text: the "Show Details..." button
-        # would make a third button, and QMessageBox caps its width at 500px
-        # (half the screen below 1000px), which truncated the button labels.
-        box.setInformativeText(QCoreApplication.translate(
-            "Nugget",
-            "Back up your iPhone before tweaking:\n"
-            "• Windows: iTunes → your device → Back Up Now\n"
-            "• Mac: Finder → your device → Back Up Now\n\n"
-            "GoldenNugget's own protected backup also runs automatically when "
-            "you apply tweaks, but a full iTunes/Finder backup is the only "
-            "complete safety net."))
-        # Explicit opaque background: the dialog inherits the app's global
-        # ``QWidget { background-color: transparent }`` rule otherwise and
-        # would render see-through.
-        c = ColorThemeManager.instance().colors
-        from src.gui.theme import t
-
-        box.setStyleSheet(f"""
-            QMessageBox {{ background-color: {c.bg_elevated}; }}
-            QLabel {{ color: {c.text_primary}; background: transparent; }}
-        """ + t("buttons"))
-        got_it = box.addButton(
-            QCoreApplication.translate("Nugget", "Got it, I'm backed up"),
-            QtWidgets.QMessageBox.AcceptRole)
-        box.addButton(
-            QCoreApplication.translate("Nugget", "I'll do it later"),
-            QtWidgets.QMessageBox.RejectRole)
-        # Make sure the dialog comes to the front and grabs input focus
-        # (otherwise clicks can be swallowed by the window around it).
-        box.raise_()
-        box.activateWindow()
-        box.exec()
-        return box.clickedButton() is got_it
+        dialog = _show_message(
+            self,
+            title=QCoreApplication.translate("Nugget", "Back up your device"),
+            text=QCoreApplication.translate(
+                "Nugget",
+                "Have you made a backup of your iPhone? Tweaks and daemon changes "
+                "are risky — a bad tweak can bootloop the device or force a full "
+                "restore, which erases everything. Create a backup in iTunes or "
+                "Finder before using GoldenNugget."),
+            informative=QCoreApplication.translate(
+                "Nugget",
+                "Back up your iPhone before tweaking:\n"
+                "• Windows: iTunes → your device → Back Up Now\n"
+                "• Mac: Finder → your device → Back Up Now\n\n"
+                "GoldenNugget's own protected backup also runs automatically when "
+                "you apply tweaks, but a full iTunes/Finder backup is the only "
+                "complete safety net."),
+            icon="warning",
+            buttons=(
+                (QCoreApplication.translate("Nugget", "Got it, I'm backed up"), False),
+                (QCoreApplication.translate("Nugget", "I'll do it later"), False),
+            ),
+            default_index=0,
+            cancel_index=1,
+        )
+        return dialog.choice == 0
 
 
     def toggle_thread_btns(self, disabled: bool):

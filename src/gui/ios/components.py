@@ -1,10 +1,14 @@
 # QML-MIGRATION (to be rewritten): QtWidgets UI -> QtQuick/QML. See docs/QML_MIGRATION.md.
 
 from PySide6.QtCore import (
+    Property,
     QCoreApplication,
     QLocale,
+    QObject,
     QRegularExpression,
     Qt,
+    Signal,
+    Slot,
 )
 from PySide6.QtGui import (
     QDoubleValidator,
@@ -22,6 +26,7 @@ from PySide6.QtWidgets import (
     QPushButton,
     QScrollArea,
     QVBoxLayout,
+    QWidget,
 )
 
 from awesomeui.controls import (
@@ -33,6 +38,7 @@ from awesomeui.controls import (
     _auto_retheme,
 )
 from awesomeui.liquid.controls import LiquidCard, LiquidSwitch
+from src.gui.qml_support import QmlView
 from src.gui.theme import ColorThemeManager, t, theme_pixmap
 from src.gui.widgets import IOSSearchField
 
@@ -231,6 +237,104 @@ class NumberInputDialog(QDialog):
         return int(value) if self._integral else round(float(value), self._decimals)
 
 
+class _SummaryController(QObject):
+    changed = Signal()
+
+    def __init__(self, dialog, title, lines, muted, confirm_text, extra_text,
+                 acknowledge_text, has_details, has_preview, parent=None):
+        super().__init__(parent)
+        self._dialog = dialog
+        self._title = title
+        self._lines = list(lines)
+        self._muted = muted
+        self._confirm_text = confirm_text or QCoreApplication.translate(
+            "IOSSummaryDialog", "Confirm")
+        self._cancel_text = QCoreApplication.translate("IOSSummaryDialog", "Cancel")
+        self._extra_text = extra_text
+        self._acknowledge_text = acknowledge_text
+        self._has_details = has_details
+        self._has_preview = has_preview
+        self._details_text = QCoreApplication.translate("ApplyPreview", "View changes")
+        self._preview_text = QCoreApplication.translate("DeviceTwin", "Preview on iPhone")
+        self._confirm_enabled = not acknowledge_text
+
+    @Property(str, notify=changed)
+    def title(self):
+        return self._title
+
+    @Property("QVariantList", notify=changed)
+    def lines(self):
+        return list(self._lines)
+
+    @Property(str, notify=changed)
+    def muted(self):
+        return self._muted
+
+    @Property(str, notify=changed)
+    def confirmText(self):
+        return self._confirm_text
+
+    @Property(str, notify=changed)
+    def cancelText(self):
+        return self._cancel_text
+
+    @Property(str, notify=changed)
+    def extraText(self):
+        return self._extra_text
+
+    @Property(str, notify=changed)
+    def acknowledgeText(self):
+        return self._acknowledge_text
+
+    @Property(bool, notify=changed)
+    def hasDetails(self):
+        return self._has_details
+
+    @Property(bool, notify=changed)
+    def hasPreview(self):
+        return self._has_preview
+
+    @Property(str, notify=changed)
+    def detailsText(self):
+        return self._details_text
+
+    @Property(str, notify=changed)
+    def previewText(self):
+        return self._preview_text
+
+    @Property(bool, notify=changed)
+    def confirmEnabled(self):
+        return self._confirm_enabled
+
+    @Slot(bool)
+    def setAcknowledged(self, checked):
+        self._confirm_enabled = bool(checked) or not self._acknowledge_text
+        self.changed.emit()
+
+    @Slot()
+    def confirm(self):
+        if self._confirm_enabled:
+            self._dialog.accept()
+
+    @Slot()
+    def cancel(self):
+        self._dialog.reject()
+
+    @Slot()
+    def chooseExtra(self):
+        self._dialog.done(self._dialog._extra_result)
+
+    @Slot()
+    def showDetails(self):
+        if self._dialog._details_callback is not None:
+            self._dialog._details_callback(self._dialog)
+
+    @Slot()
+    def showPreview(self):
+        if self._dialog._preview_callback is not None:
+            self._dialog._preview_callback(self._dialog)
+
+
 class IOSSummaryDialog(QDialog):
     """iOS-style confirm dialog listing what an action will do.
 
@@ -247,108 +351,35 @@ class IOSSummaryDialog(QDialog):
                  extra_result: int = 2, parent=None, details_callback=None,
                  header_widget=None, acknowledge_text: str = "", preview_callback=None):
         super().__init__(parent)
-        ColorThemeManager.instance().theme_changed.connect(self._retheme)
         self.setWindowTitle(title)
         self.setModal(True)
         self.setMinimumWidth(560)
-        self.setMinimumHeight(140)
-        _auto_retheme(self)
-
+        self._extra_result = extra_result
+        self._details_callback = details_callback
+        self._preview_callback = preview_callback
         layout = QVBoxLayout(self)
-        layout.setSpacing(12)
-        layout.setContentsMargins(24, 20, 24, 20)
-
-        title_lbl = QLabel(title, self)
-        title_lbl.setObjectName("confirmTitle")
-        title_lbl.setWordWrap(True)
-        header = QHBoxLayout()
-        self._summary_icon = QLabel(self)
-        self._summary_icon.setFixedSize(36, 36)
-        header.addWidget(self._summary_icon)
-        header.addWidget(title_lbl, 1)
-        layout.addLayout(header)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
         if header_widget is not None:
-            header_widget.setParent(self)
-            layout.addWidget(header_widget)
-
-        scroll = QScrollArea(self)
-        scroll.setWidgetResizable(True)
-        scroll.setFrameShape(QFrame.NoFrame)
-        scroll.setStyleSheet("background: transparent; border: none;")
-        summary = LiquidCard()
-        summary_layout = QVBoxLayout(summary)
-        summary_layout.setContentsMargins(16, 16, 16, 16)
-        summary_layout.setSpacing(12)
-        for line in lines:
-            row_lbl = QLabel(line, self)
-            row_lbl.setObjectName("confirmRow")
-            row_lbl.setWordWrap(True)
-            summary_layout.addWidget(row_lbl)
-        scroll.setWidget(summary)
-        scroll.setMinimumHeight(140)
-        scroll.setMaximumHeight(320)
-        layout.addWidget(scroll, 1)
-
-        if muted:
-            muted_lbl = QLabel(muted, self)
-            muted_lbl.setObjectName("confirmMuted")
-            muted_lbl.setWordWrap(True)
-            layout.addWidget(muted_lbl)
-
-        layout.addStretch()
-
-        secondary = QHBoxLayout()
-        secondary.setSpacing(12)
-        for text, callback in ((QCoreApplication.translate("ApplyPreview", "View changes"), details_callback),
-                               (QCoreApplication.translate("DeviceTwin", "Preview on iPhone"), preview_callback)):
-            if callback is None:
-                continue
-            button = QPushButton(text, self)
-            button.setObjectName("cancelBtn")
-            button.setCursor(Qt.PointingHandCursor)
-            button.clicked.connect(lambda _checked=False, cb=callback: cb(self))
-            secondary.addWidget(button)
-        if secondary.count():
-            layout.addLayout(secondary)
-
-        buttons = QHBoxLayout()
-        buttons.setSpacing(12)
-        if extra_button:
-            extra_btn = QPushButton(extra_button, self)
-            extra_btn.setObjectName("cancelBtn")
-            extra_btn.setCursor(Qt.PointingHandCursor)
-            extra_btn.clicked.connect(lambda: self.done(extra_result))
-            buttons.addWidget(extra_btn)
-        cancel_btn = QPushButton(QCoreApplication.translate("IOSSummaryDialog", "Cancel"), self)
-        cancel_btn.setObjectName("cancelBtn")
-        cancel_btn.setCursor(Qt.PointingHandCursor)
-        cancel_btn.clicked.connect(self.reject)
-        buttons.addWidget(cancel_btn)
-        self.confirm_btn = QPushButton(
-            confirm_text or QCoreApplication.translate("IOSSummaryDialog", "Confirm"), self)
-        self.confirm_btn.setObjectName("confirmBtn")
-        self.confirm_btn.setCursor(Qt.PointingHandCursor)
-        self.confirm_btn.clicked.connect(self.accept)
-        self.confirm_btn.setDefault(True)
-        buttons.addWidget(self.confirm_btn)
-        # A checkbox the user must tick before confirming (e.g. high risk).
-        self.acknowledge = None
-        if acknowledge_text:
-            from PySide6.QtWidgets import QCheckBox
-            self.acknowledge = QCheckBox(acknowledge_text, self)
-            self.confirm_btn.setEnabled(False)
-            self.confirm_btn.setDefault(False)
-            cancel_btn.setDefault(True)
-            self.acknowledge.toggled.connect(self.confirm_btn.setEnabled)
-            layout.addWidget(self.acknowledge)
-        layout.addLayout(buttons)
-        for button in self.findChildren(QPushButton):
-            button.setMinimumHeight(48)
+            holder = QWidget(self)
+            holder_layout = QVBoxLayout(holder)
+            holder_layout.setContentsMargins(24, 20, 24, 0)
+            header_widget.setParent(holder)
+            holder_layout.addWidget(header_widget)
+            layout.addWidget(holder)
+        self._controller = _SummaryController(
+            self, title, lines, muted, confirm_text, extra_button,
+            acknowledge_text, details_callback is not None,
+            preview_callback is not None)
+        self.view = QmlView(
+            "apply_summary.qml",
+            {"summaryController": self._controller},
+            clear_color="bg_primary",
+        )
+        layout.addWidget(self.view, 1)
+        self.resize(640, max(320, min(560, 200 + len(lines) * 34)))
+        ColorThemeManager.instance().theme_changed.connect(self._retheme)
         self._retheme()
 
     def _retheme(self):
-        self.setStyleSheet(t("confirm_dialog") + t("summary_dialog"))
-        from src.gui.ios.feature_icons import FEATURE_ICONS
-        self._summary_icon.setPixmap(theme_pixmap(
-            FEATURE_ICONS["Tweaks"], ColorThemeManager.instance().colors.text_primary,
-            36, self.devicePixelRatioF()))
+        self.view.apply_theme()

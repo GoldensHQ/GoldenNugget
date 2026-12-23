@@ -23,14 +23,16 @@ exact in shape but 1-bit, so that edge stays hard.
   cursor. ``startSystemResize`` is tried first so the platform keeps its own
   resize loop where it has one; otherwise the geometry is driven directly.
 
-Nothing here talks to a platform API: the same code path runs on every OS.
-(That is also why the corners are a mask — see below.)
+The visible chrome (caption buttons, window name, version label, bug button and
+the frosted top strip) is drawn by ``src/gui/qml/window_chrome.qml``; this
+module keeps the window-level behavior and feeds the view through
+:class:`ChromeController`. Nothing here talks to a platform API: the same code
+path runs on every OS.
 
 The surface that sits in the top-left corner must leave room for the buttons —
 the header through ``LiquidNavBar.set_leading_inset``.
 """
-# QML-MIGRATION (to be rewritten): QtWidgets UI -> QtQuick/QML. See docs/QML_MIGRATION.md.
-
+# QML-MIGRATION (host to be rewritten): content is QML; the QtWidgets host/chrome -> QtQuick/QML. See docs/QML_MIGRATION.md.
 
 import math
 import platform
@@ -38,35 +40,25 @@ import sys
 import time
 
 from PySide6.QtCore import (
-    QCoreApplication,
+    Property,
     QEvent,
     QObject,
     QPoint,
-    QPointF,
     QRect,
-    QRectF,
     Qt,
     QTimer,
+    Signal,
+    Slot,
 )
-from PySide6.QtGui import (
-    QColor,
-    QCursor,
-    QGuiApplication,
-    QPainter,
-    QPen,
-    QPolygon,
-    QRegion,
-)
+from PySide6.QtGui import QCursor, QGuiApplication, QPainter, QPolygon, QRegion
+from PySide6.QtQuickWidgets import QQuickWidget
 from PySide6.QtWidgets import (
     QAbstractButton,
     QAbstractItemView,
     QAbstractSlider,
     QApplication,
     QComboBox,
-    QHBoxLayout,
-    QLabel,
     QLineEdit,
-    QPushButton,
     QScrollBar,
     QTabBar,
     QWidget,
@@ -74,7 +66,8 @@ from PySide6.QtWidgets import (
 
 from awesomeui.liquid.controls import blurred_backdrop
 from src.gui import native_corners
-from src.gui.theme import ColorThemeManager, t, theme_icon
+from src.gui.qml_support import QmlIcons, ThemedIconProvider, qml_url, theme_palette
+from src.gui.theme import ColorThemeManager
 from src.version import display_version
 
 
@@ -181,6 +174,14 @@ CONTENT_TOP_INSET = 34
 #: showing. Buttons and inputs inside it keep their own behaviour.
 DRAG_STRIP_HEIGHT = 42
 
+#: Backdrop downscale for the title strip; the upscale in QML is the blur
+#: (same trick as the floating dock).
+_STRIP_BLUR_FACTOR = 8
+
+#: How long a backdrop grab mutes further invalidation. The grab repaints the
+#: page, whose Paint events must not re-arm the strip, or it repaints forever.
+_STRIP_GRAB_MUTE_SEC = 0.03
+
 #: The widgets whose press stays a click, never a window drag.
 _INTERACTIVE = (QAbstractButton, QAbstractSlider, QLineEdit, QAbstractItemView,
                 QComboBox, QTabBar)
@@ -267,274 +268,180 @@ def cursor_for_edges(edges) -> Qt.CursorShape | None:
     return None
 
 
-class WindowButton(QAbstractButton):
-    """One title-bar button, painted by the app.
+class _TitleStripBackdrop(QWidget):
+    """The frosted read of the page under the QML title strip.
 
-    mac style: a filled circle in the classic colour; hovering reveals the
-    action glyph, and the whole group greys out while the window is in the
-    background. flat style: the OS caption button — a transparent rectangle
-    with a hairline glyph that lights up on hover (close in native red).
+    QML cannot sample the widget stack below it, and handing it the image
+    through an image provider put the read a frame behind the content. A plain
+    widget under the QML overlay paints it in its own paintEvent instead, in
+    the same paint pass as the content it blurs — exactly like the floating
+    dock's frost. The QML strip draws only the tint on top.
     """
 
-    def __init__(self, color, glyph, parent=None, flat=False):
+    def __init__(self, chrome: "WindowChrome", parent):
         super().__init__(parent)
-        self._color = QColor(color)
-        self._glyph = glyph
-        self._flat = flat
-        size = FLAT_BUTTON_W if flat else BUTTON_SIZE
-        height = FLAT_BUTTON_H if flat else BUTTON_SIZE
-        self.setFixedSize(size, height)
-        self.setCursor(Qt.CursorShape.ArrowCursor)
-        self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        self.setAttribute(Qt.WidgetAttribute.WA_Hover, True)
-
-    def enterEvent(self, event):
-        # The glyph only appears on hover, so the button has to repaint on
-        # enter/leave as well as on a press.
-        self.update()
-        super().enterEvent(event)
-
-    def leaveEvent(self, event):
-        self.update()
-        super().leaveEvent(event)
-
-    def paintEvent(self, event):
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        if self._flat:
-            self._paint_flat(painter)
-        else:
-            self._paint_traffic(painter)
-        painter.end()
-
-    def _paint_traffic(self, painter):
-        active = self.isActiveWindow()
-        color = QColor(self._color) if active else QColor(_INACTIVE_COLOR)
-        if active and self.underMouse():
-            color = color.lighter(118)
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(color)
-        painter.drawEllipse(QRectF(0.5, 0.5, BUTTON_SIZE - 1, BUTTON_SIZE - 1))
-        if not (active and self.underMouse()):
-            return
-        pen = QPen(QColor(0, 0, 0, 150), 1.2)
-        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
-        painter.setPen(pen)
-        self._draw_glyph(painter, QPointF(BUTTON_SIZE / 2, BUTTON_SIZE / 2))
-
-    def _paint_flat(self, painter):
-        hovered = self.underMouse() and self.isActiveWindow()
-        colors = ColorThemeManager.instance().colors
-        if hovered:
-            # Native caption-button behaviour: close lights up red, the rest
-            # take the subtle hover wash the theme already uses for surfaces.
-            painter.setPen(Qt.PenStyle.NoPen)
-            painter.setBrush(QColor(_CLOSE_HOVER_COLOR) if self._glyph == "close"
-                             else QColor(colors.surface_hover))
-            painter.drawRect(self.rect())
-            fg = QColor("white") if self._glyph == "close" \
-                else QColor(colors.text_primary)
-        else:
-            fg = QColor(colors.text_primary)
-            if not self.isActiveWindow():
-                fg.setAlphaF(0.35)
-        pen = QPen(fg, 1.0)
-        pen.setCapStyle(Qt.PenCapStyle.FlatCap)
-        painter.setPen(pen)
-        painter.setBrush(Qt.BrushStyle.NoBrush)
-        center = self.rect().center()
-        half = 5
-        if self._glyph == "zoom":
-            painter.drawRect(QRectF(center.x() - half, center.y() - half,
-                                    2 * half, 2 * half))
-        else:
-            if self._glyph == "close":
-                painter.drawLine(int(center.x() - half), int(center.y() - half),
-                                 int(center.x() + half), int(center.y() + half))
-                painter.drawLine(int(center.x() + half), int(center.y() - half),
-                                 int(center.x() - half), int(center.y() + half))
-            elif self._glyph == "minimize":
-                # Native Windows habit: the minimize line sits low in the button.
-                painter.drawLine(int(center.x() - half), int(center.y() + 3),
-                                 int(center.x() + half), int(center.y() + 3))
-            else:  # mac zoom should never reach the flat branch
-                painter.drawLine(int(center.x() - half), int(center.y()),
-                                 int(center.x() + half), int(center.y()))
-
-    def _draw_glyph(self, painter, center):
-        half = BUTTON_SIZE / 4.6
-        if self._glyph == "close":
-            painter.drawLine(int(center.x() - half), int(center.y() - half),
-                             int(center.x() + half), int(center.y() + half))
-            painter.drawLine(int(center.x() + half), int(center.y() - half),
-                             int(center.x() - half), int(center.y() + half))
-        elif self._glyph == "minimize":
-            painter.drawLine(int(center.x() - half), int(center.y()),
-                             int(center.x() + half), int(center.y()))
-        else:  # zoom
-            painter.drawLine(int(center.x() - half), int(center.y()),
-                             int(center.x() + half), int(center.y()))
-            painter.drawLine(int(center.x()), int(center.y() - half),
-                             int(center.x()), int(center.y() + half))
-
-
-class WindowControls(QWidget):
-    """The window's own title-bar buttons, bound to *window*.
-
-    mac style floats the traffic lights as a spaced row; the flat style packs
-    the buttons the way the OS title bar does (Windows/Linux: the close button
-    is always the last of a right-hand group).
-    """
-
-    def __init__(self, window):
-        super().__init__(window)
-        self._window = window
-        row = QHBoxLayout(self)
-        row.setContentsMargins(0, 0, 0, 0)
-        row.setSpacing(FLAT_GAP if CONTROLS_RIGHT else BUTTON_GAP)
-        width, height = FLAT_BUTTON_W, FLAT_BUTTON_H
-        if CONTROLS_RIGHT:
-            self.minimize_btn = WindowButton(_MINIMIZE_COLOR, "minimize", self, flat=True)
-            self.zoom_btn = WindowButton(_ZOOM_COLOR, "zoom", self, flat=True)
-            self.close_btn = WindowButton(_CLOSE_COLOR, "close", self, flat=True)
-            buttons = (self.minimize_btn, self.zoom_btn, self.close_btn)
-            width = 3 * FLAT_BUTTON_W
-        else:
-            self.close_btn = WindowButton(_CLOSE_COLOR, "close", self)
-            self.minimize_btn = WindowButton(_MINIMIZE_COLOR, "minimize", self)
-            self.zoom_btn = WindowButton(_ZOOM_COLOR, "zoom", self)
-            buttons = (self.close_btn, self.minimize_btn, self.zoom_btn)
-            width = 3 * BUTTON_SIZE + 2 * BUTTON_GAP
-        for button in buttons:
-            row.addWidget(button)
-        self.setFixedSize(width, height)
-        self.close_btn.setToolTip(QCoreApplication.translate("Nugget", "Close"))
-        self.minimize_btn.setToolTip(
-            QCoreApplication.translate("Nugget", "Minimize"))
-        self.zoom_btn.setToolTip(QCoreApplication.translate("Nugget", "Zoom"))
-        self.close_btn.clicked.connect(window.close)
-        self.minimize_btn.clicked.connect(window.showMinimized)
-        self.zoom_btn.clicked.connect(lambda: window_controls_zoom(window))
-
-
-class _TitleStrip(QWidget):
-    """A frosted title-bar zone laid over the window's top strip.
-
-    It draws a blurred read of whatever page content flows underneath (the
-    backdrop is re-grabbed whenever something repaints in the strip) and it
-    blocks every pointer event: nothing behind the title bar is clickable or
-    scrollable any more. The strip itself rejects presses to the chrome —
-    the same `_press`/`_move` path as any other drag surface — so the top
-    resize edge keeps working and the rest of the strip moves the window.
-    """
-
-    _BLUR_FACTOR = 8  # backdrop downscale; the upscale is the blur
-
-    def __init__(self, window, chrome):
-        super().__init__(window)
         self._chrome = chrome
-        self._backdrop = None
-        self._dirty = True
-        self._painting = False
-        self._consequence = 0.0
-        self.setFixedHeight(DRAG_STRIP_HEIGHT)
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
         self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground, True)
-        # The paintEvent covers every pixel (backdrop + tint + divider).
-        # Without WA_OpaquePaintEvent Qt repaints the page beneath the strip
-        # on every strip update — and those beneath-repaints re-arm the strip,
-        # so hovering any animated widget repainted the whole top at 2x vsync
-        # forever.
-        self.setAttribute(Qt.WidgetAttribute.WA_OpaquePaintEvent, True)
-
-    def invalidate(self):
-        if self._painting or time.monotonic() < self._consequence:
-            # _painting: the backdrop grab itself repaints the page behind.
-            # _consequence: this strip paints with alpha over the page, so the
-            # repaint pass re-renders the central widget beneath it — those
-            # content paints must not re-arm the backdrop, or the strip and
-            # the shell invalidate each other forever (hover storms repainted
-            # + re-grabbed the strip 130x/s, lagging the whole program). The
-            # beneath-repaints can land in a LATER event-loop pass than the
-            # strip's own paintEvent, so the mute is a short decay window
-            # (one frame) instead of a flag cleared at the end of paintEvent.
-            # A genuine content change that lands inside the window paints
-            # again right afterwards, so staleness is bounded to one frame.
-            return
-        self._dirty = True
-        self._consequence = time.monotonic() + 0.03
-        self.update()
-
-    def refresh_geometry(self, width):
-        self.resize(max(0, width), DRAG_STRIP_HEIGHT)
-
-    # ---- pointer (all swallowed here, used as drag gestures for the chrome)
-
-    def mousePressEvent(self, event):
-        if event.button() == Qt.MouseButton.LeftButton:
-            self._chrome._press(self, event)
-        event.accept()  # never fall through to the page behind
-
-    def mouseMoveEvent(self, event):
-        self._chrome._move(self, event)
-        event.accept()
-
-    def mouseReleaseEvent(self, event):
-        self._chrome._resize_grab = None
-        self._chrome._move_grab = None
-        self._chrome._move_dragging = False
-        event.accept()
-
-    def mouseDoubleClickEvent(self, event):
-        if self._chrome._is_drag_target(self, self._chrome._local(self, event)):
-            window_controls_zoom(self._chrome._window)
-        event.accept()
-
-    def wheelEvent(self, event):
-        event.accept()  # the strip is not a scroll surface for the page
-
-    # ---- painting --------------------------------------------------------
 
     def paintEvent(self, event):
-        # The backdrop grab below repaints page content, its Paint events hit
-        # the app filter and would call invalidate() again — muted meanwhile,
-        # otherwise the strip repaints forever.
-        self._painting = True
-        try:
-            self._dirty = False
-            self._rebuild_backdrop()
-        finally:
-            self._painting = False
-            self._consequence = time.monotonic() + 0.03
-        painter = QPainter(self)
-        if self._backdrop is not None:
-            painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
-            painter.drawImage(self.rect(), self._backdrop)
-        theme = ColorThemeManager.instance()
-        tint = QColor(theme.c("bg_primary"))
-        tint.setAlphaF(0.62)
-        painter.fillRect(self.rect(), tint)
-        edge = QColor(theme.c("divider"))
-        edge.setAlphaF(0.65)
-        painter.setPen(edge)
-        painter.drawLine(0, self.height() - 1, self.width() - 1, self.height() - 1)
-        painter.end()
+        self._chrome._paint_strip_backdrop(self)
 
-    def _rebuild_backdrop(self):
-        """Blur a fresh grab of the page content under the strip.
 
-        The chrome widgets (buttons, title, version) are window children, not
-        part of the central widget, so the grab sees the page alone and the
-        blurred read is what the strip shows *behind* its own tint.
-        """
-        self._dirty = False
-        window = self._chrome._window
-        width, height = self.width(), self.height()
-        shell = window.centralWidget()
-        self._backdrop = None
-        if shell is None or width < 8 or height < 4:
-            return
-        self._backdrop = blurred_backdrop(
-            shell, QRect(0, 0, width, height), self._BLUR_FACTOR)
+class ChromeController(QObject):
+    """QML-facing state of the window chrome (see ``window_chrome.qml``)."""
+
+    changed = Signal()
+
+    def __init__(self, chrome: "WindowChrome"):
+        super().__init__(chrome)
+        self._chrome = chrome
+        self._compact = False
+        self._header_names_page = False
+        self._active = False
+        self._window_title = ""
+        self._version_text = display_version()
+        self._bug_icon = ""
+
+    # ---- constants -------------------------------------------------------
+
+    @Property(bool, constant=True)
+    def flat(self):
+        return CONTROLS_RIGHT
+
+    @Property(bool, constant=True)
+    def controlsRight(self):
+        return CONTROLS_RIGHT
+
+    @Property(int, constant=True)
+    def buttonSize(self):
+        return BUTTON_SIZE
+
+    @Property(int, constant=True)
+    def buttonGap(self):
+        return BUTTON_GAP
+
+    @Property(int, constant=True)
+    def flatButtonWidth(self):
+        return FLAT_BUTTON_W
+
+    @Property(int, constant=True)
+    def flatButtonHeight(self):
+        return FLAT_BUTTON_H
+
+    @Property(int, constant=True)
+    def edgeInset(self):
+        return FLAT_EDGE_INSET
+
+    @Property(str, constant=True)
+    def closeColor(self):
+        return _CLOSE_COLOR
+
+    @Property(str, constant=True)
+    def minimizeColor(self):
+        return _MINIMIZE_COLOR
+
+    @Property(str, constant=True)
+    def zoomColor(self):
+        return _ZOOM_COLOR
+
+    @Property(str, constant=True)
+    def inactiveColor(self):
+        return _INACTIVE_COLOR
+
+    @Property(str, constant=True)
+    def closeHoverColor(self):
+        return _CLOSE_HOVER_COLOR
+
+    # ---- live state ------------------------------------------------------
+
+    @Property(bool, notify=changed)
+    def compact(self):
+        return self._compact
+
+    @Property(bool, notify=changed)
+    def headerNamesPage(self):
+        return self._header_names_page
+
+    @Property(bool, notify=changed)
+    def active(self):
+        return self._active
+
+    @Property(str, notify=changed)
+    def windowTitle(self):
+        return self._window_title
+
+    @Property(str, notify=changed)
+    def versionText(self):
+        return self._version_text
+
+    @Property(str, notify=changed)
+    def bugIcon(self):
+        return self._bug_icon
+
+    def set_compact(self, value: bool) -> None:
+        value = bool(value)
+        if value != self._compact:
+            self._compact = value
+            self.changed.emit()
+
+    def set_header_names_page(self, value: bool) -> None:
+        value = bool(value)
+        if value != self._header_names_page:
+            self._header_names_page = value
+            self.changed.emit()
+
+    def set_active(self, value: bool) -> None:
+        value = bool(value)
+        if value != self._active:
+            self._active = value
+            self.changed.emit()
+
+    def set_window_title(self, value: str) -> None:
+        value = value or ""
+        if value != self._window_title:
+            self._window_title = value
+            self.changed.emit()
+
+    def set_bug_icon(self, value: str) -> None:
+        value = value or ""
+        if value != self._bug_icon:
+            self._bug_icon = value
+            self.changed.emit()
+
+    # ---- actions ---------------------------------------------------------
+
+    @Slot(float, float)
+    def press(self, x: float, y: float) -> None:
+        self._chrome.press_strip(QPoint(round(x), round(y)))
+
+    @Slot(float, float)
+    def drag(self, x: float, y: float) -> None:
+        self._chrome.drag_strip()
+
+    @Slot()
+    def release(self) -> None:
+        self._chrome.release_strip()
+
+    @Slot(float, float)
+    def doubleClick(self, x: float, y: float) -> None:
+        self._chrome.double_click_strip()
+
+    @Slot()
+    def closeWindow(self) -> None:
+        self._chrome._window.close()
+
+    @Slot()
+    def minimizeWindow(self) -> None:
+        self._chrome._window.showMinimized()
+
+    @Slot()
+    def zoomWindow(self) -> None:
+        window_controls_zoom(self._chrome._window)
+
+    @Slot()
+    def openBugReport(self) -> None:
+        self._chrome._open_bug_report()
 
 
 def window_controls_zoom(window):
@@ -574,6 +481,11 @@ class WindowChrome(QObject):
         # Floating glass surfaces that frost the content under them (the
         # dock). Each exposes ``blur_zone()`` and ``invalidate_backdrop()``.
         self._blurred_overlays = []
+        # The title strip's frosted read of the page (see _paint_strip_backdrop).
+        self._strip_image = None
+        self._strip_dirty = True
+        self._strip_grabbing = False
+        self._strip_mute_until = 0.0
 
         flags = window.windowFlags()
         window.setWindowFlags(flags | Qt.WindowType.FramelessWindowHint)
@@ -581,49 +493,45 @@ class WindowChrome(QObject):
         # through the corners (see native_corners).
         native_corners.prepare_window(window)
 
-        self.controls = WindowControls(window)
-        self.bug_btn = QPushButton(window)
-        self.bug_btn.setFixedSize(BUG_BUTTON_SIZE, BUG_BUTTON_SIZE)
-        self.bug_btn.setFlat(True)
-        self.bug_btn.setCursor(Qt.CursorShape.ArrowCursor)
-        self.bug_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        self.bug_btn.setAttribute(Qt.WidgetAttribute.WA_Hover, True)
-        self.bug_btn.setStyleSheet(
-            "QPushButton { background: transparent; border: none; border-radius: 4px; padding: 0px; }"
-            "QPushButton:hover { background: rgba(127,127,127,0.18); }"
-        )
-        self.bug_btn.setToolTip(QCoreApplication.translate("Nugget", "Report a bug"))
-        self.bug_btn.clicked.connect(self._open_bug_report)
-        # The window's name, drawn next to the buttons where a title bar would
-        # put it. It is only shown while the shared header is hidden (the home
-        # page is full screen), otherwise the header already names the page.
-        self.title = QLabel(window.windowTitle(), window)
-        self.title.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
-        self.title.setStyleSheet(t("window_title"))
+        self._controller = ChromeController(self)
+        self._overlay = QQuickWidget(window)
+        self._strip_widget = _TitleStripBackdrop(self, window)
+        # The QML view references the controller through its context. Keep the
+        # controller under the view so it is destroyed AFTER the QML engine:
+        # a controller that dies first turns every binding into
+        # "Cannot read property ... of null" during teardown.
+        self._controller.setParent(self._overlay)
+        self._overlay.setObjectName("windowChrome")
+        self._overlay.setResizeMode(QQuickWidget.ResizeMode.SizeRootObjectToView)
+        self._overlay.setClearColor(Qt.GlobalColor.transparent)
+        self._overlay.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+        self._overlay.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground, True)
+        # Required for a transparent QQuickWidget to composite correctly over
+        # the widget below it (Qt docs); without it the overlay leaves stale
+        # trails behind the caption buttons while the window moves.
+        self._overlay.setAttribute(Qt.WidgetAttribute.WA_AlwaysStackOnTop, True)
+        self._overlay.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        engine = self._overlay.engine()
+        engine.addImageProvider("gnicon", ThemedIconProvider())
+        context = engine.rootContext()
+        context.setContextProperty("chromeController", self._controller)
+        context.setContextProperty("themePalette", theme_palette())
+        context.setContextProperty("qmlIcons", QmlIcons(self._overlay))
+        self._overlay.setSource(qml_url("window_chrome.qml"))
+
         ColorThemeManager.instance().theme_changed.connect(self._retheme)
-        self.title.adjustSize()
-
-        # The app version, pinned to the top-right corner where a native title
-        # bar sometimes shows a build tag. Same transparency deal as the title:
-        # the top strip must keep dragging and resizing underneath it.
-        self.version = QLabel(display_version(), window)
-        self.version.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
-        self.version.setStyleSheet(t("window_version"))
-        # No second theme_changed connection here: both labels are rethemed by
-        # the one connected at the title above, and Qt does not deduplicate
-        # duplicate connections.
-        self.version.adjustSize()
-
-        # The frosted strip above every page: draws the blurred page that
-        # flows underneath and keeps the content behind the title bar
-        # unclickable. It sits under the buttons/title/version but over
-        # everything the app stacks on the window.
-        self._strip = _TitleStrip(window, self)
 
         if header is not None and hasattr(header, "set_leading_inset"):
             header.set_leading_inset(0 if CONTROLS_RIGHT else CONTROLS_INSET)
         if header is not None and hasattr(header, "set_trailing_inset"):
             header.set_trailing_inset(CONTROLS_TRAILING_INSET)
+        # The shared header is a QML item here, not a QWidget, so its visibility
+        # changes never reach the widget Show/Hide path in eventFilter. Follow
+        # the item itself: the title strip must stand down as soon as a page
+        # names itself, not whenever a later overlay makes _keep_raised relayout.
+        header_item = getattr(header, "item", None)
+        if header_item is not None and hasattr(header_item, "visibleChanged"):
+            header_item.visibleChanged.connect(self._sync_title)
         for page in pages:
             # Pages without the shared header reach the window's top edge, so
             # they make room for the buttons themselves.
@@ -645,15 +553,16 @@ class WindowChrome(QObject):
         self._retheme_bug_icon()
         self._relayout()
 
+    # ---- QML chrome ------------------------------------------------------
+
     def _open_bug_report(self):
         from src.gui.dialogs.bug_report_dialog import BugReportDialog
         BugReportDialog(self._window).exec()
 
     def _retheme_bug_icon(self):
         color = ColorThemeManager.instance().colors.text_secondary
-        icon = theme_icon(":/icon/bug.svg", color)
-        self.bug_btn.setIcon(icon)
-        self.bug_btn.setIconSize(self.bug_btn.size())
+        self._controller.set_bug_icon(
+            QmlIcons(self._overlay).url(":/icon/bug.svg", color, BUG_BUTTON_SIZE))
 
     # ---- zoom ------------------------------------------------------------
 
@@ -686,13 +595,7 @@ class WindowChrome(QObject):
 
     def _chrome_surface(self, watched) -> bool:
         """True for widgets this chrome owns (never part of the backdrop grab)."""
-        if watched is self._window or watched is self._strip \
-                or watched is self.title or watched is self.version \
-                or watched is self.bug_btn:
-            return True
-        controls = self.controls
-        return watched is controls or \
-            (isinstance(controls, QWidget) and controls.isAncestorOf(watched))
+        return watched is self._window or watched is self._overlay
 
     def register_blurred_overlay(self, widget):
         """Keep a floating glass surface's blurred backdrop in sync.
@@ -720,8 +623,7 @@ class WindowChrome(QObject):
         if watched is self._window:
             etype = event.type()
             if etype == QEvent.Type.WindowTitleChange:
-                self.title.setText(self._window.windowTitle())
-                self.title.adjustSize()
+                self._controller.set_window_title(self._window.windowTitle())
                 self._relayout()
             elif etype in (QEvent.Type.Resize, QEvent.Type.Show,
                            QEvent.Type.WindowStateChange):
@@ -733,8 +635,7 @@ class WindowChrome(QObject):
                 # its colour from isActiveWindow(); repaint immediately on an
                 # activation change instead of waiting for a hover-triggered
                 # repaint, so the accent greys out right away.
-                self.controls.update()
-                self._window.update()
+                self._controller.set_active(self._window.isActiveWindow())
             return False
         if not isinstance(watched, QWidget):
             return False
@@ -764,19 +665,20 @@ class WindowChrome(QObject):
             # extra strip-sized grab per frame at most, coalesced by update().
             # Chrome-owned widgets are excluded: they never appear in the
             # backdrop (the grab takes the central widget alone), so their
-            # paints cannot make it stale. The controls container overlaps the
-            # strip and Qt repaints it on every strip update — counting those
-            # re-armed the strip forever (hovering the home action buttons
-            # repainted + re-grabbed the strip 130x/s, lagging the program).
-            # The event's rect is the DIRTY region: testing the widget's full
-            # rect instead re-armed the strip for every repaint anywhere in
-            # the shell (its rect always starts at y=0), e.g. under the
-            # bottom hover overlay.
+            # paints cannot make it stale. The event's rect is the DIRTY
+            # region: testing the widget's full rect instead re-armed the
+            # strip for every repaint anywhere in the shell (its rect always
+            # starts at y=0), e.g. under the bottom hover overlay.
             rect = event.rect().translated(
                 watched.mapTo(self._window, watched.rect().topLeft()))
-            if rect.y() < DRAG_STRIP_HEIGHT:
-                self._strip.invalidate()
             self._invalidate_overlays(watched, rect)
+            if rect.intersects(
+                    QRect(0, 0, self._overlay.width(), DRAG_STRIP_HEIGHT)):
+                self._invalidate_strip_backdrop()
+        if watched is self._overlay:
+            # The QML chrome owns its own pointer gestures (drag strip, caption
+            # buttons); the generic widget path below must not double-handle.
+            return False
         if etype == QEvent.Type.MouseButtonPress:
             return self._press(watched, event)
         if etype == QEvent.Type.MouseMove:
@@ -794,74 +696,92 @@ class WindowChrome(QObject):
         return False
 
     def _relayout(self):
-        """Re-place the buttons and re-cut the window's rounded corners."""
-        self._strip.refresh_geometry(self._window.width())
-        self._strip.raise_()
-        if CONTROLS_RIGHT:
-            # The OS habit (Windows/Linux): the caption group ends in the
-            # top-right corner, the free corner air keeps the rounded clip.
-            self.controls.move(self._window.width() - self.controls.width()
-                               - FLAT_EDGE_INSET, FLAT_EDGE_INSET)
-            mid_top = FLAT_EDGE_INSET + (FLAT_BUTTON_H - self.title.height()) // 2
+        """Re-place the QML chrome and re-cut the window's rounded corners."""
+        window = self._window
+        header = self._header
+        header_names_page = header is not None and header.isVisible()
+        self._controller.set_header_names_page(header_names_page)
+        self._controller.set_active(window.isActiveWindow())
+        self._controller.set_window_title(window.windowTitle())
+        self._controller.set_compact(header_names_page)
+        if header_names_page:
+            self._strip_widget.hide()
+            if CONTROLS_RIGHT:
+                self._overlay.setGeometry(
+                    max(0, window.width() - 3 * FLAT_BUTTON_W - FLAT_EDGE_INSET),
+                    FLAT_EDGE_INSET, 3 * FLAT_BUTTON_W, FLAT_BUTTON_H)
+            else:
+                self._overlay.setGeometry(
+                    CONTROLS_LEFT, CONTROLS_TOP,
+                    3 * BUTTON_SIZE + 2 * BUTTON_GAP, BUTTON_SIZE)
         else:
-            self.controls.move(CONTROLS_LEFT, CONTROLS_TOP)
-            mid_top = CONTROLS_TOP + (BUTTON_SIZE - self.title.height()) // 2
-        self.controls.raise_()
-        # The name sits centred over the window's top strip (where a native
-        # title bar would draw it); it is re-centred on every resize.
-        self.title.move((self._window.width() - self.title.width()) // 2, mid_top)
-        self.title.raise_()
-        # The version label lives in the corner opposite the window controls,
-        # and the bug reporter sits right next to it.
-        if CONTROLS_RIGHT:
-            version_x = VERSION_RIGHT_INSET
-            version_y = FLAT_EDGE_INSET + (FLAT_BUTTON_H - self.version.height()) // 2
-            bug_x = version_x + self.version.width() + BUG_BUTTON_GAP
-        else:
-            version_x = (self._window.width() - self.version.width()
-                         - VERSION_RIGHT_INSET)
-            version_y = mid_top
-            bug_x = version_x - BUG_BUTTON_GAP - self.bug_btn.width()
-        bug_y = version_y + (self.version.height() - self.bug_btn.height()) // 2
-        self.version.move(version_x, version_y)
-        self.version.raise_()
-        self.bug_btn.move(bug_x, bug_y)
-        self.bug_btn.raise_()
-        self._sync_title()
+            self._strip_widget.setGeometry(
+                0, 0, window.width(), DRAG_STRIP_HEIGHT)
+            self._strip_widget.show()
+            self._overlay.setGeometry(0, 0, window.width(), DRAG_STRIP_HEIGHT)
+        self._strip_widget.raise_()
+        self._overlay.raise_()
+        self._invalidate_strip_backdrop(force=True)
         self._apply_shape()
 
     def _sync_title(self):
-        """Show the window name only while no header names the page."""
-        header = self._header
-        header_names_page = header is not None and header.isVisible()
-        # The shared header is the title bar on the pages that show one: it
-        # already reserves room for the buttons (set_leading_inset), so the
-        # frosted strip stands down instead of blurring it and swallowing its
-        # clicks. The home page has no header, so there the strip — and the
-        # window name and version label pinned to its corners — stay as they
-        # always were.
-        self.title.setVisible(not header_names_page and
-                              bool(self.title.text()))
-        self.version.setVisible(not header_names_page)
-        self.bug_btn.setVisible(not header_names_page)
-        self._strip.setVisible(not header_names_page)
-        if not header_names_page:
-            # Re-showing the strip must not float it over its own chrome:
-            # re-raise in the _relayout order (strip below buttons/name).
-            self._strip.raise_()
-            self.controls.raise_()
-            self.bug_btn.raise_()
-            self.title.raise_()
-            self.version.raise_()
+        """The shared header took over (or gave back) the top strip."""
+        self._relayout()
 
     def _retheme(self):
-        self.title.setStyleSheet(t("window_title"))
-        self.title.adjustSize()
-        self.version.setStyleSheet(t("window_version"))
-        self.version.adjustSize()
+        context = self._overlay.engine().rootContext()
+        context.setContextProperty("themePalette", theme_palette())
         self._retheme_bug_icon()
-        self._strip.invalidate()
         self._relayout()
+
+    # ---- title strip backdrop --------------------------------------------
+
+    def _invalidate_strip_backdrop(self, force: bool = False):
+        """Mark the strip's frosted read stale and repaint the overlay.
+
+        A repaint anywhere in the strip makes the read stale (a page redraw, a
+        drawer sliding under it), exactly like the dock's frost. It is rebuilt
+        synchronously in the overlay's paintEvent, so the read is never a
+        frame behind the content; the short mute keeps the grab's own repaints
+        from re-arming it forever.
+        """
+        if self._strip_grabbing or self._controller.compact:
+            return
+        if not force and time.monotonic() < self._strip_mute_until:
+            return
+        self._strip_dirty = True
+        self._strip_widget.update()
+
+    def _paint_strip_backdrop(self, widget):
+        """Draw the blurred page under the strip before the QML scene paints."""
+        if self._controller.compact:
+            return
+        if self._strip_dirty:
+            self._rebuild_strip_backdrop()
+        image = self._strip_image
+        if image is None or image.isNull():
+            return
+        painter = QPainter(widget)
+        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
+        painter.drawImage(QRect(0, 0, widget.width(), DRAG_STRIP_HEIGHT), image)
+        painter.end()
+
+    def _rebuild_strip_backdrop(self):
+        """Blur a fresh grab of the page content under the strip."""
+        self._strip_dirty = False
+        width = self._overlay.width()
+        height = DRAG_STRIP_HEIGHT
+        shell = self._window.centralWidget()
+        self._strip_image = None
+        if shell is None or width < 8 or height < 4:
+            return
+        self._strip_grabbing = True
+        try:
+            self._strip_image = blurred_backdrop(
+                shell, QRect(0, 0, width, height), _STRIP_BLUR_FACTOR)
+        finally:
+            self._strip_grabbing = False
+            self._strip_mute_until = time.monotonic() + _STRIP_GRAB_MUTE_SEC
 
     def _apply_shape(self):
         window = self._window
@@ -904,6 +824,41 @@ class WindowChrome(QObject):
         elif point.y() >= rect.height() - 1 - RESIZE_MARGIN:
             edges |= Qt.Edge.BottomEdge
         return edges
+
+    def press_strip(self, point: QPoint):
+        """A press on the QML drag strip (window coordinates)."""
+        # A press always begins a new gesture. A release outside the window
+        # never reaches this filter, so a stale grab has to be dropped here or
+        # the next move would keep dragging from the old anchor.
+        self._resize_grab = None
+        self._move_grab = None
+        self._move_dragging = False
+        if self._zoomed or self._window.isMaximized() or \
+                self._window.isFullScreen():
+            return
+        edges = self._edges_at(point)
+        if edges:
+            if not self._request_system_resize(edges):
+                self._resize_grab = (edges, QCursor.pos(),
+                                     self._window.geometry())
+            return
+        self._move_grab = (QCursor.pos(), self._window.pos())
+        self._move_dragging = False
+
+    def drag_strip(self):
+        if self._resize_grab is not None:
+            self._resize(QCursor.pos())
+            return
+        if self._move_grab is not None:
+            self._drag_cursor()
+
+    def release_strip(self):
+        self._resize_grab = None
+        self._move_grab = None
+        self._move_dragging = False
+
+    def double_click_strip(self):
+        window_controls_zoom(self._window)
 
     def _press(self, watched, event):
         # A press always begins a new gesture. A release outside the window
@@ -972,6 +927,23 @@ class WindowChrome(QObject):
                 return True
         self._window.move(start_pos + delta)
         return True
+
+    def _drag_cursor(self):
+        """Manual window drag for the QML strip (it has no QMouseEvent)."""
+        if not (QApplication.mouseButtons() & Qt.MouseButton.LeftButton):
+            self._move_grab = None
+            self._move_dragging = False
+            return
+        start_global, start_pos = self._move_grab
+        delta = QCursor.pos() - start_global
+        if not self._move_dragging:
+            if delta.manhattanLength() < QApplication.startDragDistance():
+                return
+            self._move_dragging = True
+            if self._request_system_move():
+                self._move_grab = None
+                return
+        self._window.move(start_pos + delta)
 
     def _resize(self, current: QPoint):
         edges, start_global, start_geometry = self._resize_grab
@@ -1077,7 +1049,7 @@ class WindowChrome(QObject):
         child is not one of ours, raise the chrome back over it. The check is
         cheap enough for the 120 ms cursor poll.
         """
-        ours = (self.controls, self.title, self.version, self._strip, self.bug_btn)
+        ours = (self._overlay,)
         for child in reversed(self._window.children()):
             if isinstance(child, QWidget):
                 if child in ours:

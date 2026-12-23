@@ -2,31 +2,22 @@
 
 The page used to build one Qt card (title, description, switch, star, info
 button) per daemon. It now feeds a :class:`ControlListModel` into the shared
-QML list (``src/gui/qml/control_list.qml``), so only the rows on screen exist.
+QML list (``src/gui/qml/control_list.qml``), and its search row, filter and
+master card live in the same QML view (``src/gui/qml/daemons_page.qml``).
 All behavior (master switch, warnings, safety rules, favorites, dialogs) stays
 in Python, exactly as on the Tweaks page.
 """
-# QML-MIGRATION (host to be rewritten): content is QML; the QtWidgets host/chrome -> QtQuick/QML. See docs/QML_MIGRATION.md.
 
 
 from __future__ import annotations
 
-from PySide6.QtCore import QCoreApplication, QTimer
-from PySide6.QtWidgets import (
-    QHBoxLayout,
-    QLabel,
-    QMessageBox,
-    QVBoxLayout,
-    QWidget,
-)
+from PySide6.QtCore import Property, QCoreApplication, QObject, QTimer, Signal, Slot
+from PySide6.QtQuick import QQuickItem
 
 from src.controllers.favorites import TweakFavorites
-from src.gui.ios.components import (
-    IOSSearchField,
-    IOSSegmentedFilter,
-    LiquidCard,
-    LiquidSwitch,
-)
+from src.controllers.hotload import HotLoad
+from src.gui.ios.control_model import ControlIconProvider, ControlListModel
+from src.gui.qml_support import QmlPage, theme_palette
 from src.gui.theme import ColorThemeManager
 from src.tweaks.daemon_descriptions import DAEMON_DESCRIPTIONS
 from src.tweaks.daemons_tweak import Daemon
@@ -36,16 +27,82 @@ from src.tweaks.tweaks import TweakID, tweaks
 ANALYTICS_DAEMONS = (Daemon.AnalyticsHelper, Daemon.WifiAnalytics, Daemon.UsageTrackingAgent,
                      Daemon.AppleAds, Daemon.SettingsStats, Daemon.AudioAnalytics,
                      Daemon.EcosystemAnalytics, Daemon.CallAnalytics, Daemon.Feedback, Daemon.Metrics)
-from src.controllers.hotload import HotLoad
-
-_ROW_SPACING = 12
 
 
-class QmlDaemonsContent(QWidget):
-    """Master switch, search and the QML daemon list."""
+def _tr(text: str) -> str:
+    return QCoreApplication.translate("Nugget", text)
+
+
+def _palette() -> dict:
+    """Theme slots for the page chrome plus the shared list."""
+    palette = theme_palette()
+    palette["badge"] = "#c62828"
+    return palette
+
+
+class _DaemonsController(QObject):
+    """QML-facing adapter for the search row, filter and master switch."""
+
+    changed = Signal()
+
+    def __init__(self, content: "QmlDaemonsContent"):
+        super().__init__()
+        self._content = content
+
+    @Property(bool, notify=changed)
+    def masterEnabled(self) -> bool:
+        return bool(self._content.daemons_tweak.enabled)
+
+    @Property(str, notify=changed)
+    def masterTitle(self) -> str:
+        return _tr("Enable Daemon Modifications")
+
+    @Property(str, notify=changed)
+    def masterDetail(self) -> str:
+        return self._content.tr(
+            "Each switch below stops a background service when you apply. Turning "
+            "this master switch off does not undo changes already on the device.")
+
+    @Property(str, notify=changed)
+    def hintText(self) -> str:
+        return _tr(
+            "Turn this on to choose which system services (daemons) to disable: "
+            "analytics, diagnostics and other background services. Nothing changes "
+            "on your device until you apply tweaks.")
+
+    @Property(bool, notify=changed)
+    def hintVisible(self) -> bool:
+        return not self._content.daemons_tweak.enabled
+
+    @Property(str, notify=changed)
+    def searchPlaceholder(self) -> str:
+        return self._content.tr("Search daemons…")
+
+    @Property("QVariantList", notify=changed)
+    def filterOptions(self) -> list:
+        return self._content._filter_options()
+
+    @Property(str, notify=changed)
+    def filterMode(self) -> str:
+        return self._content._filter_mode
+
+    @Slot(str)
+    def setSearch(self, text: str) -> None:
+        self._content._set_search(text)
+
+    @Slot(str)
+    def setFilter(self, mode: str) -> None:
+        self._content._set_filter(mode)
+
+    @Slot(bool)
+    def setMasterEnabled(self, checked: bool) -> None:
+        self._content._on_master_toggled(bool(checked))
+
+
+class QmlDaemonsContent(QmlPage):
+    """Master switch, search, filter and the QML daemon list."""
 
     def __init__(self, window, parent=None):
-        super().__init__(parent)
         self.window = window
 
         load_daemons()
@@ -57,6 +114,11 @@ class QmlDaemonsContent(QWidget):
         self._rows: list = []
         self._daemon_by_key: dict = {}
         self._guide_counts = (0, 0)
+        self._search_text = ""
+        self._filter_mode = "all"
+        self._icon_version = 0
+        # Read by the main window's navigation to decide whether to retheme.
+        self._applied_theme_revision = ColorThemeManager.instance().revision
 
         self._forced_daemons: dict = {}
         settings = getattr(self.window, "settings", None) if self.window is not None else None
@@ -66,62 +128,47 @@ class QmlDaemonsContent(QWidget):
                 device_version=dm.get_current_device_version(),
                 device_model=dm.get_current_device_model())
 
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(0)
-
-        top = QVBoxLayout()
-        top.setContentsMargins(16, 16, 16, 8)
-        top.setSpacing(10)
-
-        self.search = IOSSearchField(self)
-        self.search.setPlaceholderText(self.tr("Search daemons…"))
-        self.filter_control = IOSSegmentedFilter([
-            (self.tr("All"), "all"), (self.tr("Enabled"), "enabled"),
-            (self.tr("Disabled"), "disabled"),
-            (self.tr("Favorites"), "favorites")], self)
-        self.filter_control.setAccessibleName(self.tr("Daemon filter"))
-        self._search_row = QHBoxLayout()
-        self._search_row.setContentsMargins(0, 0, 0, 0)
-        self._search_row.setSpacing(8)
-        self._search_row.addWidget(self.search, 1)
-        self._search_row.addWidget(self.filter_control)
-        top.addLayout(self._search_row)
-
-        top.addWidget(self._make_master_card())
-        self._disabled_hint = QLabel(QCoreApplication.translate(
-            "Nugget", "Turn this on to choose which system services (daemons) to "
-            "disable: analytics, diagnostics and other background services. "
-            "Nothing changes on your device until you apply tweaks."))
-        self._disabled_hint.setWordWrap(True)
-        self._disabled_hint.setContentsMargins(8, 0, 8, 0)
-        self._disabled_hint.setStyleSheet(
-            f"color: {ColorThemeManager.instance().colors.text_secondary}; "
-            "font-size: 13px; background-color: transparent;")
-        top.addWidget(self._disabled_hint)
-
-        layout.addLayout(top)
-
-        from src.gui.ios.control_list_view import ControlListView
-        from src.gui.ios.control_model import ControlListModel
-
         self.model = ControlListModel(self)
-        self.view = ControlListView(self.model, self)
-        layout.addWidget(self.view, 1)
-        self.view.set_guide(
-            self.tr("Daemons Information"),
-            self.tr("Each card names a background service. Turn it on to disable "
-                    "that service when you Apply Changes."),
-            self.tr("Save to Favorites"),
-            self.tr("Compatibility and cautions"))
+        self._controller = _DaemonsController(self)
 
-        self.search.connect_filter(lambda: self._apply_filter())
-        self.filter_control.currentIndexChanged.connect(lambda *_: self._apply_filter())
+        super().__init__(
+            window.ios_pages.qml_engine(),
+            "daemons_page.qml",
+            {
+                "daemonsController": self._controller,
+                "controlModel": self.model,
+                "iconVersion": self._icon_version,
+                "emptyHint": "",
+                "guideTitle": _tr("Daemons Information"),
+                "guideDescription": _tr(
+                    "Each card names a background service. Turn it on to disable "
+                    "that service when you Apply Changes."),
+                "guideFavorite": _tr("Save to Favorites"),
+                "guideCautions": _tr("Compatibility and cautions"),
+                "guideEnabled": "",
+                "guideDisabled": "",
+                "themePalette": _palette(),
+            },
+            parent,
+            image_providers={"tweakicon": ControlIconProvider()},
+        )
+
         self._favorites.changed.connect(self._refresh_favorites)
         ColorThemeManager.instance().theme_changed.connect(self._retheme)
 
         self.rebuild()
         self._sync_whole_card_toggle()
+
+    # ---------- lifecycle ----------
+
+    def prepare_content(self, *, finish=True):
+        """The view is the page; keep the lazy-build API the main window calls."""
+        return self
+
+    def on_shown(self):
+        super().on_shown()
+        # The page outlives device changes, so resync every time it is shown.
+        self.refresh_from_tweaks()
 
     def _sync_whole_card_toggle(self):
         enabled = False
@@ -130,39 +177,12 @@ class QmlDaemonsContent(QWidget):
                 self.window.settings.value("tweak_click_anywhere", False, type=bool))
         except Exception:
             enabled = False
-        self.view.set_whole_card_toggle(enabled)
+        self.set_whole_card_toggle(enabled)
 
     def set_whole_card_toggle(self, enabled: bool) -> None:
-        self.view.set_whole_card_toggle(bool(enabled))
+        self.model._set_whole_card_toggle(bool(enabled))
 
     # ---------- building ----------
-
-    def _make_master_card(self) -> QWidget:
-        c = ColorThemeManager.instance().colors
-        card = LiquidCard()
-        row = QHBoxLayout(card)
-        row.setContentsMargins(16, 12, 16, 12)
-        row.setSpacing(_ROW_SPACING)
-        text = QVBoxLayout()
-        text.setSpacing(4)
-        self._master_label = QLabel(QCoreApplication.translate(
-            "Nugget", "Enable Daemon Modifications"))
-        self._master_label.setWordWrap(True)
-        self._master_label.setStyleSheet(
-            f"color: {c.text_primary}; font-size: 15px; background-color: transparent;")
-        text.addWidget(self._master_label)
-        self._master_detail = QLabel(self.tr(
-            "Each switch below stops a background service when you apply. Turning "
-            "this master switch off does not undo changes already on the device."))
-        self._master_detail.setWordWrap(True)
-        self._master_detail.setStyleSheet(
-            f"color: {c.text_secondary}; font-size: 13px; background-color: transparent;")
-        text.addWidget(self._master_detail)
-        row.addLayout(text, 1)
-        self.master_switch = LiquidSwitch(self.daemons_tweak.enabled)
-        self.master_switch.toggled.connect(self._on_master_toggled)
-        row.addWidget(self.master_switch)
-        return card
 
     def _daemon_entries(self):
         """``(title, daemon, information)`` in display order."""
@@ -359,7 +379,8 @@ class QmlDaemonsContent(QWidget):
             if row.checked:
                 enabled += 1
         self._guide_counts = (enabled, total)
-        self.view.set_guide_counts(enabled, total)
+        self.set_property("guideEnabled", str(self.tr("Enabled: {0}")).format(enabled))
+        self.set_property("guideDisabled", str(self.tr("Disabled: {0}")).format(total - enabled))
 
     def _sync_analytics_row(self) -> None:
         row = self.model.row_for_key("analytics-all")
@@ -395,9 +416,6 @@ class QmlDaemonsContent(QWidget):
                     row.checked = True
             elif kind == "screen-time" and self.screen_time_tweak is not None:
                 row.checked = bool(self.screen_time_tweak.enabled)
-        self.master_switch.blockSignals(True)
-        self.master_switch.setChecked(self.daemons_tweak.enabled)
-        self.master_switch.blockSignals(False)
         self._sync_enabled_rows()
         self._guide_counts_refresh()
         self._apply_filter()
@@ -415,7 +433,7 @@ class QmlDaemonsContent(QWidget):
                 row.enabled = master and not dangerous and daemon.name not in self._forced_daemons
             else:
                 row.enabled = master
-        self._disabled_hint.setVisible(not master)
+        self._controller.changed.emit()
         self.model.refresh_all()
 
     def _refresh_favorites(self) -> None:
@@ -426,23 +444,100 @@ class QmlDaemonsContent(QWidget):
         self.model.refresh_all()
         self._apply_filter()
 
+    # ---------- search / filter ----------
+
+    def _filter_options(self) -> list:
+        return [
+            {"label": self.tr("All"), "value": "all"},
+            {"label": self.tr("Enabled"), "value": "enabled"},
+            {"label": self.tr("Disabled"), "value": "disabled"},
+            {"label": self.tr("Favorites"), "value": "favorites"},
+        ]
+
+    def _set_search(self, text: str) -> None:
+        text = text or ""
+        if text == self._search_text:
+            return
+        self._search_text = text
+        self._apply_filter()
+
+    def _set_filter(self, mode: str) -> None:
+        mode = mode or "all"
+        if mode == self._filter_mode:
+            return
+        self._filter_mode = mode
+        self._controller.changed.emit()
+        self._apply_filter()
+
     def _apply_filter(self, *_args, preserve_scroll=False):
-        saved = self.view.save_scroll() if preserve_scroll else None
-        mode = self.filter_control.currentData()
+        saved = self.save_scroll() if preserve_scroll else None
+        mode = self._filter_mode
         for row in self._rows:
             if row.payload and row.payload.get("kind") == "screen-time":
                 row.available = mode == "all"
-        self.model.set_filter(self.search.text(), mode)
-        narrowed = bool(self.search.text().strip()) or mode != "all"
+        self.model.set_filter(self._search_text, mode)
+        narrowed = bool(self._search_text.strip()) or mode != "all"
         if narrowed and not self.model.rows():
-            self.view.set_empty_hint(self.tr("No matches found."))
+            self.set_empty_hint(self.tr("No matches found."))
         else:
-            self.view.set_empty_hint("")
+            self.set_empty_hint("")
         row = self.model.row_for_key("analytics-all")
         if row is not None:
             self.model.refresh_row(row)
         if preserve_scroll and saved is not None:
-            self.view.restore_scroll(saved)
+            self.restore_scroll(saved)
+
+    # ---------- shared list plumbing ----------
+
+    def _loaded_root(self):
+        root = self.item
+        if root is None:
+            return None
+        loader = root.findChild(QQuickItem, "controlLoader")
+        if loader is None:
+            return None
+        return loader.property("item")
+
+    def _list_view(self):
+        root = self._loaded_root()
+        if root is None:
+            return None
+        return root.findChild(QQuickItem, "controlList")
+
+    def save_scroll(self) -> float:
+        lst = self._list_view()
+        if lst is None:
+            return 0.0
+        try:
+            return float(lst.property("contentY"))
+        except (TypeError, ValueError):
+            return 0.0
+
+    def restore_scroll(self, y: float) -> None:
+        if self._list_view() is None:
+            return
+        saved = float(y)
+
+        def _do():
+            target = self._list_view()
+            if target is None:
+                return
+            try:
+                max_y = max(0.0, float(target.property("contentHeight"))
+                            - float(target.property("height")))
+            except (TypeError, ValueError):
+                max_y = 0.0
+            target.setProperty("contentY", max(0.0, min(saved, max_y)))
+
+        QTimer.singleShot(0, _do)
+
+    def jump_to_row(self, row: int) -> None:
+        root = self._loaded_root()
+        if root is not None:
+            root.setProperty("jumpTarget", int(row))
+
+    def set_empty_hint(self, text: str) -> None:
+        self.set_property("emptyHint", text)
 
     # ---------- actions ----------
 
@@ -472,9 +567,7 @@ class QmlDaemonsContent(QWidget):
 
     def _on_master_toggled(self, checked: bool) -> None:
         if checked and not self._confirm_daemon_enable():
-            self.master_switch.blockSignals(True)
-            self.master_switch.setChecked(False)
-            self.master_switch.blockSignals(False)
+            self._controller.changed.emit()
             return
         self.daemons_tweak.set_enabled(checked)
         self._sync_enabled_rows()
@@ -494,12 +587,9 @@ class QmlDaemonsContent(QWidget):
         forced_name = getattr(daemon, "name", "")
         if not checked and forced_name in self._forced_daemons:
             reason = self._forced_daemons.get(forced_name)
-            QMessageBox.warning(
-                self,
-                QCoreApplication.translate("Nugget", "Daemon Locked by Safety Rules"),
-                QCoreApplication.translate(
-                    "Nugget",
-                    "GoldenNugget safety rules force-disable this daemon on your "
+            self._alert(
+                _tr("Daemon Locked by Safety Rules"),
+                _tr("GoldenNugget safety rules force-disable this daemon on your "
                     "setup, so it cannot be re-enabled.\n\n{0}").format(reason or ""))
             if row is not None:
                 row.checked = True
@@ -515,12 +605,13 @@ class QmlDaemonsContent(QWidget):
             row.checked = bool(checked)
             self.model.refresh_row(row)
         if checked:
-            self.master_switch.setChecked(True)
+            if not self.daemons_tweak.enabled:
+                self.daemons_tweak.set_enabled(True)
+                self._sync_enabled_rows()
             if daemon is Daemon.Location:
                 self._warn_location_daemon()
         self._guide_counts_refresh()
-        if (self.filter_control.currentData() != "all"
-                or self.search.text().strip()):
+        if self._filter_mode != "all" or self._search_text.strip():
             self._apply_filter(preserve_scroll=True)
 
     def _on_screen_time_toggled(self, checked: bool) -> None:
@@ -551,8 +642,7 @@ class QmlDaemonsContent(QWidget):
             if row is not None:
                 row.checked = bool(checked)
         self._guide_counts_refresh()
-        if (self.filter_control.currentData() != "all"
-                or self.search.text().strip()):
+        if self._filter_mode != "all" or self._search_text.strip():
             self._apply_filter(preserve_scroll=True)
 
     def _show_daemon_info(self, title, information, daemon) -> None:
@@ -565,8 +655,18 @@ class QmlDaemonsContent(QWidget):
         message += "\n\n" + self.tr(
             "Turn the service switch off and apply again to allow it to run. "
             "The master switch only controls whether changes are included.")
-        dialog = ConfirmationDialog(self, title, message, self.tr("Close"),
+        dialog = ConfirmationDialog(self.window, title, message, self.tr("Close"),
                                     subject="\n".join(daemon.value))
+        dialog.cancel_btn.hide()
+        try:
+            dialog.exec()
+        finally:
+            dialog.deleteLater()
+
+    def _alert(self, title: str, message: str) -> None:
+        from src.gui.dialogs.confirmation import ConfirmationDialog
+
+        dialog = ConfirmationDialog(self.window, title, message, _tr("OK"))
         dialog.cancel_btn.hide()
         try:
             dialog.exec()
@@ -586,7 +686,7 @@ class QmlDaemonsContent(QWidget):
                 "Daemons", device_version=version, device_model=model)
             if rule is not None:
                 from src.gui.dialogs.hotload_warning import confirm_flagged
-                if not confirm_flagged(rule, self):
+                if not confirm_flagged(rule, self.window):
                     return False
             self._hotload_acked = True
         if settings is not None and settings.value("daemon_bootloop_warned", False, type=bool):
@@ -610,20 +710,15 @@ class QmlDaemonsContent(QWidget):
             self._confirming = False
 
     def _show_confirm_dialog(self, text: str) -> bool:
-        import PySide6.QtWidgets as QW
-        box = QW.QMessageBox(self)
-        box.setIcon(QW.QMessageBox.Icon.Warning)
-        box.setWindowTitle(QCoreApplication.translate("Nugget", "Before you continue"))
-        box.setText(text)
-        continue_btn = box.addButton(
-            QCoreApplication.translate("Nugget", "Continue Anyway"),
-            QW.QMessageBox.ButtonRole.AcceptRole)
-        box.addButton(
-            QCoreApplication.translate("Nugget", "Stop"),
-            QW.QMessageBox.ButtonRole.RejectRole)
-        box.setDefaultButton(continue_btn)
-        box.exec()
-        return box.clickedButton() is continue_btn
+        from src.gui.dialogs.confirmation import ConfirmationDialog
+
+        dialog = ConfirmationDialog(
+            self.window, _tr("Before you continue"), _tr(text), _tr("Continue Anyway"))
+        dialog.cancel_btn.setText(_tr("Stop"))
+        try:
+            return dialog.exec() == 1
+        finally:
+            dialog.deleteLater()
 
     def _warn_location_daemon(self) -> None:
         """Location Services daemon keeps PosterBoard alive on iPhone 14."""
@@ -631,12 +726,9 @@ class QmlDaemonsContent(QWidget):
         model = dm.get_current_device_model() if dm is not None else ""
         if not model.startswith("iPhone14,"):
             return
-        QMessageBox.warning(
-            self,
-            QCoreApplication.translate("Nugget", "Wallpaper Risk on iPhone 14"),
-            QCoreApplication.translate(
-                "Nugget",
-                "Disabling Location Services has been reported to break wallpapers "
+        self._alert(
+            _tr("Wallpaper Risk on iPhone 14"),
+            _tr("Disabling Location Services has been reported to break wallpapers "
                 "(PosterBoard) on iPhone 14. If your wallpaper disappears after "
                 "applying, re-enable this daemon and apply again."))
 
@@ -653,16 +745,13 @@ class QmlDaemonsContent(QWidget):
     def jump_to_category(self, category: str) -> None:
         for index, row in enumerate(self.model.rows()):
             if row.kind == 0 and row.category == category:
-                self.view.jump_to_row(index)
+                self.jump_to_row(index)
                 return
 
+    def _palette(self) -> dict:
+        return _palette()
+
     def _retheme(self) -> None:
-        c = ColorThemeManager.instance().colors
-        self._master_label.setStyleSheet(
-            f"color: {c.text_primary}; font-size: 15px; background-color: transparent;")
-        self._master_detail.setStyleSheet(
-            f"color: {c.text_secondary}; font-size: 13px; background-color: transparent;")
-        self._disabled_hint.setStyleSheet(
-            f"color: {c.text_secondary}; font-size: 13px; background-color: transparent;")
-        self.view.apply_theme()
-        self.filter_control._retheme()
+        self.apply_theme()
+        self._icon_version += 1
+        self.set_property("iconVersion", self._icon_version)

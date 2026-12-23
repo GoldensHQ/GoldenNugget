@@ -1,21 +1,67 @@
 """Read-only device-provided Home Screen preview for the selected USB device."""
-# QML-MIGRATION (to be rewritten): QtWidgets UI -> QtQuick/QML. See docs/QML_MIGRATION.md.
 
 import asyncio
 import logging
 import time
 
-from PySide6.QtCore import QRectF, QSize, Qt, QThread, QTimer, Signal
-from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QPainterPath, QPixmap
-from PySide6.QtWidgets import QLabel
+from PySide6.QtCore import (
+    Property,
+    QObject,
+    QRectF,
+    QSize,
+    Qt,
+    QThread,
+    QTimer,
+    Signal,
+)
+from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPainterPath, QPixmap
+from PySide6.QtQuick import QQuickImageProvider
 
 from src.devicemanagement.device_capabilities import device_kind, has_dynamic_island
+from src.gui.qml_support import QmlPage
 
 
 def _items(value):
     if isinstance(value, list):
         return [item for group in value for item in _items(group)]
     return [value] if isinstance(value, dict) else []
+
+
+class _PreviewProvider(QQuickImageProvider):
+    def __init__(self):
+        super().__init__(QQuickImageProvider.Image)
+        self._images = {}
+        self._versions = {}
+
+    def set(self, key: str, image) -> str:
+        self._images[key] = image
+        self._versions[key] = self._versions.get(key, 0) + 1
+        return f"image://devicepreview/{key}?v={self._versions[key]}"
+
+    def requestImage(self, image_id, size, requested_size=None):
+        key = str(image_id).split("?", 1)[0]
+        image = self._images.get(key, QImage())
+        if isinstance(size, QSize):
+            size.setWidth(image.width())
+            size.setHeight(image.height())
+        return image
+
+
+class _PreviewController(QObject):
+    changed = Signal()
+
+    def __init__(self, provider: _PreviewProvider, parent=None):
+        super().__init__(parent)
+        self._provider = provider
+        self._source = ""
+
+    @Property(str, notify=changed)
+    def source(self):
+        return self._source
+
+    def set_image(self, image) -> None:
+        self._source = self._provider.set("preview", image)
+        self.changed.emit()
 
 
 class PreviewWorker(QThread):
@@ -156,14 +202,14 @@ def render_phone(payload, model, disconnected=False):
     painter.save()
     painter.setClipPath(clip)
     if disconnected:
-        painter.fillRect(screen,Qt.black)
+        painter.fillRect(screen, Qt.black)
         painter.setPen(QColor('#d5d5d7'))
-        font=QFont()
+        font = QFont()
         font.setPixelSize(21)
         font.setWeight(QFont.Medium)
         painter.setFont(font)
-        painter.drawText(screen.adjusted(20,0,-20,0),
-                         Qt.AlignCenter|Qt.TextWordWrap,'No Phone Connected')
+        painter.drawText(screen.adjusted(20, 0, -20, 0),
+                         Qt.AlignCenter | Qt.TextWordWrap, 'No Phone Connected')
         painter.restore()
         painter.end()
         return image
@@ -214,11 +260,12 @@ def render_phone(payload, model, disconnected=False):
     return image
 
 
-class DevicePreview(QLabel):
+class DevicePreview(QmlPage):
     preview_changed = Signal(object)
 
     def __init__(self, window, parent=None, scale=1.0):
-        super().__init__(parent)
+        self._provider = _PreviewProvider()
+        self._controller = _PreviewController(self._provider)
         self.window = window
         self._scale = scale
         self._udid = ''
@@ -230,27 +277,44 @@ class DevicePreview(QLabel):
         self._native = False
         self._attempts = 0
         self._stopping = False
+        super().__init__(
+            window.ios_pages.qml_engine(),
+            "device_preview.qml",
+            {"previewController": self._controller},
+            parent=parent,
+            clear_color="bg_primary",
+            image_providers={"devicepreview": self._provider},
+        )
         self._retry_timer = QTimer(self)
         self._retry_timer.setSingleShot(True)
         self._retry_timer.timeout.connect(self._start)
         self.setFixedSize(round(82 * self._scale), round(130 * self._scale))
-        self.setAlignment(Qt.AlignCenter)
-        self.setFocusPolicy(Qt.NoFocus)
-        self.setAttribute(Qt.WA_TransparentForMouseEvents)
         self.setAccessibleName(self.tr('Connected device preview'))
         self._fallback()
         self.hide()
+
+    def snapshot(self):
+        """The current preview image, for the dock's device peek."""
+        if self._image is None:
+            return QPixmap()
+        if isinstance(self._image, QImage):
+            return QPixmap.fromImage(self._image)
+        return QPixmap(self._image)
 
     def _preview_size(self):
         width = 104 if device_kind(self._model) == 'iPad' else 64
         return QSize(round(width * self._scale), round(126 * self._scale))
 
+    def _push(self, pixmap) -> None:
+        size = self._preview_size()
+        scaled = pixmap.scaled(
+            size, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+        self._controller.set_image(scaled.toImage())
+
     def _fallback(self):
         self._image = None
         self.preview_changed.emit(None)
-        icon = QIcon(render_phone({}, self._model))
-        self.setPixmap(icon.pixmap(self._preview_size()))
-        self.setStyleSheet('background: transparent; border: none; padding: 0;')
+        self._push(render_phone({}, self._model))
 
     def set_device(self, udid, model):
         udid = udid or ''
@@ -309,8 +373,7 @@ class DevicePreview(QLabel):
         self._show_image()
 
     def _show_image(self):
-        size = self._preview_size()
-        self.setPixmap(self._image.scaled(size, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+        self._push(self._image)
         self.preview_changed.emit(self._image)
 
     def _finished(self):
@@ -339,3 +402,6 @@ class DevicePreview(QLabel):
         deadline = time.monotonic() + 9
         return all(worker.wait(max(0, int((deadline - time.monotonic()) * 1000)))
                    for worker in workers)
+
+    def _retheme(self):
+        self.apply_theme()

@@ -1,10 +1,9 @@
-# QML-MIGRATION (to be rewritten): QtWidgets UI -> QtQuick/QML. See docs/QML_MIGRATION.md.
+# QML-MIGRATION (host to be rewritten): content is QML; the QtWidgets host/chrome -> QtQuick/QML. See docs/QML_MIGRATION.md.
 
-import math
+import time
 from pathlib import Path
 
-from PySide6.QtCore import QEvent, QObject, QPoint, QRect, QRectF, QSize, Qt, QTimer
-from PySide6.QtGui import QColor, QIcon, QPainter, QPainterPath, QPen
+from PySide6.QtCore import QEvent, QObject, QRect, Qt, QTimer
 from PySide6.QtWidgets import (
     QAbstractButton,
     QApplication,
@@ -15,16 +14,12 @@ from PySide6.QtWidgets import (
 )
 
 from awesomeui.liquid.pulse_overlay import show_pulse_overlay as PulseOverlay
-from src.gui.liquid.controls import (
-    GlassPanel,
-    LiquidButton,
-    LiquidDangerButton,
-    paint_dock_glass,
-)
+from src.gui.liquid.controls import LiquidDangerButton
 from src.gui.liquid.motion import animate
 from src.gui.liquid.panels import DeviceDrawer, RestoreDrawer
 from src.gui.liquid.reveal import DevicePeek, PageReveal
 from src.gui.notifications import notify
+from src.gui.qml_support import QmlView
 from src.gui.theme import ColorThemeManager
 
 _DEVICE_NAMES: dict | None = None
@@ -44,42 +39,68 @@ def _device_display_names() -> dict:
     return _DEVICE_NAMES
 
 
-class UpdateBorder(GlassPanel):
-    def __init__(self,window):
+class _TransparentQmlView(QmlView):
+    """QML view composited over the window with no background of its own.
+
+    The window chrome uses the same pattern: a ``QQuickWidget`` whose clear
+    colour is transparent, so the page underneath stays visible. Non-
+    interactive views pass every pointer event through to the widgets below.
+    """
+
+    def __init__(self, qml_name: str, properties: dict | None = None,
+                 parent=None, *, interactive: bool = False):
+        super().__init__(qml_name, properties, parent)
+        self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground, True)
+        self.quick.setClearColor(Qt.GlobalColor.transparent)
+        self.quick.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+        self.quick.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground, True)
+        if not interactive:
+            self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+            self.quick.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+
+    def apply_theme(self) -> None:
+        super().apply_theme()
+        # QmlView paints the page background by default; this overlay must not.
+        self.quick.setClearColor(Qt.GlobalColor.transparent)
+
+
+class _QmlButtonAnchor(QWidget):
+    """Invisible QWidget mirror of a QML button.
+
+    The drawer and the restore sheet position themselves against a widget
+    (width/mapTo/rect), and the QML button is not one. The anchor follows the
+    QML item's geometry and forwards the text/enabled calls to it, so those
+    panels keep working while the page itself is QML.
+    """
+
+    def __init__(self, window, button):
         super().__init__(window)
+        self._button = button
         self.setAttribute(Qt.WA_TransparentForMouseEvents)
-        self.phase=0
-        self.timer=QTimer(self)
-        self.timer.setInterval(60)
-        self.timer.timeout.connect(self.tick)
         self.hide()
 
-    def tick(self):
-        self.phase+=.12
-        self.update()
+    def sync_geometry(self):
+        item = getattr(self._button, '_item', None)
+        if item is None:
+            return
+        from PySide6.QtCore import QPointF
+        point = item.mapToGlobal(QPointF(0, 0)).toPoint()
+        if self.parentWidget() is not None:
+            point = self.parentWidget().mapFromGlobal(point)
+        self.setGeometry(point.x(), point.y(),
+                         max(1, int(item.width())), max(1, int(item.height())))
 
-    def showEvent(self,event):
-        self.timer.start()
+    def setText(self, text):
+        self._button.setText(text)
 
-    def hideEvent(self,event):
-        self.timer.stop()
+    def setAccessibleName(self, text):
+        self._button.setAccessibleName(text)
 
-    def paintEvent(self,event):
-        p=QPainter(self)
-        p.setRenderHint(QPainter.Antialiasing)
-        p.setBrush(Qt.NoBrush)
-        for width,alpha in [(12,8),(6,20),(2,110)]:
-            p.setPen(QPen(QColor(233,189,105,round(alpha*(.75+.25*math.sin(self.phase)))),width))
-            p.drawRoundedRect(QRectF(self.rect()).adjusted(7,7,-7,-7),20,20)
+    def setToolTip(self, text):
+        self._button.setToolTip(text)
 
-
-class DeviceDockFrame(GlassPanel):
-    def paintEvent(self,event):
-        painter=QPainter(self)
-        painter.setRenderHint(QPainter.Antialiasing)
-        shape=QPainterPath()
-        shape.addRoundedRect(QRectF(self.rect()).adjusted(.5,.5,-.5,-.5),24,24)
-        paint_dock_glass(painter,shape,subtle=True)
+    def set_hover_locked(self, locked):
+        self._button.set_hover_locked(locked)
 
 
 class LiquidExperience(QObject):
@@ -96,22 +117,20 @@ class LiquidExperience(QObject):
         self.update_shown=False
         self.device=DeviceDrawer(window)
         self.restore=RestoreDrawer(window)
-        self.border=UpdateBorder(window)
-        self.device_frame=DeviceDockFrame(window)
-        self.device_frame.setAttribute(Qt.WA_TransparentForMouseEvents)
-        self.device_button=LiquidButton('Device',window)
-        self.device_button.setIcon(QIcon(str(Path(__file__).parent/'liquid'/'assets/usb.svg')))
-        self.device_button.setIconSize(QSize(19,19))
-        device_font=self.device_button.font()
-        device_font.setPixelSize(13)
-        self.device_button.setFont(device_font)
-        self.device_button.clicked.connect(self.device.toggle)
+        self.border=_TransparentQmlView("experience_update_border.qml", parent=window)
+        self.border.hide()
+        border_root=self.border.quick.rootObject()
+        if border_root is not None:
+            border_root.setProperty(
+                "reduceMotion", bool(QApplication.instance().property("liquid_reduce_motion")))
+        # The visible device pill moved into the dock (the dock's device
+        # entry). This invisible widget only mirrors that entry's rect: the
+        # drawer and the hover peek are positioned against a QWidget.
+        self.device_button=QWidget(window)
+        self.device_button.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.device_button.hide()
         self.peek=DevicePeek(window)
         self.home._device_preview.preview_changed.connect(self.peek.refresh_preview)
-        self.device_button.installEventFilter(self)
-        self.device_button.setToolTip('')
-        self.device_button.setProperty('dockItem',True)
-        self.device_button.setProperty('menuItem',False)
         self._clean_home()
         self._style()
         self.reserve_dock_space()
@@ -127,114 +146,62 @@ class LiquidExperience(QObject):
 
     def _clean_home(self):
         home=self.home
-        for widget in [home._branding,home._device_area,home.control_tabs,home.cards_grid,
-                       home.catalog_card,home.update_notice,home.community_links]:
-            widget.hide()
-        home.status_lbl.hide()
-        content=home._scroll.widget()
-        layout=content.layout()
-        layout.removeWidget(home.support_panel)
-        layout.insertWidget(max(0,layout.count()-1),home.support_panel)
+        home.configure_experience()
         home.support_panel.title.setText('Developers')
-        home.cards_grid.setMinimumHeight(260)
         home.catalog_card.setMinimumHeight(58)
-        home.cards_grid.show()
         home.catalog_card.show()
         home.mobile_row.show()
-        layout.removeWidget(home.cards_grid)
-        layout.insertWidget(0,home.cards_grid)
-        for index in range(layout.count()):
-            if layout.itemAt(index).layout() is home.links_row:
-                layout.takeAt(index)
-                break
-        layout.insertLayout(0,home.links_row)
+        self._apply_anchor=_QmlButtonAnchor(self.window,home.apply_btn)
+        self._restore_anchor=_QmlButtonAnchor(self.window,home.restore_btn)
         home.apply_btn.setText('Apply Changes')
-        home.apply_btn.setProperty('homeAction',True)
-        home.apply_btn.setProperty('silentHoverAudio',True)
-        home.apply_btn.setProperty('actionIcon',':/icon/check-circle.svg')
-        home.apply_btn.setProperty('iconOnlyAction',False)
         home.apply_btn.setAccessibleName('Apply Changes')
         home.apply_btn.setToolTip('Apply Changes')
-        home.apply_btn.set_action_footer('')
-        home.apply_btn.setFocusPolicy(Qt.TabFocus)
-        home.apply_btn.clicked.disconnect(home.open_apply_classic)
+        try:
+            home.apply_btn.clicked.disconnect(home.open_apply_classic)
+        except (RuntimeError, TypeError):
+            pass
         home.apply_btn.clicked.connect(self.restore.activate)
         self.window.call_on_page("ios_apply", "set_status_only", True)
-        self.restore_button=LiquidDangerButton('Restore Changes')
-        self.restore_button.setProperty('homeAction',True)
-        self.restore_button.setProperty('silentHoverAudio',True)
-        self.restore_button.setProperty('actionIcon',':/icon/arrow-clockwise.svg')
-        self.restore_button.setProperty('iconOnlyAction',False)
-        self.restore_button.setAccessibleName('Restore Changes')
-        self.restore_button.setToolTip('Restore Changes')
-        self.restore_button.setFocusPolicy(Qt.TabFocus)
-        self.restore_button.setFixedHeight(40)
+        self.restore_button=home.restore_btn
         from src.gui.liquid.restore_changes_panel import RestoreChangesPanel
         self.restore_changes_panel=RestoreChangesPanel(self.window)
-        self.restore_button.clicked.connect(lambda:self.restore_changes_panel.activate(self.restore_button))
-        for index in range(layout.count()):
-            row=layout.itemAt(index).layout()
-            if row and row.indexOf(home.apply_btn)>=0:
-                layout.insertWidget(index+1,self.restore_button)
-                break
-        home.apply_btn.setFixedHeight(48)
-        home.apply_btn.show()
-        home.apply_btn.bind_scroll_area(home._scroll)
-        self.restore_button.bind_scroll_area(home._scroll)
-        home._device_preview.show()
-        home.device_combo.show()
-        home.device_software.show()
-        home.device_details.show()
-        home._branding.setMaximumHeight(0)
-        home._device_area.setMaximumHeight(0)
+        self.restore_button.clicked.connect(self._open_restore_changes)
 
     def _style(self):
-        c=ColorThemeManager.instance().colors
-        # The window-wide overlay (inputs, scrollbars, sliders) is composed into
-        # the single stylesheet MainWindow applies before the pages exist, so it
-        # is NOT re-applied here: setStyleSheet on the window re-polishes every
-        # descendant (~0.3 s at startup).
-        nav=self.window.ios_nav
-        nav.setStyleSheet(f'background:{c.bg_secondary};border-radius:20px;')
-        for button in getattr(nav,'_category_buttons',[]):
-            button.setStyleSheet(f'QPushButton{{border:none;border-radius:13px;padding:6px 12px;color:{c.text_secondary};background:transparent;}} QPushButton:hover,QPushButton:checked{{color:{c.text_primary};background:{c.bg_tertiary};}}')
+        nav=getattr(self.window,'ios_nav',None)
+        if nav is not None:
+            nav._retheme()
 
     def position_device(self):
-        edge=self.window.bottom_navigation.edge
-        right=self.window.settings.value('liquid/device_edge','left')=='right'
-        if edge=='left':
-            right=True
-        elif edge=='right':
-            right=False
-        dock=self.window.bottom_navigation
-        height=42
-        y=dock.y()+(dock.height()-height)//2 if edge in ('top','bottom') else 16
-        width=min(max(132,self.device_button.fontMetrics().horizontalAdvance(self.device_button.text())+38),max(132,self.window.width()-48))
-        frame=QRect(self.window.width()-width-16 if right else 12,y,width+4,height)
-        rect=frame.adjusted(2,2,-2,-2)
-        if frame.intersects(dock.geometry()):
-            right=not right
-            frame.moveLeft(self.window.width()-width-16 if right else 12)
-            rect=frame.adjusted(2,2,-2,-2)
-        if self.device_frame.geometry()!=frame:
-            self.device_frame.setGeometry(frame)
-        if self.device_button.geometry()!=rect:
+        """Mirror the dock's device entry for the drawer and peek anchors."""
+        rect=self.window.bottom_navigation.device_rect_in_window()
+        if rect.isValid() and not rect.isEmpty() and self.device_button.geometry()!=rect:
             self.device_button.setGeometry(rect)
-        self.device_frame.raise_()
-        self.device_button.raise_()
+
+    def _on_device_hover(self, hovered: bool):
+        if hovered:
+            if self.last_device and not self.device.isVisible():
+                self.peek.peek(hold=True)
+        else:
+            self.peek.hide_timer.start(500)
 
     def reserve_dock_space(self):
         dock=self.window.bottom_navigation
-        left=82 if dock.edge=='left'else 10
-        right=82 if dock.edge=='right'else 10
-        top=78 if dock.edge=='top'else 6
-        # Pages run to the window edge under the dock: its frosted backdrop
-        # needs real content to blur (exactly like the top title strip). Each
-        # scrollable page reserves ``PAGE_BOTTOM_INSET`` at the end of its own
-        # content instead, so the last row still clears the dock at full scroll.
-        bottom=0 if dock.edge=='bottom'else 20
-        self.window.body_row.setContentsMargins(left,top,right,bottom)
+        # The dock is a QML overlay of the page stack now: the pages run under
+        # it and reserve their own bottom inset, so the shell keeps no margins.
+        self.window.body_row.setContentsMargins(0,0,0,0)
         dock.position()
+        self._sync_anchors()
+
+    def _open_restore_changes(self):
+        self._restore_anchor.sync_geometry()
+        self.restore_changes_panel.activate(self._restore_anchor)
+
+    def _sync_anchors(self):
+        for anchor in (getattr(self,'_apply_anchor',None),
+                       getattr(self,'_restore_anchor',None)):
+            if anchor is not None:
+                anchor.sync_geometry()
 
     def _sync_home_action_hover(self):
         """Keep the Apply/Restore pills out of the dock popup.
@@ -266,7 +233,8 @@ class LiquidExperience(QObject):
             if kind==QEvent.MouseButtonPress and isinstance(target,QWidget):
                 point=event.globalPosition().toPoint()
                 inside=panel.rect().contains(panel.mapFromGlobal(point))
-                opener=self.restore_button.rect().contains(self.restore_button.mapFromGlobal(point))
+                self._restore_anchor.sync_geometry()
+                opener=self._restore_anchor.rect().contains(self._restore_anchor.mapFromGlobal(point))
                 if not inside and not opener:
                     panel.hide()
             elif target is self.window and kind==QEvent.Resize:
@@ -280,15 +248,11 @@ class LiquidExperience(QObject):
         if kind==QEvent.MouseButtonPress and self.restore.isVisible() and isinstance(target,QWidget):
             point=event.globalPosition().toPoint()
             inside=self.restore.rect().contains(self.restore.mapFromGlobal(point))
-            anchor=self.home.apply_btn
+            self._apply_anchor.sync_geometry()
+            anchor=self._apply_anchor
             opener=anchor.rect().contains(anchor.mapFromGlobal(point))
             if not inside and not opener:
                 self.restore.hide()
-        if target is self.device_button:
-            if kind==QEvent.Enter and self.last_device and not self.device.isVisible():
-                self.peek.peek(hold=True)
-            elif kind==QEvent.Leave:
-                self.peek.hide_timer.start(500)
         if kind==QEvent.KeyPress and event.key()==Qt.Key_Escape:
             panels=[self.window.bottom_navigation.popup,self.device,self.restore,self.restore_changes_panel]
             if any(panel.isVisible() for panel in panels):
@@ -332,44 +296,14 @@ class LiquidExperience(QObject):
 
     def clear_passed_category(self):
         nav=self.window.ios_nav
-        import time
-        if time.monotonic()-getattr(nav,"_selection_started",0)<.5:
-            return
-        selected=next((button for button in nav._category_buttons if button.property('selected')),None)
-        if selected is None:
+        if time.monotonic()-nav.selection_started<.5:
             return
         page=self.window.ios_pages.currentWidget()
-        watch=getattr(self,'_category_watch',None)
-        if watch is None or watch[0] is not selected or watch[1] is not page:
-            targets=list(self.window._page_section_targets(page))
-            from PySide6.QtWidgets import QScrollArea
-            self._category_watch=None
-            for label,target in targets:
-                if label.replace('&','&&')!=selected.text():
-                    continue
-                for area in page.findChildren(QScrollArea):
-                    body=area.widget()
-                    if body is not None and body.isAncestorOf(target):
-                        headers=tuple(item for _,item in targets if body.isAncestorOf(item))
-                        self._category_watch=(selected,page,area,body,target,headers)
-                        break
-                break
-            watch=self._category_watch
-        if watch is None:
+        if page is None or nav.selected_index()<0:
             return
-        from shiboken6 import isValid
-        _,_,area,body,target,headers=watch
-        if not all(isValid(item) for item in (area,body,target)):
-            self._category_watch=None
+        if not list(self.window._page_section_targets(page)):
             return
-        top=target.mapTo(body,QPoint()).y()
-        later=[item.mapTo(body,QPoint()).y() for item in headers if isValid(item)
-               and item.mapTo(body,QPoint()).y()>top]
-        bottom=min(later) if later else body.height()
-        position=area.verticalScrollBar().value()
-        if position<top-40 or position>=bottom-12:
-            selected.setProperty('selected',False)
-            selected.update()
+        # QML pages keep their own category highlight; nothing to clear here.
 
     def refresh(self):
         if not self.window.isVisible() or self.window.isMinimized():
@@ -382,8 +316,9 @@ class LiquidExperience(QObject):
         # 500 ms tick.
         name=_device_display_names().get(model,model)
         label=name or ('Device' if uid else 'Connect device')
-        if self.device_button.text()!=label:
-            self.device_button.setText(label)
+        dock=getattr(self.window,'bottom_navigation',None)
+        if dock is not None:
+            dock.set_device_state(label,bool(uid))
         self.position_device()
         self.device.refresh()
         self.restore.refresh()

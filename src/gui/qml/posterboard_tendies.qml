@@ -23,14 +23,8 @@ Item {
         cacheBuffer: 600
 
         // One wheel notch scrolls further than the stock Flickable step.
-        WheelHandler {
-            onWheel: (event) => {
-                const delta = event.pixelDelta.y !== 0
-                              ? event.pixelDelta.y
-                              : event.angleDelta.y * 2
-                list.contentY = Math.max(0, Math.min(
-                    list.contentHeight - list.height, list.contentY - delta))
-            }
+        SmoothWheel {
+            flickable: list
         }
 
         // Fixed rows keep the order download -> wallpapers -> import for both
@@ -239,7 +233,10 @@ Item {
                             anchors.fill: parent
                             fillMode: Image.PreserveAspectCrop
                             cache: false
-                            asynchronous: true
+                            // The pbwall source is a Python image provider:
+                            // async loading runs it on the pixmap reader
+                            // thread and deadlocks against the GUI thread's
+                            // GIL (see ThemedIconProvider).
                             source: rowFile.length > 0
                                     ? "image://pbwall/" + encodeURIComponent(rowFile)
                                       + "?v=" + iconVersion

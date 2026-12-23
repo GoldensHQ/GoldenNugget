@@ -1,7 +1,23 @@
-# QML-MIGRATION (to be rewritten): QtWidgets UI -> QtQuick/QML. See docs/QML_MIGRATION.md.
+"""Accent-colour controller for the QML accent picker.
 
-from PySide6.QtCore import QT_TRANSLATE_NOOP, QCoreApplication, Qt, Signal
-from PySide6.QtWidgets import QHBoxLayout, QPushButton, QWidget
+The swatch row itself is a pure QML component
+(``src/gui/qml/accent_picker.qml``); this module only holds the translated
+swatch data and the selection behaviour the component calls into.  It keeps
+the historical ``AccentPicker`` API (``accent_changed``, ``_on_click``,
+``_buttons``, ``sizeHint``) so callers that used the old widget keep working.
+"""
+
+from __future__ import annotations
+
+from PySide6.QtCore import (
+    QT_TRANSLATE_NOOP,
+    Property,
+    QCoreApplication,
+    QObject,
+    QSize,
+    Signal,
+    Slot,
+)
 
 from src.gui.theme.colors import ACCENT_PRESETS
 from src.gui.theme.theme_manager import ColorThemeManager
@@ -19,35 +35,92 @@ _ACCENT_NAMES = {
 }
 
 
-class AccentPicker(QWidget):
-    """Row of colored circles for choosing the accent color."""
+def _tr(text: str) -> str:
+    return QCoreApplication.translate("Nugget", text)
+
+
+class _SwatchProxy:
+    """Compatibility wrapper for callers that touched ``_buttons[name]``."""
+
+    def __init__(self, dialog: "AccentPicker", name: str):
+        self._dialog = dialog
+        self._name = name
+
+    def isChecked(self) -> bool:
+        return ColorThemeManager.instance().accent_name == self._name
+
+    def isCheckable(self) -> bool:
+        return True
+
+    def click(self) -> None:
+        self._dialog._on_click(self._name)
+
+    def setChecked(self, checked: bool) -> None:
+        if checked and not self.isChecked():
+            self._dialog._on_click(self._name)
+
+    def toolTip(self) -> str:
+        return _tr(_ACCENT_NAMES.get(self._name, self._name.capitalize()))
+
+    def setStyleSheet(self, style: str) -> None:
+        pass
+
+    def setEnabled(self, enabled: bool) -> None:
+        pass
+
+    def isEnabled(self) -> bool:
+        return True
+
+
+class AccentPicker(QObject):
+    """Controller behind the pure-QML accent swatch row.
+
+    ``swatches`` is the model the QML ``Repeater`` reads and ``choose`` is the
+    slot a swatch calls; ``accent_changed`` mirrors the old widget signal.
+    """
 
     accent_changed = Signal(str)
+    changed = Signal()
 
     _SIZE = 32
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self._tm = ColorThemeManager.instance()
-        layout = QHBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(10)
-        self._buttons: dict[str, QPushButton] = {}
-
-        for name in ACCENT_PRESETS:
-            btn = QPushButton(self)
-            btn.setFixedSize(self._SIZE, self._SIZE)
-            btn.setCursor(Qt.PointingHandCursor)
-            btn.setCheckable(True)
-            btn.clicked.connect(lambda checked, n=name: self._on_click(n))
-            btn.setToolTip(QCoreApplication.translate(
-                "Nugget", _ACCENT_NAMES.get(name, name.capitalize())))
-            self._buttons[name] = btn
-            layout.addWidget(btn)
-        layout.addStretch()
-
+        self._buttons = {
+            name: _SwatchProxy(self, name) for name in ACCENT_PRESETS
+        }
         self._tm.theme_changed.connect(self._retheme)
-        self._retheme()
+
+    # ------------------------------------------------------------------
+    # QML API
+    # ------------------------------------------------------------------
+
+    @Property("QVariantList", notify=changed)
+    def swatches(self) -> list:
+        manager = ColorThemeManager.instance()
+        return [
+            {
+                "name": name,
+                "color": ACCENT_PRESETS[name][0],
+                "tooltip": _tr(_ACCENT_NAMES.get(name, name.capitalize())),
+                "selected": name == manager.accent_name,
+            }
+            for name in ACCENT_PRESETS
+        ]
+
+    @Slot(str)
+    def choose(self, name: str) -> None:
+        self._on_click(name)
+
+    # ------------------------------------------------------------------
+    # behaviour
+    # ------------------------------------------------------------------
+
+    def sizeHint(self) -> QSize:
+        width = (len(ACCENT_PRESETS) * self._SIZE
+                 + max(0, len(ACCENT_PRESETS) - 1) * 10)
+        return QSize(width, self._SIZE)
 
     def _on_click(self, name: str):
         self._tm.set_accent(name)
@@ -58,7 +131,4 @@ class AccentPicker(QWidget):
         self._retheme()
 
     def _retheme(self):
-        from src.gui.theme import themed_stylesheet
-        for name, btn in self._buttons.items():
-            btn.setChecked(name == self._tm.accent_name)
-            btn.setStyleSheet(themed_stylesheet('accent_swatch', swatch=ACCENT_PRESETS[name][0]))
+        self.changed.emit()

@@ -1,5 +1,5 @@
 """Run bounded local archive work without blocking the Qt event loop."""
-# QML-MIGRATION (to be rewritten): QtWidgets UI -> QtQuick/QML. See docs/QML_MIGRATION.md.
+
 
 import weakref
 from concurrent.futures import CancelledError
@@ -7,9 +7,9 @@ from concurrent.futures.thread import ThreadPoolExecutor
 from threading import BoundedSemaphore, Event
 
 from PySide6.QtCore import QCoreApplication, QObject, QTimer, Signal, Slot
-from PySide6.QtWidgets import QDialog, QLabel, QProgressBar, QVBoxLayout
 
-from src.gui.theme import ColorThemeManager, t
+from src.gui.qml_support import QmlWindow
+from src.gui.theme.theme_manager import connect_visible_theme
 from src.utils.cancellation import CancellationToken, JobCancelled, run_cancellable
 
 _job_pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="local-files")
@@ -77,22 +77,23 @@ class _FileThread(QObject):
             self.future.cancel()
 
 
-class _FileTaskDialog(QDialog):
+class _FileTaskDialog(QmlWindow):
     def __init__(self, parent, title, callback):
-        super().__init__(parent)
-        self.setWindowTitle(title)
-        layout = QVBoxLayout(self)
-        layout.addWidget(QLabel(title, self))
-        bar = QProgressBar(self)
-        bar.setRange(0, 0)
-        layout.addWidget(bar)
+        super().__init__(
+            "file_task.qml",
+            {"taskTitle": title},
+            parent=parent,
+            title=title,
+            size=(420, 150),
+            clear_color="bg_elevated",
+        )
         self.worker = _FileThread(callback, self)
         self.worker.finished.connect(self.accept)
-        ColorThemeManager.instance().theme_changed.connect(self._retheme)
         self._retheme()
+        connect_visible_theme(self)
 
     def _retheme(self):
-        self.setStyleSheet(t('confirm_dialog'))
+        self.apply_theme()
 
     def reject(self):
         if not self.worker.isRunning():

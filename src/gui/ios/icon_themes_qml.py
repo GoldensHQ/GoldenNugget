@@ -1,13 +1,12 @@
-"""QML views for the Icon Themes page.
+"""QML models and controllers for the Icon Themes page.
 
 The page content (hint, action buttons, virtualized theme list) is drawn by
 ``src/gui/qml/icon_themes_page.qml`` from an :class:`IconThemeListModel`.
 Every behavior (theme store, icon-pack import, add dialog, app list export,
 delete, reset) stays in Python in ``src/gui/ios/icon_themes.py``; this module
-owns the ``QQuickWidget`` plumbing, the shared theme palette and the image
-provider.
+owns the list model, the theme image provider and the controller object whose
+slots the QML buttons call.
 """
-# QML-MIGRATION (host to be rewritten): content is QML; the QtWidgets host/chrome -> QtQuick/QML. See docs/QML_MIGRATION.md.
 
 
 from __future__ import annotations
@@ -26,10 +25,8 @@ from PySide6.QtCore import (
     QUrl,
     Slot,
 )
-from PySide6.QtGui import QColor, QImage
+from PySide6.QtGui import QImage
 from PySide6.QtQuick import QQuickImageProvider
-from PySide6.QtQuickWidgets import QQuickWidget
-from PySide6.QtWidgets import QVBoxLayout, QWidget
 
 from src.gui.theme import ColorThemeManager
 
@@ -195,49 +192,3 @@ class IconThemesController(QObject):
     @Slot()
     def appsOnIphone(self) -> None:
         self._page.show_app_list_export()
-
-
-class IconThemesView(QWidget):
-    """``QQuickWidget`` host: theme list model, controller and page texts."""
-
-    def __init__(self, model: IconThemeListModel,
-                 controller: IconThemesController, texts: dict, parent=None):
-        super().__init__(parent)
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(0)
-
-        self._quick = QQuickWidget(self)
-        self._quick.setResizeMode(QQuickWidget.ResizeMode.SizeRootObjectToView)
-        engine = self._quick.engine()
-        engine.addImageProvider("icontheme", IconThemeIconProvider())
-        context = engine.rootContext()
-        context.setContextProperty("iconThemeModel", model)
-        context.setContextProperty("iconThemesController", controller)
-        context.setContextProperty("iconVersion", 0)
-        context.setContextProperty("emptyHint", "")
-        context.setContextProperty("themePalette", theme_palette())
-        for key, value in texts.items():
-            context.setContextProperty(key, value)
-        self._quick.setSource(qml_url("icon_themes_page.qml"))
-        layout.addWidget(self._quick)
-        self._apply_clear_color()
-
-    def _apply_clear_color(self) -> None:
-        self._quick.setClearColor(
-            QColor(ColorThemeManager.instance().colors.bg_primary))
-
-    def set_empty_hint(self, text: str) -> None:
-        self._quick.engine().rootContext().setContextProperty("emptyHint", text)
-
-    def apply_theme(self) -> None:
-        self._quick.engine().rootContext().setContextProperty(
-            "themePalette", theme_palette())
-        self._apply_clear_color()
-        self.bump_icons()
-
-    def bump_icons(self) -> None:
-        """Drop the image provider's URL cache after the themes change."""
-        self._icon_version = getattr(self, "_icon_version", 0) + 1
-        self._quick.engine().rootContext().setContextProperty(
-            "iconVersion", self._icon_version)

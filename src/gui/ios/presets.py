@@ -1,28 +1,18 @@
 """Dedicated iOS-style preset manager page."""
-# QML-MIGRATION (to be rewritten): QtWidgets UI -> QtQuick/QML. See docs/QML_MIGRATION.md.
 
 
-from PySide6.QtCore import QCoreApplication, Qt
-from PySide6.QtWidgets import (
-    QHBoxLayout,
-    QLabel,
-    QLineEdit,
-    QListWidget,
-    QListWidgetItem,
-    QMessageBox,
-    QPushButton,
-    QScrollArea,
-    QVBoxLayout,
-    QWidget,
+from PySide6.QtCore import (
+    Property,
+    QAbstractListModel,
+    QCoreApplication,
+    QModelIndex,
+    QObject,
+    Qt,
+    Signal,
+    Slot,
 )
+from PySide6.QtWidgets import QMessageBox
 
-from awesomeui.controls import IOSSectionHeader
-from awesomeui.liquid.controls import (
-    PAGE_BOTTOM_INSET,
-    LiquidActionButton,
-    LiquidCard,
-    LiquidSwitch,
-)
 from src.controllers.preset_manager import PresetManager
 from src.gui.ios.preset_menu import (
     delete_preset_flow,
@@ -33,236 +23,243 @@ from src.gui.ios.preset_menu import (
     preset_subtitle,
     save_preset_flow,
 )
-from src.gui.theme import ColorThemeManager, t
+from src.gui.qml_support import QmlPage
 
 
-class IOSPresetsPage(QWidget):
+def _tr(text):
+    return QCoreApplication.translate("Nugget", text)
+
+
+class _PresetModel(QAbstractListModel):
+    RowName = Qt.ItemDataRole.UserRole + 1
+    RowDescription = Qt.ItemDataRole.UserRole + 2
+    RowSubtitle = Qt.ItemDataRole.UserRole + 3
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._rows = []
+
+    def rowCount(self, parent=QModelIndex()):
+        return 0 if parent.isValid() else len(self._rows)
+
+    def data(self, index, role=Qt.ItemDataRole.DisplayRole):
+        if not index.isValid() or not 0 <= index.row() < len(self._rows):
+            return None
+        meta = self._rows[index.row()]
+        if role == self.RowName:
+            return meta["name"]
+        if role == self.RowDescription:
+            return meta.get("description", "")
+        if role == self.RowSubtitle:
+            return preset_subtitle(meta)
+        return None
+
+    def roleNames(self):
+        return {
+            self.RowName: b"rowName",
+            self.RowDescription: b"rowDescription",
+            self.RowSubtitle: b"rowSubtitle",
+        }
+
+    def set_rows(self, rows):
+        self.beginResetModel()
+        self._rows = list(rows)
+        self.endResetModel()
+
+    def name_at(self, row):
+        if 0 <= row < len(self._rows):
+            return self._rows[row]["name"]
+        return ""
+
+
+class _PresetsController(QObject):
+    changed = Signal()
+    draftCleared = Signal()
+
+    _ACTIONS = (
+        "save", "load", "preview", "delete", "refresh", "export",
+        "partialExport", "import", "share", "importCode", "submitToCatalog",
+        "browseCatalog",
+    )
+
+    def __init__(self, page, parent=None):
+        super().__init__(parent)
+        self._page = page
+        self._draft_name = ""
+        self._draft_description = ""
+        self._selected = -1
+
+    @Property(bool, notify=changed)
+    def autosave(self):
+        return bool(self._page.window.device_manager.pref_manager.tweak_autosave)
+
+    @Slot(bool)
+    def setAutosave(self, checked):
+        pref = self._page.window.device_manager.pref_manager
+        pref.tweak_autosave = bool(checked)
+        self._page.window.settings.setValue("tweak_autosave", bool(checked))
+        self._page.window._sync_settings()
+        self.changed.emit()
+
+    @Property(str, notify=changed)
+    def draftName(self):
+        return self._draft_name
+
+    @Slot(str)
+    def setDraftName(self, text):
+        self._draft_name = text or ""
+
+    @Property(str, notify=changed)
+    def draftDescription(self):
+        return self._draft_description
+
+    @Slot(str)
+    def setDraftDescription(self, text):
+        self._draft_description = text or ""
+
+    @Property(int, notify=changed)
+    def selectedIndex(self):
+        return self._selected
+
+    @Slot(int)
+    def selectRow(self, index):
+        self._selected = int(index)
+        self.changed.emit()
+
+    def selected_name(self):
+        return self._page._model.name_at(self._selected) if self._selected >= 0 else ""
+
+    def reset_selection(self):
+        self._selected = -1
+        self.changed.emit()
+
+    def clear_draft(self):
+        self._draft_name = ""
+        self._draft_description = ""
+        self.draftCleared.emit()
+        self.changed.emit()
+
+    @Slot(str)
+    def trigger(self, action):
+        handler = {
+            "save": self._page._save,
+            "load": self._page._load,
+            "preview": self._page._preview,
+            "delete": self._page._delete,
+            "refresh": self._page.refresh,
+            "export": self._page._export,
+            "partialExport": self._page._partial_export,
+            "import": self._page._import,
+            "share": self._page._share,
+            "importCode": self._page._import_code,
+            "submitToCatalog": self._page._submit_to_catalog,
+            "browseCatalog": self._page._browse_catalog,
+        }.get(action)
+        if handler is not None:
+            handler()
+
+
+class IOSPresetsPage(QmlPage):
     """Full preset workflow, separate from general application settings."""
 
     def __init__(self, window, parent=None):
-        super().__init__(parent)
         self.window = window
         self.preset_manager = PresetManager()
-        self._tm = ColorThemeManager.instance()
-        self._mini_buttons = []
-        self._danger_buttons = []
+        self._model = _PresetModel()
+        self._controller = _PresetsController(self)
+        self._texts = {
+            "sectionPresets": _tr("Presets"),
+            "intro": _tr("Save, switch and share complete tweak configurations."),
+            "autosave": _tr("Save tweaks automatically"),
+            "catalogCard": _tr("Presets made by the community, reviewed by the team"),
+            "browseCatalog": _tr("Browse Catalog"),
+            "presetNamePlaceholder": _tr("Preset name"),
+            "descriptionPlaceholder": _tr("Description (optional)"),
+            "savePreset": _tr("Save Preset"),
+            "sectionSaved": _tr("Saved presets"),
+            "load": _tr("Load"),
+            "preview": _tr("Preview"),
+            "delete": _tr("Delete"),
+            "refresh": _tr("Refresh"),
+            "export": _tr("Export"),
+            "partialExport": _tr("Partial Export"),
+            "importPreset": _tr("Import"),
+            "shareQr": _tr("Share as QR"),
+            "importCode": _tr("Import Code"),
+            "submitCatalog": _tr("Submit to Catalog"),
+            "empty": _tr("No saved presets yet. Save the current tweaks above or import a preset."),
+        }
+        super().__init__(
+            window.ios_pages.qml_engine(),
+            "presets.qml",
+            {
+                "texts": self._texts,
+                "presetController": self._controller,
+                "presetModel": self._model,
+            },
+            parent=parent,
+            clear_color="bg_primary",
+        )
         self.setObjectName("iosContainer")
-
-        root = QVBoxLayout(self)
-        root.setContentsMargins(0, 0, 0, 0)
-        root.setSpacing(0)
-        self._scroll = QScrollArea()
-        self._scroll.setWidgetResizable(True)
-        content = QWidget()
-        self._scroll.setWidget(content)
-        root.addWidget(self._scroll)
-        self._layout = QVBoxLayout(content)
-        self._layout.setContentsMargins(16, 16, 16, PAGE_BOTTOM_INSET)
-        self._layout.setSpacing(8)
-
-        self._layout.addWidget(IOSSectionHeader(
-            QCoreApplication.translate("Nugget", "Presets")))
-        self._intro = QLabel(QCoreApplication.translate(
-            "Nugget", "Save, switch and share complete tweak configurations."))
-        self._intro.setWordWrap(True)
-        self._layout.addWidget(self._intro)
-
-        autosave_card = LiquidCard()
-        autosave_layout = QHBoxLayout(autosave_card)
-        autosave_layout.setContentsMargins(16, 10, 16, 10)
-        self._autosave_label = QLabel(QCoreApplication.translate(
-            "Nugget", "Save tweaks automatically"))
-        autosave_layout.addWidget(self._autosave_label, 1)
-        self.autosave_switch = LiquidSwitch(
-            self.window.device_manager.pref_manager.tweak_autosave)
-        self.autosave_switch.toggled.connect(self._on_autosave_toggled)
-        autosave_layout.addWidget(self.autosave_switch)
-        self._layout.addWidget(autosave_card)
-
-        catalog_card = LiquidCard()
-        catalog_layout = QHBoxLayout(catalog_card)
-        catalog_layout.setContentsMargins(16, 10, 16, 10)
-        self._catalog_label = QLabel(QCoreApplication.translate(
-            "Nugget", "Presets made by the community, reviewed by the team"))
-        self._catalog_label.setWordWrap(True)
-        catalog_layout.addWidget(self._catalog_label, 1)
-        catalog_layout.addWidget(self._mini_button("Browse Catalog", self._browse_catalog))
-        self._layout.addWidget(catalog_card)
-
-        editor = LiquidCard()
-        editor_layout = QVBoxLayout(editor)
-        editor_layout.setContentsMargins(16, 12, 16, 12)
-        editor_layout.setSpacing(8)
-        fields = QHBoxLayout()
-        self.name_edit = QLineEdit()
-        self.name_edit.setPlaceholderText(QCoreApplication.translate(
-            "Nugget", "Preset name"))
-        self.description_edit = QLineEdit()
-        self.description_edit.setPlaceholderText(QCoreApplication.translate(
-            "Nugget", "Description (optional)"))
-        fields.addWidget(self.name_edit, 2)
-        fields.addWidget(self.description_edit, 3)
-        editor_layout.addLayout(fields)
-        editor_layout.addWidget(self._button("Save Preset", self._save))
-        self._layout.addWidget(editor)
-
-        self._layout.addWidget(IOSSectionHeader(
-            QCoreApplication.translate("Nugget", "Saved presets")))
-        # Compact toolbars sit ABOVE the list: the window is only 600px tall,
-        # so full-height buttons under the list ended up below the fold.
-        actions = QHBoxLayout()
-        actions.setSpacing(6)
-        for title, handler in [
-            ("Load", self._load), ("Preview", self._preview), ("Delete", self._delete),
-            ("Refresh", self.refresh),
-        ]:
-            actions.addWidget(self._mini_button(title, handler, danger=title == "Delete"))
-        actions.addStretch()
-        self._layout.addLayout(actions)
-        # Transfer actions get their own row so neither row overflows at the
-        # 1000px minimum window width.
-        transfer = QHBoxLayout()
-        transfer.setSpacing(6)
-        for title, handler in [
-            ("Export", self._export),
-            ("Partial Export", self._partial_export),
-            ("Import", self._import),
-            ("Share as QR", self._share),
-            ("Import Code", self._import_code),
-            ("Submit to Catalog", self._submit_to_catalog),
-        ]:
-            transfer.addWidget(self._mini_button(title, handler))
-        transfer.addStretch()
-        self._layout.addLayout(transfer)
-
-        self.preset_list = QListWidget()
-        self.preset_list.setMinimumHeight(120)
-        self.preset_list.itemDoubleClicked.connect(lambda _item: self._load())
-        self._layout.addWidget(self.preset_list)
-        self._empty_lbl = QLabel(QCoreApplication.translate(
-            "Nugget", "No saved presets yet. Save the current tweaks above or import a preset."))
-        self._empty_lbl.setWordWrap(True)
-        self._empty_lbl.setAlignment(Qt.AlignCenter)
-        self._layout.addWidget(self._empty_lbl)
-        self._layout.addStretch()
-
-        self._retheme()
         self.refresh()
 
-    def _button(self, text, handler):
-        button = LiquidActionButton(QCoreApplication.translate("Nugget", text))
-        button.clicked.connect(handler)
-        return button
-
-    def _mini_button(self, text, handler, danger=False):
-        button = QPushButton(QCoreApplication.translate("Nugget", text))
-        button.setCursor(Qt.PointingHandCursor)
-        button.setFixedHeight(32)
-        button.clicked.connect(handler)
-        (self._danger_buttons if danger else self._mini_buttons).append(button)
-        return button
-
-    def _retheme(self):
-        c = self._tm.colors
-        self._scroll.setStyleSheet(f"background-color: {c.bg_primary}; border: none;")
-        self._intro.setStyleSheet(f"color: {c.text_secondary}; font-size: 13px; background-color: transparent;")
-        for label in (self._autosave_label, self._catalog_label):
-            label.setStyleSheet(f"color: {c.text_primary}; font-size: 15px; background-color: transparent;")
-        for edit in (self.name_edit, self.description_edit):
-            edit.setStyleSheet(f"""
-                QLineEdit {{ background-color: {c.bg_input};
-                    border: 1px solid {c.border}; border-radius: 10px; color: {c.text_primary};
-                    font-size: 14px; padding: 10px 14px; }}
-                QLineEdit:focus {{ border-color: {c.accent}; }}
-            """)
-        for button in self._mini_buttons:
-            button.setStyleSheet(t("mini_button"))
-        for button in self._danger_buttons:
-            button.setStyleSheet(t("mini_button_danger"))
-        self._empty_lbl.setStyleSheet(t("list_search_empty"))
-        self.preset_list.setStyleSheet(f"""
-            QListWidget {{ background-color: {c.bg_input}; border: none;
-                border-radius: 8px; color: {c.text_primary};
-                font-size: 13px; padding: 4px; }}
-            QListWidget::item {{ padding: 8px; }}
-            QListWidget::item:selected {{ background-color: {c.scrollbar_pressed};
-                color: {c.text_primary}; }}
-        """)
-
     def _selected_name(self):
-        item = self.preset_list.currentItem()
-        return item.data(Qt.ItemDataRole.UserRole) if item else ""
+        return self._controller.selected_name()
 
     def _require_selection(self, action):
         name = self._selected_name()
         if not name:
             QMessageBox.warning(
-                self, QCoreApplication.translate("Nugget", action),
-                QCoreApplication.translate("Nugget", "Select a preset first."))
+                self.window, _tr(action), _tr("Select a preset first."))
         return name
 
+    @Slot()
     def refresh(self):
-        self.preset_list.clear()
-        for meta in self.preset_manager.list_presets_with_metadata():
-            name = meta["name"]
-            if name.startswith("__"):
-                continue
-            desc = meta.get("description", "")
-            subtitle = preset_subtitle(meta)
-            text = f"{name}\n  {desc}  ({subtitle})" if desc else f"{name}  ({subtitle})"
-            item = QListWidgetItem(text)
-            item.setData(Qt.ItemDataRole.UserRole, name)
-            self.preset_list.addItem(item)
-        has_presets = self.preset_list.count() > 0
-        self.preset_list.setVisible(has_presets)
-        self._empty_lbl.setVisible(not has_presets)
-
-    def _on_autosave_toggled(self, checked):
-        pref = self.window.device_manager.pref_manager
-        pref.tweak_autosave = checked
-        self.window.settings.setValue("tweak_autosave", checked)
-        self.window._sync_settings()
+        rows = [meta for meta in self.preset_manager.list_presets_with_metadata()
+                if not meta["name"].startswith("__")]
+        self._model.set_rows(rows)
+        self._controller.reset_selection()
 
     def _save(self):
-        if save_preset_flow(self, self.window, self.preset_manager,
-                            self.name_edit.text(), self.description_edit.text()):
-            self.name_edit.clear()
-            self.description_edit.clear()
+        if save_preset_flow(self.window, self.window, self.preset_manager,
+                            self._controller.draftName,
+                            self._controller.draftDescription):
+            self._controller.clear_draft()
             self.refresh()
 
     def _load(self):
         name = self._require_selection("Load Preset")
         if name:
-            load_preset_flow(self, self.window, self.preset_manager, name)
+            load_preset_flow(self.window, self.window, self.preset_manager, name)
 
     def _delete(self):
         name = self._require_selection("Delete Preset")
-        if name and delete_preset_flow(self, self.preset_manager, name):
+        if name and delete_preset_flow(self.window, self.preset_manager, name):
             self.refresh()
 
     def _export(self):
         name = self._require_selection("Export Preset")
         if name:
-            export_preset_flow(self, self.preset_manager, name)
+            export_preset_flow(self.window, self.preset_manager, name)
 
     def _partial_export(self):
         name = self._require_selection("Partial Export")
         if name:
-            partial_export_preset_flow(self, self.preset_manager, name)
+            partial_export_preset_flow(self.window, self.preset_manager, name)
 
     def _import(self):
-        if import_preset_flow(self, self.preset_manager):
+        if import_preset_flow(self.window, self.preset_manager):
             self.refresh()
 
     def _share(self):
         name = self._require_selection("Share Preset")
         if name:
             from src.gui.dialogs.share_preset import share_preset_flow
-            share_preset_flow(self, self.preset_manager, name)
+            share_preset_flow(self.window, self.preset_manager, name)
 
     def _import_code(self):
         from src.gui.dialogs.share_preset import import_code_flow
-        if import_code_flow(self, self.preset_manager, self.window):
+        if import_code_flow(self.window, self.preset_manager, self.window):
             self.refresh()
 
     def _browse_catalog(self):
@@ -271,14 +268,14 @@ class IOSPresetsPage(QWidget):
             show(self.window.ios_pages.indexOf(self.window.ios_catalog))
             return
         from src.gui.dialogs.preset_catalog import browse_catalog_flow
-        if browse_catalog_flow(self, self.preset_manager, self.window):
+        if browse_catalog_flow(self.window, self.preset_manager, self.window):
             self.refresh()
 
     def _submit_to_catalog(self):
         name = self._require_selection("Submit to Catalog")
         if name:
             from src.gui.dialogs.preset_catalog import submit_preset_flow
-            submit_preset_flow(self, self.preset_manager, name, self.window)
+            submit_preset_flow(self.window, self.preset_manager, name, self.window)
 
     def _preview(self):
         name = self._require_selection("Preview")
@@ -289,3 +286,6 @@ class IOSPresetsPage(QWidget):
         manager = self.window.device_manager
         show_twin(self, data["tweaks"], manager.get_current_device_version() or "",
                   manager.get_current_device_model() or "", title=name)
+
+    def _retheme(self):
+        self.apply_theme()

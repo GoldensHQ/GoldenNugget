@@ -11,7 +11,6 @@ only drives it and renders progress. Closing the window without migrating is
 not destructive — the old folder is left exactly as it was, and Settings →
 Backup can open the window again later.
 """
-# QML-MIGRATION (to be rewritten): QtWidgets UI -> QtQuick/QML. See docs/QML_MIGRATION.md.
 
 
 from __future__ import annotations
@@ -19,17 +18,19 @@ from __future__ import annotations
 import logging
 import os
 import sys
+import tempfile
 
-from PySide6.QtCore import QCoreApplication, Qt, QThread, Signal
-from PySide6.QtGui import QImage, QPixmap
-from PySide6.QtWidgets import (
-    QDialog,
-    QHBoxLayout,
-    QLabel,
-    QProgressBar,
-    QPushButton,
-    QVBoxLayout,
+from PySide6.QtCore import (
+    Property,
+    QCoreApplication,
+    QObject,
+    Qt,
+    QThread,
+    QUrl,
+    Signal,
+    Slot,
 )
+from PySide6.QtGui import QImage, QPixmap
 
 try:  # the artwork lives in the compiled resource bundle
     from src.qt.resources import ensure_resources
@@ -37,7 +38,8 @@ try:  # the artwork lives in the compiled resource bundle
 except Exception:  # pragma: no cover - icons are cosmetic
     pass
 
-from src.gui.theme import ColorThemeManager, t
+from src.gui.qml_support import QmlWindow, QmlIcons
+from src.gui.theme.theme_manager import connect_visible_theme
 from src.utils.thread_affinity import pin_backend_thread
 from src.utils.user_data_migration import (
     MigrationPlan,
@@ -52,6 +54,7 @@ from src.utils.user_data_migration import (
 
 ICON_PX = 104
 DIALOG_WIDTH = 600
+_PROGRESS_MAX = 1000
 
 
 def _desaturated(path: str, size: int) -> QPixmap:
@@ -78,6 +81,21 @@ def _desaturated(path: str, size: int) -> QPixmap:
             colour.setBlue(grey)
             image.setPixelColor(x, y, colour)
     return QPixmap.fromImage(image)
+
+
+def _grey_icon_source() -> str:
+    """File URL of the desaturated icon (QML cannot read a QPixmap)."""
+    try:
+        base = os.path.join(tempfile.gettempdir(), "goldennugget_icons")
+        os.makedirs(base, exist_ok=True)
+        path = os.path.join(base, "big_nugget_grey_104.png")
+        if not os.path.exists(path):
+            _desaturated(":/credits/big_nugget.png", ICON_PX).save(path, "PNG")
+        if os.path.exists(path):
+            return QUrl.fromLocalFile(path).toString()
+    except Exception:
+        pass
+    return ""
 
 
 class _MigrationThread(QThread):
@@ -110,108 +128,97 @@ class _MigrationThread(QThread):
         self.completed.emit(result)
 
 
-class DataMigrationDialog(QDialog):
+class _MigrationController(QObject):
+    """QML-facing progress and button state of the migration window."""
+
+    changed = Signal()
+
+    def __init__(self, dialog: "DataMigrationDialog"):
+        super().__init__()
+        self._dialog = dialog
+        self._progress = 0
+        self._status = dialog._summary_text()
+        self._button_text = QCoreApplication.translate("Nugget", "Migrate")
+        self._button_enabled = True
+
+    @Property(int, notify=changed)
+    def progressValue(self):
+        return self._progress
+
+    @Property(int, notify=changed)
+    def progressMax(self):
+        return _PROGRESS_MAX
+
+    @Property(str, notify=changed)
+    def statusText(self):
+        return self._status
+
+    @Property(str, notify=changed)
+    def buttonText(self):
+        return self._button_text
+
+    @Property(bool, notify=changed)
+    def buttonEnabled(self):
+        return self._button_enabled
+
+    def set_state(self, *, progress=None, status=None, button_text=None,
+                  button_enabled=None) -> None:
+        if progress is not None:
+            self._progress = int(progress)
+        if status is not None:
+            self._status = status
+        if button_text is not None:
+            self._button_text = button_text
+        if button_enabled is not None:
+            self._button_enabled = bool(button_enabled)
+        self.changed.emit()
+
+    @Slot()
+    def startMigration(self) -> None:
+        self._dialog._on_button()
+
+    @Slot()
+    def closeDialog(self) -> None:
+        self._dialog.reject()
+
+
+class DataMigrationDialog(QmlWindow):
     """The one-time "move your data" installer window."""
 
     def __init__(self, plan: MigrationPlan, parent=None, auto_start=False):
-        super().__init__(parent)
         self.plan = plan
         self.result_data: MigrationResult | None = None
         self._thread: _MigrationThread | None = None
         self._running = False
+        self._controller = _MigrationController(self)
 
+        super().__init__(
+            "data_migration.qml",
+            {
+                "migrationController": self._controller,
+                "titleText": QCoreApplication.translate("Nugget", "Move your data"),
+                "subtitleText": QCoreApplication.translate(
+                    "Nugget",
+                    "GoldenNugget keeps its files in a new folder. Move the "
+                    "existing ones to keep your presets, wallpapers and backups. "
+                    "You can also do this later in Settings > Backup."),
+                "leftIconSource": _grey_icon_source(),
+                "rightIconSource": QmlIcons().url(":/credits/big_nugget.png", "", ICON_PX),
+            },
+            parent=parent,
+            title=QCoreApplication.translate("Nugget", "Move User Data"),
+            size=(DIALOG_WIDTH, 320),
+            clear_color="bg_primary",
+        )
         self.setObjectName("dataMigration")
-        self.setWindowTitle(QCoreApplication.translate("Nugget", "Move User Data"))
-        self.setModal(True)
         self.setFixedWidth(DIALOG_WIDTH)
-
-        self._build()
-        self._retheme()
-        ColorThemeManager.instance().theme_changed.connect(self._retheme)
+        connect_visible_theme(self)
 
         if auto_start:
             self.start()
 
-    # -- layout ------------------------------------------------------------ #
-
-    def _build(self) -> None:
-        root = QVBoxLayout(self)
-        root.setContentsMargins(28, 24, 28, 22)
-        root.setSpacing(10)
-
-        self._title = QLabel(QCoreApplication.translate("Nugget", "Move your data"), self)
-        self._title.setObjectName("migrationTitle")
-        self._title.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        root.addWidget(self._title)
-
-        self._subtitle = QLabel(
-            QCoreApplication.translate(
-                "Nugget",
-                "GoldenNugget keeps its files in a new folder. Move the "
-                "existing ones to keep your presets, wallpapers and backups. "
-                "You can also do this later in Settings > Backup."),
-            self)
-        self._subtitle.setObjectName("migrationSubtitle")
-        self._subtitle.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self._subtitle.setWordWrap(True)
-        root.addWidget(self._subtitle)
-
-        root.addSpacing(12)
-
-        row = QHBoxLayout()
-        row.setSpacing(18)
-        row.setContentsMargins(0, 0, 0, 0)
-
-        left = QLabel(self)
-        left.setObjectName("migrationIcon")
-        left.setPixmap(_desaturated(":/credits/big_nugget.png", ICON_PX))
-        left.setFixedSize(ICON_PX, ICON_PX)
-        left.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        row.addWidget(left)
-
-        middle = QVBoxLayout()
-        middle.setSpacing(10)
-
-        self.progress = QProgressBar(self)
-        self.progress.setObjectName("migrationProgress")
-        self.progress.setRange(0, 1000)
-        self.progress.setValue(0)
-        self.progress.setTextVisible(False)
-        middle.addWidget(self.progress)
-
-        self.button = QPushButton(QCoreApplication.translate("Nugget", "Migrate"), self)
-        self.button.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.button.setMinimumWidth(220)
-        self.button.clicked.connect(self._on_button)
-        button_row = QHBoxLayout()
-        button_row.addStretch(1)
-        button_row.addWidget(self.button)
-        button_row.addStretch(1)
-        middle.addLayout(button_row)
-
-        self.status = QLabel(self._summary_text(), self)
-        self.status.setObjectName("migrationStatus")
-        self.status.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.status.setWordWrap(True)
-        middle.addWidget(self.status)
-
-        row.addLayout(middle, 1)
-
-        right = QLabel(self)
-        right.setObjectName("migrationIcon")
-        right.setPixmap(QPixmap(":/credits/big_nugget.png").scaled(
-            ICON_PX, ICON_PX, Qt.AspectRatioMode.KeepAspectRatio,
-            Qt.TransformationMode.SmoothTransformation))
-        right.setFixedSize(ICON_PX, ICON_PX)
-        right.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        row.addWidget(right)
-
-        root.addLayout(row)
-        root.addStretch(1)
-
-    def _retheme(self) -> None:
-        self.setStyleSheet(t("migration_dialog"))
-        self.button.setStyleSheet(t("migration_button"))
+    def _retheme(self):
+        self.apply_theme()
 
     # -- state ------------------------------------------------------------- #
 
@@ -232,9 +239,11 @@ class DataMigrationDialog(QDialog):
         if self._running or self.result_data is not None:
             return
         self._running = True
-        self.button.setEnabled(False)
-        self.button.setText(QCoreApplication.translate("Nugget", "Migrating…"))
-        self.status.setText(QCoreApplication.translate("Nugget", "Moving your files…"))
+        self._controller.set_state(
+            button_enabled=False,
+            button_text=QCoreApplication.translate("Nugget", "Migrating…"),
+            status=QCoreApplication.translate("Nugget", "Moving your files…"),
+        )
         self._thread = _MigrationThread(self.plan, self)
         self._thread.progress.connect(self._on_progress)
         self._thread.completed.connect(self._on_completed)
@@ -242,30 +251,39 @@ class DataMigrationDialog(QDialog):
 
     def _on_progress(self, moved: float, total: float, label: str) -> None:
         total = max(total, 1)
-        self.progress.setValue(int(1000 * moved / total))
-        self.status.setText(QCoreApplication.translate("Nugget", "Moving {0}…").format(label))
+        self._controller.set_state(
+            progress=int(_PROGRESS_MAX * moved / total),
+            status=QCoreApplication.translate("Nugget", "Moving {0}…").format(label),
+        )
 
     def _on_completed(self, result: MigrationResult) -> None:
         self._running = False
         self.result_data = result
-        self.progress.setValue(1000 if result.ok else self.progress.value())
+        if result.ok:
+            self._controller.set_state(progress=_PROGRESS_MAX)
         if result.errors:
-            self.button.setEnabled(True)
-            self.button.setText(QCoreApplication.translate("Nugget", "Retry"))
-            self.status.setText(QCoreApplication.translate(
-                "Nugget",
-                "Some files could not be moved. They are still in the old "
-                "folder."))
+            self._controller.set_state(
+                button_enabled=True,
+                button_text=QCoreApplication.translate("Nugget", "Retry"),
+                status=QCoreApplication.translate(
+                    "Nugget",
+                    "Some files could not be moved. They are still in the old "
+                    "folder."),
+            )
             return
         if result.cancelled:
-            self.button.setEnabled(True)
-            self.button.setText(QCoreApplication.translate("Nugget", "Migrate"))
-            self.status.setText(QCoreApplication.translate("Nugget", "Migration cancelled."))
+            self._controller.set_state(
+                button_enabled=True,
+                button_text=QCoreApplication.translate("Nugget", "Migrate"),
+                status=QCoreApplication.translate("Nugget", "Migration cancelled."),
+            )
             return
-        self.button.setEnabled(True)
-        self.button.setText(QCoreApplication.translate("Nugget", "Done"))
-        self.status.setText(QCoreApplication.translate("Nugget", "Moved {0} of {1} files.").format(
-            result.moved_files, self.plan.total_files))
+        self._controller.set_state(
+            button_enabled=True,
+            button_text=QCoreApplication.translate("Nugget", "Done"),
+            status=QCoreApplication.translate("Nugget", "Moved {0} of {1} files.").format(
+                result.moved_files, self.plan.total_files),
+        )
 
     # -- closing ----------------------------------------------------------- #
 
@@ -300,7 +318,7 @@ def maybe_prompt_migration(parent=None, force: bool = False) -> bool:
     if not force and is_declined(plan):
         return False
     dialog = DataMigrationDialog(plan, parent)
-    accepted = dialog.exec() == QDialog.DialogCode.Accepted
+    accepted = dialog.exec() == 1  # QDialog.Accepted
     result = dialog.result_data
     finished = result is not None and result.ok
     if accepted or finished:

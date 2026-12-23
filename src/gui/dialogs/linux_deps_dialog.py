@@ -5,30 +5,36 @@ so GoldenNugget never sees it. Only when polkit is missing does this fall back
 to asking for the password itself and piping it to ``sudo -S``; it is held in
 memory just long enough to start the process and is never logged.
 """
-# QML-MIGRATION (to be rewritten): QtWidgets UI -> QtQuick/QML. See docs/QML_MIGRATION.md.
+
 
 import logging
 
-from PySide6.QtCore import QCoreApplication, QThread, Signal
+from PySide6.QtCore import (
+    Property,
+    QCoreApplication,
+    QObject,
+    QThread,
+    Signal,
+    Slot,
+)
 from PySide6.QtWidgets import (
     QCheckBox,
-    QDialog,
-    QDialogButtonBox,
     QInputDialog,
-    QLabel,
     QLineEdit,
     QMessageBox,
-    QPlainTextEdit,
-    QProgressBar,
-    QVBoxLayout,
 )
 
 from src.devicemanagement import linux_deps
-from src.gui.theme import t
+from src.gui.qml_support import QmlWindow
+from src.gui.theme.theme_manager import connect_visible_theme
 from src.utils.thread_affinity import pin_backend_thread
 
 log = logging.getLogger("GoldenNugget.linux_deps")
 DISMISSED_KEY = "linux_deps_prompt_dismissed"
+
+
+def _tr(text: str) -> str:
+    return QCoreApplication.translate("LinuxDeps", text)
 
 
 class _InstallThread(QThread):
@@ -53,40 +59,90 @@ class _InstallThread(QThread):
         self.finished_with.emit(result)
 
 
-class _ProgressDialog(QDialog):
+class _ProgressController(QObject):
+    """QML-facing state of the dependency-install progress dialog."""
+
+    changed = Signal()
+
+    def __init__(self, dialog: "_ProgressDialog"):
+        super().__init__()
+        self._dialog = dialog
+        self._output = ""
+        self._running = True
+        self._progress = 0
+
+    @Property(str, notify=changed)
+    def statusText(self):
+        return self._dialog._status_text
+
+    @Property(str, notify=changed)
+    def outputText(self):
+        return self._output
+
+    @Property(bool, notify=changed)
+    def running(self):
+        return self._running
+
+    @Property(bool, notify=changed)
+    def indeterminate(self):
+        return self._running
+
+    @Property(int, notify=changed)
+    def progress(self):
+        return self._progress
+
+    @Property(bool, notify=changed)
+    def closeEnabled(self):
+        return not self._running
+
+    def append_line(self, text: str) -> None:
+        self._output = f"{self._output}\n{text}" if self._output else text
+        self.changed.emit()
+
+    def finish(self, ok: bool) -> None:
+        self._running = False
+        self._progress = 1 if ok else 0
+        self.changed.emit()
+
+    @Slot()
+    def closeDialog(self) -> None:
+        self._dialog.reject()
+
+
+class _ProgressDialog(QmlWindow):
     """Busy bar plus the package manager's output; closable once it finishes."""
 
     def __init__(self, status, password, parent=None):
-        super().__init__(parent)
         self.result_value = None
-        self.setWindowTitle(QCoreApplication.translate("LinuxDeps", "Installing dependencies"))
-        self.setModal(True)
-        self.resize(560, 360)
-        layout = QVBoxLayout(self)
-        self._label = QLabel(QCoreApplication.translate("LinuxDeps", "Installing {0}…").format(linux_deps.package_summary(status)))
-        self._label.setWordWrap(True)
-        layout.addWidget(self._label)
-        self._bar = QProgressBar()
-        self._bar.setRange(0, 0)
-        layout.addWidget(self._bar)
-        self._log = QPlainTextEdit()
-        self._log.setReadOnly(True)
-        layout.addWidget(self._log, 1)
-        self._buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
-        self._buttons.rejected.connect(self.reject)
-        self._buttons.setEnabled(False)
-        layout.addWidget(self._buttons)
-        self.setStyleSheet(t("confirm_dialog"))
+        self._status_text = _tr("Installing {0}…").format(
+            linux_deps.package_summary(status))
+        self._controller = _ProgressController(self)
+        super().__init__(
+            "linux_deps_dialog.qml",
+            {
+                "depsController": self._controller,
+                "titleText": _tr("Installing dependencies"),
+                "outputLabel": _tr("Output"),
+                "closeText": _tr("Close"),
+            },
+            parent=parent,
+            title=_tr("Installing dependencies"),
+            size=(560, 360),
+            clear_color="bg_primary",
+        )
+        self.setObjectName("linuxDepsProgress")
+        connect_visible_theme(self)
         self._thread = _InstallThread(status, password, self)
-        self._thread.line.connect(self._log.appendPlainText)
+        self._thread.line.connect(self._controller.append_line)
         self._thread.finished_with.connect(self._done)
         self._thread.start()
 
+    def _retheme(self):
+        self.apply_theme()
+
     def _done(self, result):
         self.result_value = result
-        self._bar.setRange(0, 1)
-        self._bar.setValue(1 if result.ok else 0)
-        self._buttons.setEnabled(True)
+        self._controller.finish(bool(result.ok))
         self.accept()
 
     def reject(self):
@@ -102,8 +158,8 @@ class _ProgressDialog(QDialog):
 
 def _ask_password(parent) -> str | None:
     text, ok = QInputDialog.getText(
-        parent, QCoreApplication.translate("LinuxDeps", "Administrator password"),
-        QCoreApplication.translate("LinuxDeps", "polkit is not available, so GoldenNugget has to ask for your password. "
+        parent, _tr("Administrator password"),
+        _tr("polkit is not available, so GoldenNugget has to ask for your password. "
             "It is passed to sudo once and not stored or logged.\n\nPassword:"),
         QLineEdit.EchoMode.Password)
     return text if ok and text else None
@@ -118,29 +174,29 @@ def prompt_and_install(window, from_startup: bool = False) -> bool:
 
     if not status.can_fix:
         QMessageBox.information(
-            window, QCoreApplication.translate("LinuxDeps", "Install USB dependencies"),
-            QCoreApplication.translate("LinuxDeps", "GoldenNugget could not recognise this Linux distribution. Install usbmuxd "
+            window, _tr("Install USB dependencies"),
+            _tr("GoldenNugget could not recognise this Linux distribution. Install usbmuxd "
                 "and libimobiledevice with your package manager, make sure usbmuxd is running, "
                 "then check the connection again."))
         return False
 
     box = QMessageBox(window)
     box.setIcon(QMessageBox.Icon.Question)
-    box.setWindowTitle(QCoreApplication.translate("LinuxDeps", "Install USB dependencies"))
+    box.setWindowTitle(_tr("Install USB dependencies"))
     if status.missing_packages:
-        box.setText(QCoreApplication.translate("LinuxDeps", 
+        box.setText(_tr(
             "GoldenNugget needs {0} to talk to an iPhone over USB, and they are not installed. "
             "Install them now? The system will ask for your administrator password.").format(
                 linux_deps.package_summary(status)))
     else:
-        box.setText(QCoreApplication.translate("LinuxDeps", 
+        box.setText(_tr(
             "The usbmuxd service is not running, so no iPhone can be detected. Start it now? "
             "The system will ask for your administrator password."))
-    install = box.addButton(QCoreApplication.translate("LinuxDeps", "Install"), QMessageBox.ButtonRole.AcceptRole)
-    box.addButton(QCoreApplication.translate("LinuxDeps", "Not now"), QMessageBox.ButtonRole.RejectRole)
+    install = box.addButton(_tr("Install"), QMessageBox.ButtonRole.AcceptRole)
+    box.addButton(_tr("Not now"), QMessageBox.ButtonRole.RejectRole)
     remember = None
     if from_startup:
-        remember = QCheckBox(QCoreApplication.translate("LinuxDeps", "Don't ask again"))
+        remember = QCheckBox(_tr("Don't ask again"))
         box.setCheckBox(remember)
     box.exec()
     if remember is not None and remember.isChecked() and settings is not None:
@@ -163,8 +219,8 @@ def prompt_and_install(window, from_startup: bool = False) -> bool:
             return False
         if result.ok:
             QMessageBox.information(
-                window, QCoreApplication.translate("LinuxDeps", "Install USB dependencies"),
-                QCoreApplication.translate("LinuxDeps", "Done. GoldenNugget will look for your device again. If it does not appear, "
+                window, _tr("Install USB dependencies"),
+                _tr("Done. GoldenNugget will look for your device again. If it does not appear, "
                     "reconnect the cable."))
             try:
                 window.refresh_devices()
@@ -174,13 +230,16 @@ def prompt_and_install(window, from_startup: bool = False) -> bool:
         if result.cancelled:
             return False
         if result.wrong_password:
-            QMessageBox.warning(window, QCoreApplication.translate("LinuxDeps", "Install USB dependencies"), QCoreApplication.translate("LinuxDeps", "Wrong password. Try again."))
+            QMessageBox.warning(
+                window, _tr("Install USB dependencies"),
+                _tr("Wrong password. Try again."))
             continue
         failure = QMessageBox(window)
         failure.setIcon(QMessageBox.Icon.Warning)
-        failure.setWindowTitle(QCoreApplication.translate("LinuxDeps", "Install USB dependencies"))
-        failure.setText(QCoreApplication.translate("LinuxDeps", "The installation failed. Install usbmuxd and libimobiledevice manually, "
-                            "or open the details to see what the package manager said."))
+        failure.setWindowTitle(_tr("Install USB dependencies"))
+        failure.setText(_tr(
+            "The installation failed. Install usbmuxd and libimobiledevice manually, "
+            "or open the details to see what the package manager said."))
         failure.setDetailedText(result.output or "")
         failure.exec()
         return False

@@ -5,25 +5,152 @@ Renders the tendie's wallpaper (extracted and decoded locally by
 exists inside the file itself — container-type tendies, or HEIC-only art on a
 platform without a HEIF plugin — a matching catalog preview (already cached
 by the PosterBoard cards, or fetched in the background) is shown instead.
+
+``PhoneFrame`` is a QtWidgets widget (vendored awesomeUI), so the dialog stays
+a ``QDialog`` host with the frame as a native child; the chrome around it
+(hint, Light/Dark variant and Close buttons) is drawn by
+``tendie_preview.qml``.
 """
-# QML-MIGRATION (to be rewritten): QtWidgets UI -> QtQuick/QML. See docs/QML_MIGRATION.md.
+# QML-MIGRATION (host to be rewritten): content is QML; the QtWidgets host/chrome -> QtQuick/QML. See docs/QML_MIGRATION.md.
 
 
 import os
 
-from PySide6.QtCore import QCoreApplication, Qt, QTimer, QUrl
+from PySide6.QtCore import (
+    Property,
+    QCoreApplication,
+    QObject,
+    Qt,
+    QTimer,
+    QUrl,
+    Signal,
+    Slot,
+)
 from PySide6.QtGui import QGuiApplication, QPixmap
 from PySide6.QtNetwork import QNetworkAccessManager, QNetworkReply, QNetworkRequest
-from PySide6.QtWidgets import QDialog, QLabel, QPushButton, QVBoxLayout
+from PySide6.QtWidgets import QDialog, QVBoxLayout
 
 from src.gui.ios.phone_frame import (
     DEVICE_PT_H,
     DEVICE_PT_W,
     PhoneFrame,
 )
+from src.gui.qml_support import QmlView
 from src.gui.theme import ColorThemeManager, t
 
 _MAX_EDGE = 2556  # downscale wallpapers to the iPhone 15 native long edge
+
+
+class _PreviewController(QObject):
+    """QML-facing state for the chrome drawn around the native PhoneFrame."""
+
+    changed = Signal()
+
+    def __init__(self, dialog, parent=None):
+        super().__init__(parent)
+        self._dialog = dialog
+        self._texts = {
+            "hint": QCoreApplication.translate("Nugget", "Loading preview..."),
+            "variant": "",
+            "close": QCoreApplication.translate("Nugget", "Close"),
+        }
+        self._visible = {"variant": False}
+
+    @Property(str, notify=changed)
+    def hintText(self):
+        return self._texts["hint"]
+
+    @Property(str, notify=changed)
+    def variantText(self):
+        return self._texts["variant"]
+
+    @Property(bool, notify=changed)
+    def variantVisible(self):
+        return self._visible["variant"]
+
+    @Property(str, notify=changed)
+    def closeText(self):
+        return self._texts["close"]
+
+    def set_text(self, which: str, text: str) -> None:
+        self._texts[which] = text or ""
+        self.changed.emit()
+
+    def text(self, which: str) -> str:
+        return self._texts.get(which, "")
+
+    def set_visible(self, which: str, visible: bool) -> None:
+        self._visible[which] = bool(visible)
+        self.changed.emit()
+
+    def visible(self, which: str) -> bool:
+        return bool(self._visible.get(which, False))
+
+    @Slot()
+    def pressVariant(self):
+        self._dialog._variant_btn.clicked.emit()
+
+    @Slot()
+    def pressClose(self):
+        self._dialog._close_btn.clicked.emit()
+
+
+class _LabelProxy:
+    """Compatibility wrapper for the QML hint label."""
+
+    def __init__(self, dialog, which="hint"):
+        self._dialog = dialog
+        self._which = which
+
+    def setText(self, text):
+        self._dialog._controller.set_text(self._which, text)
+
+    def text(self):
+        return self._dialog._controller.text(self._which)
+
+    def setAlignment(self, _alignment):
+        pass
+
+    def setWordWrap(self, _wrap):
+        pass
+
+    def setStyleSheet(self, _sheet):
+        pass
+
+
+class _ButtonProxy(QObject):
+    """Compatibility wrapper for a QML chrome button."""
+
+    clicked = Signal()
+
+    def __init__(self, dialog, which, parent=None):
+        super().__init__(parent)
+        self._dialog = dialog
+        self._which = which
+
+    def hide(self):
+        self._dialog._controller.set_visible(self._which, False)
+
+    def show(self):
+        self._dialog._controller.set_visible(self._which, True)
+
+    def setVisible(self, visible):
+        self._dialog._controller.set_visible(self._which, bool(visible))
+
+    def isVisible(self):
+        return self._dialog._controller.visible(self._which)
+
+    def setText(self, text):
+        self._dialog._controller.set_text(self._which, text)
+
+    def text(self):
+        return self._dialog._controller.text(self._which)
+
+    def setStyleSheet(self, _sheet):
+        pass
+
+    def setCursor(self, _cursor):
+        pass
 
 
 class TendiePreviewDialog(QDialog):
@@ -52,30 +179,28 @@ class TendiePreviewDialog(QDialog):
         layout = QVBoxLayout(self)
         layout.setSpacing(12)
 
+        # The phone frame stays a native QtWidgets child; only the chrome
+        # around it is QML.
         self._frame = PhoneFrame()
         self._frame.setFixedSize(frame_w, frame_h)
         layout.addWidget(self._frame, 0, Qt.AlignmentFlag.AlignHCenter)
 
-        c = ColorThemeManager.instance().colors
-        self._hint = QLabel(QCoreApplication.translate(
-            "Nugget", "Loading preview..."))
-        self._hint.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self._hint.setWordWrap(True)
-        self._hint.setStyleSheet(
-            f"color: {c.text_secondary}; font-size: 12px; background: transparent;")
-        layout.addWidget(self._hint)
+        self._controller = _PreviewController(self)
 
-        self._variant_btn = QPushButton()
-        self._variant_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._hint = _LabelProxy(self, "hint")
+        self._variant_btn = _ButtonProxy(self, "variant", parent=self)
         self._variant_btn.clicked.connect(self._toggle_appearance)
-        self._variant_btn.hide()
-        layout.addWidget(self._variant_btn, 0, Qt.AlignmentFlag.AlignHCenter)
+        self._close_btn = _ButtonProxy(self, "close", parent=self)
+        self._close_btn.clicked.connect(self.reject)
 
-        close_btn = QPushButton(QCoreApplication.translate("Nugget", "Close"))
-        self._close_btn = close_btn
-        close_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        close_btn.clicked.connect(self.reject)
-        layout.addWidget(close_btn, 0, Qt.AlignmentFlag.AlignHCenter)
+        self._view = QmlView(
+            "tendie_preview.qml",
+            {"previewController": self._controller},
+            self,
+            clear_color="bg_elevated",
+        )
+        self._view.setMinimumHeight(130)
+        layout.addWidget(self._view, 1)
 
         self._retheme()
         ColorThemeManager.instance().theme_changed.connect(self._retheme)
@@ -84,9 +209,7 @@ class TendiePreviewDialog(QDialog):
 
     def _retheme(self):
         self.setStyleSheet(t('confirm_dialog'))
-        self._hint.setStyleSheet(t('home_subtitle'))
-        self._variant_btn.setStyleSheet(t('mini_button'))
-        self._close_btn.setStyleSheet(t('mini_button'))
+        self._view.apply_theme()
 
     # ---- loading -------------------------------------------------------
 

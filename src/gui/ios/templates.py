@@ -6,15 +6,13 @@ The page content is drawn by QML (``src/gui/qml/template_list.qml``) from a
 community tweak state. The QML controller in
 ``src/gui/ios/templates_qml.py`` only forwards the row actions back here.
 """
-# QML-MIGRATION (host to be rewritten): content is QML; the QtWidgets host/chrome -> QtQuick/QML. See docs/QML_MIGRATION.md.
 
 
 from __future__ import annotations
 
-from PySide6.QtCore import QCoreApplication, QUrl
+from PySide6.QtCore import Property, QCoreApplication, QObject, QUrl, Signal, Slot
 from PySide6.QtGui import QColor, QDesktopServices
 from PySide6.QtWidgets import (
-    QColorDialog,
     QFileDialog,
     QMessageBox,
     QVBoxLayout,
@@ -42,7 +40,9 @@ from src.gui.ios.templates_model import (
     TemplateRow,
 )
 from src.gui.ios.templates_qml import TemplateListView, TemplatesController
+from src.gui.qml_support import QmlWindow
 from src.gui.theme import ColorThemeManager
+from src.gui.theme.theme_manager import connect_visible_theme
 from src.tweaks.posterboard.community_tweaks import CommunityTweak
 from src.tweaks.posterboard.template_file import TemplateFile
 from src.tweaks.posterboard.template_options import (
@@ -74,22 +74,139 @@ def _at(item, index: int):
     return item[index] if isinstance(item, list) else item
 
 
-class IOSTemplatesPage(QWidget):
-    def __init__(self, window, parent=None):
+class _ColorController(QObject):
+    """RGBA state of the colour picker dialog."""
+
+    changed = Signal()
+
+    def __init__(self, color: QColor, dialog: "_ColorPickerDialog",
+                 parent=None):
         super().__init__(parent)
+        self._dialog = dialog
+        self._color = QColor(color)
+
+    def color(self) -> QColor:
+        return QColor(self._color)
+
+    @Property(int, notify=changed)
+    def red(self) -> int:
+        return self._color.red()
+
+    @Property(int, notify=changed)
+    def green(self) -> int:
+        return self._color.green()
+
+    @Property(int, notify=changed)
+    def blue(self) -> int:
+        return self._color.blue()
+
+    @Property(int, notify=changed)
+    def alpha(self) -> int:
+        return self._color.alpha()
+
+    @Property(str, notify=changed)
+    def hex(self) -> str:
+        return self._color.name(QColor.NameFormat.HexArgb).upper()
+
+    @Property(str, notify=changed)
+    def preview(self) -> str:
+        return self._color.name(QColor.NameFormat.HexArgb)
+
+    def _set_channel(self, name: str, value: int) -> None:
+        value = max(0, min(255, int(value)))
+        if getattr(self._color, name)() == value:
+            return
+        getattr(self._color, "set" + name.capitalize())(value)
+        self.changed.emit()
+
+    @Slot(int)
+    def setRed(self, value: int) -> None:
+        self._set_channel("red", value)
+
+    @Slot(int)
+    def setGreen(self, value: int) -> None:
+        self._set_channel("green", value)
+
+    @Slot(int)
+    def setBlue(self, value: int) -> None:
+        self._set_channel("blue", value)
+
+    @Slot(int)
+    def setAlpha(self, value: int) -> None:
+        self._set_channel("alpha", value)
+
+    @Slot(str)
+    def setHex(self, text: str) -> None:
+        value = (text or "").strip()
+        if not value:
+            return
+        if not value.startswith("#"):
+            value = "#" + value
+        candidate = QColor(value)
+        if not candidate.isValid():
+            return
+        if len(value) == 7:  # no alpha typed: keep the current one
+            candidate.setAlpha(self._color.alpha())
+        if candidate == self._color:
+            return
+        self._color = candidate
+        self.changed.emit()
+
+    @Slot()
+    def accept(self) -> None:
+        self._dialog.accept()
+
+    @Slot()
+    def cancel(self) -> None:
+        self._dialog.reject()
+
+
+class _ColorPickerDialog(QmlWindow):
+    """RGBA colour picker (the QML replacement of ``QColorDialog``)."""
+
+    def __init__(self, color: QColor, parent=None, title: str = ""):
+        title = title or _tr("Select Colour")
+        self._controller = _ColorController(color, self)
+        super().__init__(
+            "templates_color_picker.qml",
+            {
+                "dialogController": self._controller,
+                "headingText": title,
+                "hexLabel": _tr("Hex"),
+                "redLabel": _tr("Red"),
+                "greenLabel": _tr("Green"),
+                "blueLabel": _tr("Blue"),
+                "alphaLabel": _tr("Alpha"),
+                "cancelText": _tr("Cancel"),
+                "confirmText": _tr("Select"),
+            },
+            parent=parent,
+            title=title,
+            size=(480, 400),
+            clear_color="bg_primary",
+        )
+        self.setMinimumWidth(440)
+        connect_visible_theme(self)
+
+    def color(self) -> QColor:
+        return self._controller.color()
+
+    def _retheme(self) -> None:
+        self.apply_theme()
+
+
+class IOSTemplatesPage(TemplateListView):
+    def __init__(self, window, parent=None):
         self.window = window
         # id(template) -> expanded; a template stays open until its chevron is
         # pressed, and a rebuilt page keeps that state.
         self._expanded: dict[int, bool] = {}
 
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(0)
-
         self.model = TemplateListModel(self)
         self.controller = TemplatesController(self, self)
-        self.view = TemplateListView(self.model, self.controller, self)
-        layout.addWidget(self.view, 1)
+        super().__init__(self.model, self.controller, parent,
+                         engine=window.ios_pages.qml_engine())
+        self.view = self
 
         ColorThemeManager.instance().theme_changed.connect(self._retheme)
         self._retheme()
@@ -100,7 +217,7 @@ class IOSTemplatesPage(QWidget):
     # ------------------------------------------------------------------
 
     def _retheme(self):
-        self.view.apply_theme()
+        self.apply_theme()
 
     def open_batter_builder(self):
         QDesktopServices.openUrl(QUrl(BATTER_BUILDER_URL))
@@ -480,10 +597,12 @@ class IOSTemplatesPage(QWidget):
         if row is None or not isinstance(row.payload, SetOption):
             return
         option = row.payload
-        color = QColorDialog.getColor(
-            _to_qcolor(option.value), self.window, _tr("Select Colour"),
-            QColorDialog.ColorDialogOption.ShowAlphaChannel)
-        if not color.isValid():
+        dialog = _ColorPickerDialog(
+            _to_qcolor(option.value), self.window, _tr("Select Colour"))
+        accepted = dialog.exec() == 1
+        color = dialog.color()
+        dialog.deleteLater()
+        if not accepted or not color.isValid():
             return
         option.update_color(_from_qcolor(color))
         row.value = option.value.name()

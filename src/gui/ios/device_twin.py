@@ -9,7 +9,7 @@ It is a drawing, not a screenshot: geometry follows an iPhone 15 Pro in points
 (393 x 852), wallpapers come from a .tendies preview when one is available, and
 stock apps are stylised tiles.
 """
-# QML-MIGRATION (to be rewritten): QtWidgets UI -> QtQuick/QML. See docs/QML_MIGRATION.md.
+# QML-MIGRATION (host to be rewritten): content is QML; the QtWidgets host/chrome -> QtQuick/QML. See docs/QML_MIGRATION.md.
 
 from dataclasses import dataclass, field
 from typing import Optional
@@ -19,12 +19,16 @@ from PySide6.QtCore import (
     QCoreApplication,
     QDate,
     QLocale,
+    QObject,
     QPointF,
+    Property,
     QRectF,
     QSize,
     Qt,
     QTime,
+    Signal,
 )
+from PySide6.QtQml import qmlRegisterType
 from PySide6.QtGui import (
     QColor,
     QFont,
@@ -36,7 +40,8 @@ from PySide6.QtGui import (
     QPen,
     QTransform,
 )
-from PySide6.QtWidgets import QSizePolicy, QWidget
+from PySide6.QtQuick import QQuickPaintedItem
+from PySide6.QtWidgets import QSizePolicy
 
 from src.gui.ios.statusbar_preview import (
     DEVICE_PT_W,
@@ -44,6 +49,7 @@ from src.gui.ios.statusbar_preview import (
     paint_status_bar,
     preview_state,
 )
+from src.gui.qml_support import QmlView
 from src.gui.theme import ColorThemeManager
 
 CONTEXT = "DeviceTwin"
@@ -736,45 +742,43 @@ def paint_home_screen(p, screen, s, state, images):
                           2.5 * s, 2.5 * s)
 
 
-class DeviceTwinView(QWidget):
-    """Lock Screen and Home Screen side by side, each in a full phone frame."""
+class TwinScene(QObject):
+    """The state and images behind the two-screen drawing (painted on demand)."""
 
-    GAP = 28
-    LABEL_H = 26
+    changed = Signal()
 
-    def __init__(self, state: TwinState, parent=None):
+    def __init__(self, state: Optional[TwinState] = None, parent=None):
         super().__init__(parent)
-        self._images = {}
-        self.set_state(state)
-        policy = QSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
-        self.setSizePolicy(policy)
-        self.setAccessibleName(_tr("iPhone preview"))
+        self.state: Optional[TwinState] = None
+        self._images: dict = {}
+        if state is not None:
+            self.set_state(state)
 
-    def set_state(self, state: TwinState):
+    def set_state(self, state: TwinState) -> None:
         self.state = state
         self._images = {}
         for path in [state.wallpaper, *state.stock_icons.values()] + [app.image for app in state.themed]:
             if path and path not in self._images:
-                self._images[path] = QImage(path)
-        self.update()
+                image = QImage(path)
+                if not image.isNull():
+                    self._images[path] = image
+        self.changed.emit()
 
-    def sizeHint(self):
-        return QSize(640, 700)
-
-    def minimumSizeHint(self):
-        return QSize(360, 420)
-
-    def _phone_rect(self, index):
+    @staticmethod
+    def _phone_rect(index, width, height, gap, label_h):
         frame_w = DEVICE_PT_W + 20
         frame_h = DEVICE_PT_H + 20
-        avail_h = self.height() - self.LABEL_H
-        scale = min((self.width() - self.GAP) / (2 * frame_w), avail_h / frame_h)
+        avail_h = height - label_h
+        if width <= gap or avail_h <= 0:
+            return QRectF(0, 0, 0, 0), 0.0
+        scale = max(0.0, min((width - gap) / (2 * frame_w), avail_h / frame_h))
         w, h = frame_w * scale, frame_h * scale
-        x0 = (self.width() - (2 * w + self.GAP)) / 2
-        return QRectF(x0 + index * (w + self.GAP), 0, w, h), scale
+        x0 = (width - (2 * w + gap)) / 2
+        return QRectF(x0 + index * (w + gap), 0, w, h), scale
 
-    def paintEvent(self, event):
-        p = QPainter(self)
+    def paint_twin(self, p: QPainter, width: int, height: int) -> None:
+        if self.state is None:
+            return
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.setRenderHint(QPainter.RenderHint.TextAntialiasing)
         p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
@@ -782,7 +786,10 @@ class DeviceTwinView(QWidget):
         titles = (QCoreApplication.translate("Nugget", "Lock Screen"),
                   QCoreApplication.translate("Nugget", "Home Screen"))
         for index, painter in enumerate((paint_lock_screen, paint_home_screen)):
-            rect, s = self._phone_rect(index)
+            rect, s = self._phone_rect(index, width, height,
+                                       DeviceTwinView.GAP, DeviceTwinView.LABEL_H)
+            if s <= 0:
+                continue
             screen, radius = _paint_frame(p, rect, s, self.state)
             p.save()
             clip = QPainterPath()
@@ -792,6 +799,90 @@ class DeviceTwinView(QWidget):
             p.restore()
             p.setPen(QColor(colors.text_secondary))
             p.setFont(_font(13, QFont.Weight.Medium))
-            p.drawText(QRectF(rect.left(), rect.bottom() + 6, rect.width(), self.LABEL_H - 6),
+            p.drawText(QRectF(rect.left(), rect.bottom() + 6, rect.width(),
+                              DeviceTwinView.LABEL_H - 6),
                        Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop, titles[index])
-        p.end()
+
+
+class _TwinCanvas(QQuickPaintedItem):
+    """QML item that paints a :class:`TwinScene`."""
+
+    controllerChanged = Signal()
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._controller = None
+        self.setAntialiasing(True)
+
+    @Property(QObject, notify=controllerChanged)
+    def controller(self):
+        return self._controller
+
+    @controller.setter
+    def controller(self, value):
+        if self._controller is value:
+            return
+        if self._controller is not None:
+            try:
+                self._controller.changed.disconnect(self.update)
+            except (RuntimeError, TypeError):
+                pass
+        self._controller = value
+        if value is not None and hasattr(value, "changed"):
+            value.changed.connect(self.update)
+        self.controllerChanged.emit()
+        self.update()
+
+    def paint(self, painter):
+        if self._controller is not None:
+            self._controller.paint_twin(painter, int(self.width()), int(self.height()))
+
+
+try:
+    qmlRegisterType(_TwinCanvas, "GoldenNugget", 1, 0, "TwinCanvas")
+except Exception:
+    pass
+
+
+class DeviceTwinView(QmlView):
+    """Lock Screen and Home Screen side by side, each in a full phone frame."""
+
+    GAP = 28
+    LABEL_H = 26
+
+    def __init__(self, state: TwinState, parent=None):
+        scene = TwinScene(state)
+        self._scene = scene
+        super().__init__("device_twin.qml", {"twinScene": scene}, parent=parent)
+        scene.setParent(self)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+        self.quick.setClearColor(QColor(0, 0, 0, 0))
+        policy = QSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        self.setSizePolicy(policy)
+        self.setAccessibleName(_tr("iPhone preview"))
+        from src.gui.theme.theme_manager import connect_visible_theme
+        connect_visible_theme(self)
+
+    @property
+    def state(self) -> TwinState:
+        return self._scene.state
+
+    @state.setter
+    def state(self, value: TwinState) -> None:
+        self.set_state(value)
+
+    def set_state(self, state: TwinState):
+        self._scene.set_state(state)
+
+    def _retheme(self):
+        self.apply_theme()
+        self._scene.changed.emit()
+
+    def sizeHint(self):
+        return QSize(640, 700)
+
+    def minimumSizeHint(self):
+        return QSize(360, 420)
+
+    def _phone_rect(self, index):
+        return self._scene._phone_rect(index, self.width(), self.height(), self.GAP, self.LABEL_H)

@@ -15,7 +15,6 @@ plumbing:
   module registers itself as its presenter, so any error after this point gets
   a dialog.
 """
-# QML-MIGRATION (to be rewritten): QtWidgets UI -> QtQuick/QML. See docs/QML_MIGRATION.md.
 
 
 from __future__ import annotations
@@ -26,17 +25,18 @@ import sys
 import threading
 from typing import Callable, Optional
 
-from PySide6.QtCore import QCoreApplication, QEvent, QObject, QThread, QUrl
-from PySide6.QtGui import QDesktopServices
-from PySide6.QtWidgets import (
-    QApplication,
-    QDialog,
-    QHBoxLayout,
-    QLabel,
-    QPlainTextEdit,
-    QPushButton,
-    QVBoxLayout,
+from PySide6.QtCore import (
+    Property,
+    QCoreApplication,
+    QEvent,
+    QObject,
+    QThread,
+    QUrl,
+    Signal,
+    Slot,
 )
+from PySide6.QtGui import QDesktopServices
+from PySide6.QtWidgets import QApplication, QDialog
 from shiboken6 import isValid
 
 from src.controllers.nugget_logger import get_log_path
@@ -49,7 +49,7 @@ from src.exceptions.crash_handler import (
     _handle_crash,
     _is_dead_object_event,
 )
-from src.gui.theme import t
+from src.gui.qml_support import QmlWindow
 
 logger = logging.getLogger("GoldenNugget.crash")
 
@@ -65,7 +65,172 @@ __all__ = [
 ]
 
 
-class CrashDialog(QDialog):
+class _CrashController(QObject):
+    changed = Signal()
+
+    def __init__(self, dialog, summary: str, traceback_text: str, info: dict,
+                 backup_path: Optional[str], parent=None):
+        super().__init__(parent)
+        self._dialog = dialog
+        self._summary = summary or ""
+        self._traceback = traceback_text or ""
+        self._detailed_placeholder = QCoreApplication.translate(
+            "Nugget", "No technical details available.")
+        self._heading = QCoreApplication.translate(
+            "Nugget",
+            "GoldenNugget detected an error. Here's what we know - report it to "
+            "us or copy the details (with the session log) before restarting.")
+        self._severity = QCoreApplication.translate("Nugget", "Severity: {0}").format(
+            QCoreApplication.translate("Nugget", info.get('severity', 'Serious')))
+        self._fault = QCoreApplication.translate("Nugget", "Likely cause: {0}").format(
+            QCoreApplication.translate("Nugget", info.get('fault', 'Unknown')))
+        thread = info.get('thread')
+        self._thread = (QCoreApplication.translate("Nugget", "Thread: {0}").format(thread)
+                        if thread else "")
+        self._friendly = QCoreApplication.translate(
+            "Nugget", info.get('friendly', 'An error occurred.'))
+        detailed = info.get('detailed_text')
+        self._detailed = str(detailed) if detailed else ""
+        self._log_text = QCoreApplication.translate("Nugget", "Log: {0}").format(get_log_path())
+        self._buttons = []
+        if backup_path:
+            self._buttons.append({
+                "label": QCoreApplication.translate("Nugget", "Restore data from backup"),
+                "action": "restore",
+                "primary": False,
+                "destructive": False,
+            })
+        self._buttons.extend([
+            {
+                "label": QCoreApplication.translate("Nugget", "Report on GitHub"),
+                "action": "report",
+                "primary": False,
+                "destructive": False,
+            },
+            {
+                "label": QCoreApplication.translate("Nugget", "Copy Error"),
+                "action": "copy",
+                "primary": False,
+                "destructive": False,
+            },
+            {
+                "label": QCoreApplication.translate("Nugget", "Open Log"),
+                "action": "open_log",
+                "primary": False,
+                "destructive": False,
+            },
+            {
+                "label": QCoreApplication.translate("Nugget", "Restart App"),
+                "action": "accept",
+                "primary": True,
+                "destructive": False,
+            },
+        ])
+
+    @Property(str, notify=changed)
+    def heading(self):
+        return self._heading
+
+    @Property(str, notify=changed)
+    def severity(self):
+        return self._severity
+
+    @Property(str, notify=changed)
+    def fault(self):
+        return self._fault
+
+    @Property(str, notify=changed)
+    def thread(self):
+        return self._thread
+
+    @Property(str, notify=changed)
+    def friendly(self):
+        return self._friendly
+
+    @Property(str, notify=changed)
+    def detailed(self):
+        return self._detailed
+
+    @Property(str, notify=changed)
+    def summary(self):
+        return self._summary
+
+    @Property(str, notify=changed)
+    def traceback(self):
+        return self._traceback
+
+    @Property(str, notify=changed)
+    def detailsPlaceholder(self):
+        return self._detailed_placeholder
+
+    @Property(str, notify=changed)
+    def logText(self):
+        return self._log_text
+
+    @Property("QVariantList", notify=changed)
+    def buttons(self):
+        return self._buttons
+
+    def set_summary(self, text: str) -> None:
+        self._summary = text or ""
+        self.changed.emit()
+
+    def set_traceback(self, text: str) -> None:
+        self._traceback = text or ""
+        self.changed.emit()
+
+    @Slot(str)
+    def trigger(self, action: str) -> None:
+        if action == "restore":
+            self._dialog._restore()
+        elif action == "report":
+            self._dialog._report(self._dialog._info, self._summary, self._traceback)
+        elif action == "copy":
+            self._dialog._copy()
+        elif action == "open_log":
+            self._dialog._open_log()
+        elif action == "accept":
+            self._dialog.accept()
+
+    @Slot()
+    def accept(self) -> None:
+        self._dialog.accept()
+
+    @Slot()
+    def reject(self) -> None:
+        self._dialog.reject()
+
+
+class _TextProxy:
+    """Compatibility wrapper for the old QPlainTextEdit attributes."""
+
+    def __init__(self, controller: _CrashController, kind: str):
+        self._controller = controller
+        self._kind = kind
+
+    def toPlainText(self) -> str:
+        return (self._controller.summary if self._kind == "summary"
+                else self._controller.traceback)
+
+    def setPlainText(self, text: str) -> None:
+        if self._kind == "summary":
+            self._controller.set_summary(text)
+        else:
+            self._controller.set_traceback(text)
+
+    def setReadOnly(self, _read_only: bool) -> None:
+        pass
+
+    def setMaximumHeight(self, _height: int) -> None:
+        pass
+
+    def setPlaceholderText(self, text: str) -> None:
+        if self._kind == "traceback":
+            self._controller._detailed_placeholder = text or ""
+            self._controller.changed.emit()
+
+
+class CrashDialog(QmlWindow):
     """Modal dialog showing a friendly error summary with 'Report on GitHub',
     'Copy Error', 'Open Log' and 'Continue' buttons.
 
@@ -77,106 +242,27 @@ class CrashDialog(QDialog):
                  summary: str = "", traceback_text: str = "", info: Optional[dict] = None,
                  backup_path: Optional[str] = None,
                  on_restore: Optional[Callable[[], None]] = None):
-        super().__init__(parent)
-        self.setWindowTitle(QCoreApplication.translate("Nugget", "{0} - Detected an Error").format(_app_name()))
-        self.setModal(True)
-        self.resize(640, 480)
-        self.setStyleSheet(t("confirm_dialog"))
-
         self._traceback_text = traceback_text
         self._backup_path = backup_path
         self._on_restore = on_restore
         info = info or _classify(Exception, Exception())
         self._info = info
+        self._controller = _CrashController(self, summary, traceback_text, info,
+                                            backup_path)
+        super().__init__(
+            "crash_dialog.qml",
+            {"crashController": self._controller},
+            parent=parent,
+            title=QCoreApplication.translate("Nugget", "{0} - Detected an Error").format(_app_name()),
+            modal=True,
+            size=(640, 480),
+            clear_color="bg",
+        )
+        self._searchable = _TextProxy(self._controller, "summary")
+        self._details = _TextProxy(self._controller, "traceback")
 
-        layout = QVBoxLayout(self)
-
-        heading = QLabel(QCoreApplication.translate("Nugget", 
-            "GoldenNugget detected an error. Here's what we know - report it to "
-            "us or copy the details (with the session log) before restarting."))
-        heading.setWordWrap(True)
-        heading.setStyleSheet("font-size: 16px; font-weight: 600;")
-        layout.addWidget(heading)
-
-        severity_label = QLabel(QCoreApplication.translate("Nugget", "Severity: {0}").format(
-            QCoreApplication.translate("Nugget", info.get('severity', 'Serious'))))
-        severity_label.setWordWrap(True)
-        layout.addWidget(severity_label)
-
-        fault_label = QLabel(QCoreApplication.translate("Nugget", "Likely cause: {0}").format(
-            QCoreApplication.translate("Nugget", info.get('fault', 'Unknown'))))
-        fault_label.setWordWrap(True)
-        layout.addWidget(fault_label)
-
-        thread = info.get('thread')
-        if thread:
-            thread_label = QLabel(QCoreApplication.translate("Nugget", "Thread: {0}").format(thread))
-            thread_label.setWordWrap(True)
-            layout.addWidget(thread_label)
-
-        friendly_label = QLabel(QCoreApplication.translate("Nugget", info.get('friendly', 'An error occurred.')))
-        friendly_label.setWordWrap(True)
-        friendly_label.setStyleSheet("color: #007AFF; font-style: italic;")
-        layout.addWidget(friendly_label)
-
-        detailed = info.get('detailed_text')
-        if detailed:
-            detail_label = QLabel(str(detailed))
-            detail_label.setWordWrap(True)
-            layout.addWidget(detail_label)
-
-        self._searchable = QPlainTextEdit()
-        self._searchable.setReadOnly(True)
-        self._searchable.setPlainText(summary)
-        self._searchable.setMaximumHeight(64)
-        layout.addWidget(self._searchable)
-
-        self._details = QPlainTextEdit()
-        self._details.setReadOnly(True)
-        self._details.setPlainText(traceback_text)
-        self._details.setPlaceholderText(QCoreApplication.translate("Nugget", "No technical details available."))
-        layout.addWidget(self._details, 1)
-
-        log_path_label = QLabel(QCoreApplication.translate("Nugget", "Log: {0}").format(get_log_path()))
-        log_path_label.setWordWrap(True)
-        log_path_label.setStyleSheet("color: #888; font-size: 10px;")
-        layout.addWidget(log_path_label)
-
-        buttons = QHBoxLayout()
-        buttons.addStretch(1)
-
-        if self._backup_path:
-            restore_btn = QPushButton(QCoreApplication.translate("Nugget", "Restore data from backup"))
-            restore_btn.setToolTip(QCoreApplication.translate("Nugget", 
-                "Restore the protective backup from the failed apply to avoid "
-                "data loss."))
-            restore_btn.clicked.connect(self._restore)
-            buttons.addWidget(restore_btn)
-
-        report_btn = QPushButton(QCoreApplication.translate("Nugget", "Report on GitHub"))
-        report_btn.setToolTip(QCoreApplication.translate("Nugget", 
-            "Copies the error details + session log and opens the issue "
-            "tracker in your browser with a pre-filled report."))
-        report_btn.clicked.connect(lambda: self._report(info, summary, traceback_text))
-        buttons.addWidget(report_btn)
-
-        copy_btn = QPushButton(QCoreApplication.translate("Nugget", "Copy Error"))
-        copy_btn.setToolTip(QCoreApplication.translate("Nugget", "Copies the full error report + session log to the clipboard."))
-        copy_btn.clicked.connect(self._copy)
-        buttons.addWidget(copy_btn)
-
-        open_log_btn = QPushButton(QCoreApplication.translate("Nugget", "Open Log"))
-        open_log_btn.setToolTip(QCoreApplication.translate("Nugget", "Opens the session log file in your preferred text editor."))
-        open_log_btn.clicked.connect(self._open_log)
-        buttons.addWidget(open_log_btn)
-
-        continue_btn = QPushButton(QCoreApplication.translate("Nugget", "Restart App"))
-        continue_btn.setToolTip(QCoreApplication.translate("Nugget", "Close the error report and relaunch GoldenNugget."))
-        continue_btn.setDefault(True)
-        continue_btn.clicked.connect(self.accept)
-        buttons.addWidget(continue_btn)
-
-        layout.addLayout(buttons)
+    def _retheme(self):
+        self.apply_theme()
 
     def _copy(self):
         QApplication.clipboard().setText(_full_report(self._info, self._searchable.toPlainText(),

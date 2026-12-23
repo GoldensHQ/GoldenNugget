@@ -1,11 +1,9 @@
-"""Dialog around DeviceTwinView: the two screens plus what they do and do not show."""
-# QML-MIGRATION (to be rewritten): QtWidgets UI -> QtQuick/QML. See docs/QML_MIGRATION.md.
+"""Dialog around the digital twin: the two screens plus what they do and do not show."""
 
-from PySide6.QtCore import QCoreApplication, Qt, QThread, Signal
-from PySide6.QtWidgets import QDialog, QHBoxLayout, QLabel, QPushButton, QVBoxLayout
+from PySide6.QtCore import Property, QCoreApplication, QObject, Signal, Slot, Qt, QThread
 
-from src.gui.ios.device_twin import DeviceTwinView
-from src.gui.theme import t
+from src.gui.ios.device_twin import TwinScene
+from src.gui.qml_support import QmlWindow
 from src.gui.theme.theme_manager import connect_visible_theme
 from src.utils.thread_affinity import pin_backend_thread
 
@@ -27,37 +25,81 @@ def legend_text(state) -> str:
     return "\n".join(lines)
 
 
-class DeviceTwinDialog(QDialog):
-    def __init__(self, state, title="", parent=None):
+class _TwinDialogController(QObject):
+    changed = Signal()
+
+    def __init__(self, dialog, title, state, parent=None):
         super().__init__(parent)
-        self.setWindowTitle(title or _tr("iPhone Preview"))
+        self._dialog = dialog
+        self._heading = title
+        self._legend = legend_text(state)
+        self._close_text = QCoreApplication.translate("Nugget", "Close")
+
+    @Property(str, notify=changed)
+    def heading(self) -> str:
+        return self._heading
+
+    @Property(str, notify=changed)
+    def legend(self) -> str:
+        return self._legend
+
+    @Property(str, notify=changed)
+    def closeText(self) -> str:
+        return self._close_text
+
+    def update(self, state) -> None:
+        self._legend = legend_text(state)
+        self.changed.emit()
+
+    @Slot()
+    def accept(self) -> None:
+        self._dialog.accept()
+
+
+class _TwinSceneProxy:
+    """Compatibility object for callers that used ``dialog.view``."""
+
+    def __init__(self, dialog):
+        self._dialog = dialog
+
+    @property
+    def state(self):
+        return self._dialog._scene.state
+
+    def set_state(self, state) -> None:
+        self._dialog.set_state(state)
+
+    def update(self) -> None:
+        self._dialog._scene.changed.emit()
+
+
+class DeviceTwinDialog(QmlWindow):
+    def __init__(self, state, title="", parent=None):
+        self._title = title or _tr("iPhone Preview")
+        self._scene = TwinScene(state)
+        self._controller = _TwinDialogController(self, self._title, state)
+        super().__init__(
+            "device_twin_dialog.qml",
+            {"dialogController": self._controller, "twinScene": self._scene},
+            parent=parent,
+            title=self._title,
+            size=(760, 860),
+            clear_color="bg_primary",
+        )
+        self._scene.setParent(self)
+        self._controller.setParent(self)
         self.setModal(True)
-        self.resize(760, 860)
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(24, 20, 24, 20)
-        layout.setSpacing(12)
-        heading = QLabel(self.windowTitle())
-        heading.setObjectName("confirmTitle")
-        layout.addWidget(heading)
-        self.view = DeviceTwinView(state)
-        layout.addWidget(self.view, 1)
-        self.legend = QLabel(legend_text(state))
-        self.legend.setObjectName("confirmMuted")
-        self.legend.setWordWrap(True)
-        layout.addWidget(self.legend)
-        buttons = QHBoxLayout()
-        buttons.addStretch()
-        close = QPushButton(_tr("Close"))
-        close.setCursor(Qt.PointingHandCursor)
-        close.setMinimumHeight(44)
-        close.clicked.connect(self.accept)
-        buttons.addWidget(close)
-        layout.addLayout(buttons)
+        self.view = _TwinSceneProxy(self)
         self._retheme()
         connect_visible_theme(self)
 
+    def set_state(self, state) -> None:
+        self._scene.set_state(state)
+        self._controller.update(state)
+
     def _retheme(self):
-        self.setStyleSheet(t("confirm_dialog") + t("summary_dialog"))
+        self.apply_theme()
+        self._scene.changed.emit()
 
 
 class _IconFetchThread(QThread):

@@ -70,14 +70,8 @@ Rectangle {
             cacheBuffer: 600
 
             // One wheel notch scrolls further than the stock Flickable step.
-            WheelHandler {
-                onWheel: (event) => {
-                    const delta = event.pixelDelta.y !== 0
-                                  ? event.pixelDelta.y
-                                  : event.angleDelta.y * 2
-                    grid.contentY = Math.max(0, Math.min(
-                        grid.contentHeight - grid.height, grid.contentY - delta))
-                }
+            SmoothWheel {
+                flickable: grid
             }
 
             ScrollBar.vertical: ScrollBar {

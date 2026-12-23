@@ -1,117 +1,191 @@
 """Scrollable read-only preview, opened without accepting the apply summary."""
-# QML-MIGRATION (to be rewritten): QtWidgets UI -> QtQuick/QML. See docs/QML_MIGRATION.md.
-
-from PySide6.QtCore import QCoreApplication, QRect, QSize, Qt
-from PySide6.QtWidgets import (
-    QAbstractItemView,
-    QDialog,
-    QHeaderView,
-    QLabel,
-    QPlainTextEdit,
-    QPushButton,
-    QStyledItemDelegate,
-    QTreeWidget,
-    QTreeWidgetItem,
-    QVBoxLayout,
-)
-
-from src.gui.theme import ColorThemeManager, t
 
 
-class _WrappedPreviewDelegate(QStyledItemDelegate):
-    def sizeHint(self, option, index):
-        size = super().sizeHint(option, index)
-        table = self.parent()
-        item = table.itemFromIndex(index)
-        if item is not None and item.isFirstColumnSpanned():
-            width = table.viewport().width()
-        else:
-            width = table.columnWidth(index.column())
-        if index.column() == 0:
-            depth = 1
-            parent = index.parent()
-            while parent.isValid():
-                depth += 1
-                parent = parent.parent()
-            width -= depth * table.indentation()
-        width = max(40, width - 20)
-        height = option.fontMetrics.boundingRect(
-            QRect(0, 0, width, 10000), Qt.TextWordWrap, str(index.data() or '')).height()
-        return QSize(size.width(), max(size.height(), height + 16))
+from PySide6.QtCore import Property, QCoreApplication, QObject, Signal, Slot
+
+from src.gui.qml_support import QmlWindow
+from src.gui.theme import ColorThemeManager
 
 
-class ApplyPreviewDialog(QDialog):
-    def __init__(self, lines=None, parent=None, *, preview=None, previous=None, conflicts=None):
+def _preview_tr(text: str) -> str:
+    return QCoreApplication.translate("ApplyPreview", text)
+
+
+def _nugget_tr(text: str) -> str:
+    return QCoreApplication.translate("Nugget", text)
+
+
+class _ApplyPreviewController(QObject):
+    """QML-facing state for the read-only selection preview."""
+
+    changed = Signal()
+
+    def __init__(self, dialog, parent=None):
         super().__init__(parent)
-        self.setWindowTitle(QCoreApplication.translate("ApplyPreview", "View changes"))
-        self.resize(940, 600)
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(24, 20, 24, 20)
-        layout.setSpacing(16)
-        note = QLabel(QCoreApplication.translate(
-            "ApplyPreview", "Compared with the last successful apply through GoldenNugget. "
+        self._dialog = dialog
+        self._note = _preview_tr(
+            "Compared with the last successful apply through GoldenNugget. "
             "Current device settings are not read. Deselecting a tweak does not reset it; "
-            "use Restore Defaults to restore original values."), self)
-        note.setObjectName("confirmMuted")
-        note.setWordWrap(True)
-        layout.addWidget(note)
+            "use Restore Defaults to restore original values.")
+        self._details_text = ""
+        self._tree_mode = False
+        self._rows: list[dict] = []
+        self._setting_label = _preview_tr("Setting")
+        self._before_label = _preview_tr("Before")
+        self._after_label = _preview_tr("After")
+        self._back_text = _preview_tr("Back")
+        self._accessible_name = _preview_tr(
+            "Changes compared with the last successful apply")
+
+    @Property(str, notify=changed)
+    def noteText(self) -> str:
+        return self._note
+
+    @Property(str, notify=changed)
+    def detailsText(self) -> str:
+        return self._details_text
+
+    @Property(bool, notify=changed)
+    def treeMode(self) -> bool:
+        return self._tree_mode
+
+    @Property("QVariantList", notify=changed)
+    def rows(self) -> list:
+        return self._rows
+
+    @Property(str, notify=changed)
+    def settingLabel(self) -> str:
+        return self._setting_label
+
+    @Property(str, notify=changed)
+    def beforeLabel(self) -> str:
+        return self._before_label
+
+    @Property(str, notify=changed)
+    def afterLabel(self) -> str:
+        return self._after_label
+
+    @Property(str, notify=changed)
+    def backText(self) -> str:
+        return self._back_text
+
+    @Property(str, notify=changed)
+    def accessibleName(self) -> str:
+        return self._accessible_name
+
+    def set_plain_text(self, text: str) -> None:
+        self._details_text = text or ""
+        self._tree_mode = False
+        self._rows = []
+        self.changed.emit()
+
+    def set_tree(self, rows: list[dict]) -> None:
+        self._rows = list(rows)
+        self._tree_mode = True
+        self._details_text = ""
+        self.changed.emit()
+
+    def set_details_text(self, text: str) -> None:
+        self._details_text = text or ""
+        self.changed.emit()
+
+    def plain_text(self) -> str:
+        if self._tree_mode:
+            lines = []
+            for row in self._rows:
+                if row.get("group"):
+                    lines.append(text := row.get("title", ""))
+                else:
+                    lines.append("  ".join(part for part in (
+                        row.get("title", ""), row.get("before", ""),
+                        row.get("after", "")) if part))
+            return "\n".join(lines)
+        return self._details_text
+
+    @Slot()
+    def close(self) -> None:
+        self._dialog.reject()
+
+
+class _DetailsProxy:
+    """Compatibility wrapper for callers that used ``dialog.details`` as a widget."""
+
+    def __init__(self, dialog: "ApplyPreviewDialog"):
+        self._dialog = dialog
+
+    def setPlainText(self, text: str) -> None:
+        self._dialog._set_details_text(text)
+
+    def toPlainText(self) -> str:
+        return self._dialog._controller.plain_text()
+
+    def setReadOnly(self, read_only: bool) -> None:
+        pass
+
+    def isReadOnly(self) -> bool:
+        return True
+
+    def setStyleSheet(self, style: str) -> None:
+        pass
+
+    def clear(self) -> None:
+        self._dialog._set_details_text("")
+
+    def appendPlainText(self, text: str) -> None:
+        current = self._dialog._controller.plain_text()
+        self._dialog._set_details_text(current + ("\n" if current else "") + text)
+
+    def setToolTip(self, text: str) -> None:
+        pass
+
+
+class ApplyPreviewDialog(QmlWindow):
+    def __init__(self, lines=None, parent=None, *, preview=None, previous=None, conflicts=None):
+        self._controller = _ApplyPreviewController(self)
         if preview is None:
-            self.details = QPlainTextEdit(self)
-            self.details.setReadOnly(True)
-            self.details.setPlainText("\n\n".join(lines or []))
+            self._controller.set_plain_text("\n\n".join(lines or []))
         else:
-            self.details = self._build_table(preview, previous, conflicts or [])
-        layout.addWidget(self.details, 1)
-        close = QPushButton(QCoreApplication.translate("ApplyPreview", "Back"), self)
-        close.setObjectName("cancelBtn")
-        close.clicked.connect(self.reject)
-        layout.addWidget(close)
+            self._controller.set_tree(self._build_preview_rows(preview, previous, conflicts or []))
+        super().__init__(
+            "apply_preview.qml",
+            {"applyPreviewController": self._controller},
+            parent=parent,
+            title=_preview_tr("View changes"),
+            size=(940, 600),
+            clear_color="bg_elevated",
+        )
+        self._controller.setParent(self)
+        self.details = _DetailsProxy(self)
         self._retheme()
         ColorThemeManager.instance().theme_changed.connect(self._retheme)
 
-    def _retheme(self):
-        self.setStyleSheet(t("confirm_dialog"))
-        self.details.setStyleSheet(t("apply_preview_table" if isinstance(self.details, QTreeWidget)
-                                    else "apply_preview_text"))
+    def _set_details_text(self, text: str) -> None:
+        self._controller.set_details_text(text)
 
-    def _build_table(self, preview, previous, conflicts):
+    def _retheme(self):
+        self.apply_theme()
+
+    def _build_preview_rows(self, preview, previous, conflicts):
         from src.controllers.apply_preview import preview_rows, preview_value
-        tr = lambda text: QCoreApplication.translate("ApplyPreview", text)
-        q = lambda text: QCoreApplication.translate("Nugget", text)
-        table = QTreeWidget(self)
-        table.setHeaderLabels([tr("Setting"), tr("Before"), tr("After")])
-        table.setEditTriggers(QAbstractItemView.NoEditTriggers)
-        table.setSelectionMode(QAbstractItemView.SingleSelection)
-        table.setWordWrap(True)
-        table.setTextElideMode(Qt.ElideNone)
-        table.setItemDelegate(_WrappedPreviewDelegate(table))
-        table.setColumnWidth(0, 360)
-        table.setColumnWidth(1, 180)
-        table.header().setSectionResizeMode(QHeaderView.Interactive)
-        table.header().setStretchLastSection(True)
-        table.setAccessibleName(tr("Changes compared with the last successful apply"))
+        tr = _preview_tr
+        q = _nugget_tr
+        rows: list[dict] = []
 
         def group(title):
-            item = QTreeWidgetItem(table, [title])
-            font = item.font(0)
-            font.setBold(True)
-            item.setFont(0, font)
-            item.setFirstColumnSpanned(True)
-            item.setExpanded(True)
-            return item
+            rows.append({"group": True, "title": title, "before": "", "after": ""})
 
-        def row(parent, values):
-            item = QTreeWidgetItem(parent, values)
-            for col, text in enumerate(values):
-                item.setToolTip(col, text)
-            return item
+        def row(title, before="", after=""):
+            rows.append({
+                "group": False, "title": title, "before": before, "after": after,
+            })
 
         if previous is None:
-            group(tr("No comparable history for this device and iOS version. Current selections are shown."))
+            group(tr("No comparable history for this device and iOS version. "
+                     "Current selections are shown."))
         if conflicts:
-            parent = group(tr("Conflicting tweaks"))
+            group(tr("Conflicting tweaks"))
             for conflict in conflicts:
-                row(parent, [conflict])
+                row(conflict)
         groups = {}
         removed = []
         changes = preview_rows(preview, previous)
@@ -121,31 +195,36 @@ class ApplyPreviewDialog(QDialog):
                 continue
             section = change['section']
             if section not in groups:
-                groups[section] = group(q(section))
+                group(q(section))
+                groups[section] = True
             before = preview_value(change['before']) if change['before'] is not None else (
                 tr("Unknown") if previous is None else tr("Not selected"))
             after = preview_value(change['after'])
             if change['before'] is not None and before == after:
                 after = tr("Configuration changed ({0})").format(after)
-            row(groups[section], [q(change['title']), before, after])
+            row(q(change['title']), before, after)
         if removed:
-            parent = group(tr("Deselected — not reapplied; original values are not restored"))
+            group(tr("Deselected — not reapplied; original values are not restored"))
             for change in removed:
-                row(parent, [f"{q(change['section'])} — {q(change['title'])}",
-                             preview_value(change['before']), tr("Not reapplied (not a reset)")])
+                row(f"{q(change['section'])} — {q(change['title'])}",
+                    preview_value(change['before']), tr("Not reapplied (not a reset)"))
         if not changes:
-            group(tr("No selection changes since the last successful apply.") if previous is not None
+            group(tr("No selection changes since the last successful apply.")
+                  if previous is not None
                   else tr("No plist tweaks or status bar overrides selected."))
         if preview['queued']:
-            parent = group(tr("Current queue (processed again on each apply):"))
+            group(tr("Current queue (processed again on each apply):"))
             for section, name in preview['queued']:
-                row(parent, [q(section), "", name])
+                row(q(section), "", name)
         if preview['blocked']:
-            parent = group(tr("Skipped by HotLoad"))
+            group(tr("Skipped by HotLoad"))
             for name in preview['blocked']:
-                row(parent, [q(name), "", tr("Will not be applied")])
+                row(q(name), "", tr("Will not be applied"))
         if preview['forced']:
-            parent = group(tr("Services forced off by HotLoad"))
+            group(tr("Services forced off by HotLoad"))
             for name in preview['forced']:
-                row(parent, [name, "", tr("Disable service")])
-        return table
+                row(name, "", tr("Disable service"))
+        return rows
+
+    def _build_table(self, preview, previous, conflicts):
+        return self._build_preview_rows(preview, previous, conflicts)

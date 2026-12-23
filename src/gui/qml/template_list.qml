@@ -43,14 +43,8 @@ Item {
         }
 
         // One wheel notch scrolls further than the stock Flickable step.
-        WheelHandler {
-            onWheel: (event) => {
-                const delta = event.pixelDelta.y !== 0
-                              ? event.pixelDelta.y
-                              : event.angleDelta.y * 2
-                list.contentY = Math.max(0, Math.min(
-                    list.contentHeight - list.height, list.contentY - delta))
-            }
+        SmoothWheel {
+            flickable: list
         }
 
         delegate: Item {

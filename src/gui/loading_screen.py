@@ -14,16 +14,30 @@ problem — it lives inside the app's own surface on every platform.
 
 It never takes input: mouse events pass through to whatever is below.
 """
-# QML-MIGRATION (to be rewritten): QtWidgets UI -> QtQuick/QML. See docs/QML_MIGRATION.md.
+# QML-MIGRATION (host to be rewritten): content is QML; the QtWidgets host/chrome -> QtQuick/QML. See docs/QML_MIGRATION.md.
 
 
 from __future__ import annotations
 
 import time
 
-from PySide6.QtCore import QEasingCurve, QEvent, QPropertyAnimation, QRectF, Qt, QTimer
-from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen
+from PySide6.QtCore import (
+    Property,
+    QEasingCurve,
+    QEvent,
+    QObject,
+    QPropertyAnimation,
+    QSize,
+    Qt,
+    QTimer,
+    Signal,
+    Slot,
+)
+from PySide6.QtGui import QImage
+from PySide6.QtQuick import QQuickImageProvider
 from PySide6.QtWidgets import QApplication, QGraphicsOpacityEffect, QWidget
+
+from src.gui.qml_support import QmlView
 
 CARD_WIDTH = 460
 CARD_HEIGHT = 300
@@ -106,11 +120,61 @@ def _colors() -> dict:
         return dict(_FALLBACK)
 
 
-class LoadingOverlay(QWidget):
+class _AppIconProvider(QQuickImageProvider):
+    """``image://appicon/...`` returns the current application icon."""
+
+    def __init__(self):
+        super().__init__(QQuickImageProvider.Image)
+
+    def requestImage(self, image_id, size, requested_size=None):
+        app = QApplication.instance()
+        icon = app.windowIcon() if app is not None else None
+        image = icon.pixmap(64, 64).toImage() if icon is not None and not icon.isNull() else QImage()
+        if isinstance(size, QSize):
+            size.setWidth(image.width())
+            size.setHeight(image.height())
+        return image
+
+
+class _LoadingController(QObject):
+    changed = Signal()
+
+    def __init__(self, stage: str, parent=None):
+        super().__init__(parent)
+        self._stage = stage or ""
+        self._phase = 0.0
+        self._icon_source = ""
+
+    @Property(str, notify=changed)
+    def stage(self) -> str:
+        return self._stage
+
+    @Property(float, notify=changed)
+    def phase(self) -> float:
+        return self._phase
+
+    @Property(str, notify=changed)
+    def iconSource(self) -> str:
+        return self._icon_source
+
+    def set_stage(self, text: str) -> None:
+        self._stage = text or ""
+        self.changed.emit()
+
+    def set_phase(self, phase: float) -> None:
+        self._phase = float(phase)
+        self.changed.emit()
+
+    def set_icon_source(self, source: str) -> None:
+        if self._icon_source != source:
+            self._icon_source = source
+            self.changed.emit()
+
+
+class LoadingOverlay(QmlView):
     """Covers the main window's surface with a "loading" phase."""
 
     def __init__(self, parent: QWidget, stage: str = ""):
-        super().__init__(parent)
         self._stage = stage or ""
         self._phase = 0.0
         self._shown_at = time.monotonic()
@@ -124,6 +188,12 @@ class LoadingOverlay(QWidget):
         self._ready_check = None
         self._quiet_since = None
         self._last_poll = None
+        self._controller = _LoadingController(self._stage)
+        super().__init__("loading_overlay.qml",
+                         {"loadingController": self._controller},
+                         parent=parent, clear_color="bg_primary")
+        self.quick.engine().addImageProvider("appicon", _AppIconProvider())
+        self._sync_icon()
         self.setFocusPolicy(Qt.NoFocus)
         self._timer = QTimer(self)
         self._timer.setInterval(PULSE_MS)
@@ -136,7 +206,7 @@ class LoadingOverlay(QWidget):
     def set_stage(self, text: str) -> None:
         """Replace the line under the title (what the app is doing now)."""
         self._stage = text or ""
-        self.update()
+        self._controller.set_stage(self._stage)
 
     def finish_when_ready(self, ready_check=None) -> None:
         """Fade out when the window has settled.
@@ -266,7 +336,8 @@ class LoadingOverlay(QWidget):
         # overlay has to win that race repeatedly instead of once at show().
         if self._ticks % RAISE_EVERY_TICKS == 0:
             self.raise_()
-        self.update()
+        self._sync_icon()
+        self._controller.set_phase(self._phase)
 
     def _fade_out(self) -> None:
         self._stop_poll()
@@ -310,81 +381,18 @@ class LoadingOverlay(QWidget):
             self._icon = icon.pixmap(64, 64) if key else None
         return self._icon
 
-    # ---------- painting ----------
+    def _sync_icon(self) -> None:
+        app = QApplication.instance()
+        icon = app.windowIcon() if app is not None else None
+        key = 0 if icon is None or icon.isNull() else icon.cacheKey()
+        if key != self._icon_key:
+            self._icon_key = key
+            self._icon = icon.pixmap(64, 64) if key else None
+            source = f"image://appicon/icon?v={key}" if key else ""
+            self._controller.set_icon_source(source)
 
-    def paintEvent(self, event):
-        colors = _colors()
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-
-        # Fill the whole window surface (the card corners match the window's
-        # own rounded corners, so nothing of the page below shows around it).
-        path = QPainterPath()
-        path.addRoundedRect(QRectF(self.rect()), RADIUS, RADIUS)
-        painter.fillPath(path, QColor(colors["bg"]))
-
-        # The card itself is centred in the window.
-        card_w = min(CARD_WIDTH, self.width())
-        card_h = min(CARD_HEIGHT, self.height())
-        card = QRectF(
-            (self.width() - card_w) / 2.0,
-            (self.height() - card_h) / 2.0,
-            card_w, card_h,
-        )
-        card_path = QPainterPath()
-        card_path.addRoundedRect(card, RADIUS, RADIUS)
-        painter.fillPath(card_path, QColor(colors["card"]))
-        painter.strokePath(card_path, QPen(QColor(colors["border"]), 1))
-
-        icon = self._app_icon()
-        icon_size = 64
-        y = card.y() + 52
-        if icon is not None:
-            painter.drawPixmap(
-                int(card.x() + (card.width() - icon_size) / 2), int(y), icon)
-            y += icon_size + 24
-        else:
-            y += 10
-
-        title_font = QFont(self.font())
-        title_font.setPointSizeF(19)
-        title_font.setWeight(QFont.Weight.DemiBold)
-        painter.setFont(title_font)
-        painter.setPen(QColor(colors["text"]))
-        painter.drawText(
-            QRectF(card.x(), y, card.width(), 32),
-            Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop,
-            "GoldenNugget",
-        )
-        y += 34
-
-        if self._stage:
-            stage_font = QFont(self.font())
-            stage_font.setPointSizeF(12)
-            painter.setFont(stage_font)
-            painter.setPen(QColor(colors["muted"]))
-            painter.drawText(
-                QRectF(card.x(), y, card.width(), 24),
-                Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop,
-                self._stage,
-            )
-
-        track_x = card.x() + card.width() * 0.22
-        track_w = card.width() - 2 * (card.width() * 0.22)
-        track = QRectF(track_x, card.bottom() - 54, track_w, 4)
-        track_path = QPainterPath()
-        track_path.addRoundedRect(track, 2, 2)
-        painter.fillPath(track_path, QColor(colors["border"]))
-
-        # Ping-pong with a smooth step, so the pill eases at both ends.
-        p = 1.0 - abs(2.0 * self._phase - 1.0)
-        p = p * p * (3.0 - 2.0 * p)
-        pill_w = track_w * 0.34
-        pill = QRectF(track.x() + (track_w - pill_w) * p, track.y(), pill_w, track.height())
-        pill_path = QPainterPath()
-        pill_path.addRoundedRect(pill, 2, 2)
-        painter.fillPath(pill_path, QColor(colors["accent"]))
-        painter.end()
+    def _retheme(self) -> None:
+        self.apply_theme()
 
 
 def attach_loading_overlay(window: QWidget, stage: str = "") -> LoadingOverlay:

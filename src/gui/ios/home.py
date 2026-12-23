@@ -1,11 +1,18 @@
-# QML-MIGRATION (to be rewritten): QtWidgets UI -> QtQuick/QML. See docs/QML_MIGRATION.md.
+"""Home page.
+
+The feature tiles and the compact catalog / mobile / supervision rows are
+drawn by ``src/gui/qml/home_cards.qml`` through :class:`HomeCardsView`; the
+page keeps its QtWidgets host for the device tabs, the apply controls and the
+already QML-hosted cards (device preview, details, progress, support).
+"""
 
 import time
 
 from PySide6.QtCore import (
-    QT_TRANSLATE_NOOP,
+    Property,
     QCoreApplication,
     QEvent,
+    QObject,
     QSize,
     Qt,
     QThread,
@@ -13,45 +20,16 @@ from PySide6.QtCore import (
     Signal,
     Slot,
 )
-from PySide6.QtGui import QPainter, QPixmap
-from PySide6.QtWidgets import (
-    QBoxLayout,
-    QComboBox,
-    QGridLayout,
-    QHBoxLayout,
-    QLabel,
-    QPushButton,
-    QScrollArea,
-    QSizePolicy,
-    QTabWidget,
-    QVBoxLayout,
-    QWidget,
-)
+from PySide6.QtQuick import QQuickItem
+from PySide6.QtWidgets import QApplication
 
-from awesomeui.liquid.controls import (
-    PAGE_BOTTOM_INSET,
-    LiquidActionButton,
-    LiquidCard,
-)
 from src.devicemanagement.constants import normalize_udid
 from src.devicemanagement.device_capabilities import device_os_name
 from src.devicemanagement.passcode_support import current_passcode_theme_reason
 from src.devicemanagement.storage_info import format_device_capacity
 from src.gui.ios.feature_icons import FEATURE_ICONS
-from src.gui.ios.nugget_logo import NuggetLogo
-from src.gui.theme import ColorThemeManager, t, theme_icon, theme_pixmap
-
-
-def _restyle(widget, sheet):
-    """``setStyleSheet`` only when the sheet actually changes.
-
-    Qt unpolishes and re-polishes the whole widget subtree on every
-    ``setStyleSheet`` call, even when the string is identical. ``_retheme``
-    re-applies dozens of them (the seven feature tiles alone repeat the same
-    two templates), and it runs on every theme notification.
-    """
-    if widget.styleSheet() != sheet:
-        widget.setStyleSheet(sheet)
+from src.gui.qml_support import QmlPage
+from src.gui.theme import ColorThemeManager
 
 
 class _StorageThread(QThread):
@@ -129,763 +107,569 @@ class _StorageThread(QThread):
         return None
 
 
-class _TileCard(LiquidCard):
-    """A home feature tile with a stationary hover outline."""
+def _tr(text):
+    return QCoreApplication.translate("Nugget", text)
 
-    def __init__(self, parent=None):
+
+class HomeCardsController(QObject):
+    """State and actions behind ``home_cards.qml``.
+
+    The home page used to build every tile as a widget; the QML view now draws
+    them and this controller owns what used to be widget state (visibility
+    from HotLoad / passcode support / status-bar toggles, the catalog badge
+    caption) plus the tap actions.
+    """
+
+    changed = Signal()
+    glassChanged = Signal()
+
+    # key, title, caption, page index, icon render size, horizontal offset
+    _TILE_SPECS = (
+        ("posterboard", "PosterBoard", "Animated wallpapers & video", 2, 126, 0),
+        ("tweaks", "Tweaks", "Customize system settings", 1, 126, -14),
+        ("daemons", "Daemons", "Disable system daemons", 3, 126, 0),
+        ("statusbar", "Status Bar", "Customize the status bar", 5, 138, 0),
+        ("icon_themes", "Icon Themes", "Themed app icons & labels", 10, 120, 9),
+        ("passcode", "Passcode Theme", "Custom keypad theme (.passthm)", 11, 126, 0),
+        ("supervision", "Supervision", "MDM Tweaks for personal device", 15, 104, 0),
+    )
+
+    def __init__(self, page, parent=None):
         super().__init__(parent)
-        self.setMouseTracking(True)
+        self._page = page
+        self._tiles = {}
+        for key, title, caption, index, size, offset in self._TILE_SPECS:
+            self._tiles[key] = {
+                "key": key,
+                "title": _tr(title),
+                "caption": _tr(caption),
+                "icon": FEATURE_ICONS.get(title, ":/icon/compass.svg"),
+                "iconSize": size,
+                "offset": offset,
+                "page": index,
+                "visible": key != "supervision",
+                "enabled": True,
+                "description": "",
+            }
+        self._rows = {
+            "catalog": {
+                "key": "catalog",
+                "title": _tr("Community Catalog"),
+                "caption": _tr("Presets & templates from the community"),
+                "icon": FEATURE_ICONS["Community Catalog"],
+                "chevronLeft": False,
+                "visible": True,
+                "enabled": True,
+                "minHeight": 0,
+            },
+            "mobile": {
+                "key": "mobile",
+                "title": _tr("Mobile"),
+                "caption": _tr("Companion app for your iPhone"),
+                "icon": FEATURE_ICONS["Mobile"],
+                "chevronLeft": True,
+                "visible": True,
+                "enabled": True,
+                "minHeight": 0,
+            },
+            "supervision": {
+                "key": "supervision",
+                "title": _tr("Supervision"),
+                "caption": _tr("MDM Tweaks for personal device"),
+                "icon": FEATURE_ICONS["Supervision"],
+                "chevronLeft": False,
+                "visible": True,
+                "enabled": True,
+                "minHeight": 0,
+            },
+        }
 
-    def showEvent(self,event):
-        for label in self.findChildren(QLabel):
-            label.setAttribute(Qt.WA_TransparentForMouseEvents)
-        super().showEvent(event)
+    # ---------- model properties ----------
 
-    def _retheme(self):
-        self.setStyleSheet(t("home_tile"))
+    @Property("QVariantList", notify=changed)
+    def tiles(self):
+        return [dict(tile) for tile in self._tiles.values()]
+
+    @Property("QVariantList", notify=changed)
+    def visibleTiles(self):
+        """Only the shown tiles: a Flow still reserves a slot for an
+        invisible delegate, so hidden cards must not be in the model."""
+        return [dict(tile) for tile in self._tiles.values() if tile["visible"]]
+
+    @Property("QVariantMap", notify=changed)
+    def catalog(self):
+        return dict(self._rows["catalog"])
+
+    @Property("QVariantMap", notify=changed)
+    def mobile(self):
+        return dict(self._rows["mobile"])
+
+    @Property("QVariantMap", notify=changed)
+    def supervision(self):
+        return dict(self._rows["supervision"])
+
+    @Property(bool, notify=glassChanged)
+    def simpleGlass(self):
+        """Simple Glass mode: the card highlight stays static and centred."""
+        app = QApplication.instance()
+        return bool(app and app.property("liquid_simple_glass"))
+
+    @Property(bool, notify=glassChanged)
+    def reduceMotion(self):
+        app = QApplication.instance()
+        return bool(app and app.property("liquid_reduce_motion"))
+
+    # ---------- actions ----------
+
+    @Slot(str)
+    def activateTile(self, key):
+        tile = self._tiles.get(key)
+        if tile is None or not tile["enabled"]:
+            return
+        self._page.switch_to_ios_page(tile["page"])
+
+    @Slot(str)
+    def activateRow(self, key):
+        if key == "catalog":
+            self._page.switch_to_ios_page(13)
+        elif key == "mobile":
+            self._page.window.show_ios_page(16)
+        elif key == "supervision":
+            self._page.switch_to_ios_page(15)
+
+    # ---------- mutations used by the page / callers ----------
+
+    def _update(self, group, key, field, value):
+        item = group.get(key)
+        if item is None or item[field] == value:
+            return
+        item[field] = value
+        self.changed.emit()
+
+    def set_tile_visible(self, key, visible):
+        self._update(self._tiles, key, "visible", bool(visible))
+
+    def set_tile_enabled(self, key, enabled):
+        self._update(self._tiles, key, "enabled", bool(enabled))
+
+    def set_tile_caption(self, key, caption):
+        self._update(self._tiles, key, "caption", str(caption))
+
+    def set_tile_description(self, key, description):
+        self._update(self._tiles, key, "description", str(description))
+
+    def set_row_visible(self, key, visible):
+        self._update(self._rows, key, "visible", bool(visible))
+
+    def set_row_caption(self, key, caption):
+        self._update(self._rows, key, "caption", str(caption))
+
+    def set_row_min_height(self, key, height):
+        self._update(self._rows, key, "minHeight", max(0, int(height)))
+
+    def refresh_glass_mode(self):
+        """The Simple Glass / reduce-motion preferences changed."""
+        self.glassChanged.emit()
 
 
-class _CardGrid(QWidget):
-    """Keep visible home tiles in their final row, including before first show."""
-    MIN_CARD_WIDTH = 140
-    SPACING = 12
-    MAX_COLUMNS = 6
+class HomeCardsView(QmlPage):
+    """QML feature tiles + compact rows, sized to what the QML reports."""
 
-    def __init__(self, cards, parent=None):
-        super().__init__(parent)
-        self._cards = cards
-        # Cards that were EXPLICITLY hidden. A card is created parentless (it
-        # only joins the grid through addWidget) and such a widget reports
-        # isHidden() until it has a parent, so ``isHidden()`` cannot drive the
-        # layout — the first reflow would drop every tile. The Hide event plus
-        # the live hidden flag separates a real hide from that initial state.
-        self._hidden = set()
-        self._grid = QGridLayout(self)
-        self._grid.setContentsMargins(0, 0, 0, 0)
-        self._grid.setHorizontalSpacing(self.SPACING)
-        self._grid.setVerticalSpacing(self.SPACING)
-        for card in cards:
-            card.setSizePolicy(
-                QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
-            card.installEventFilter(self)
-        self._layout_key = None
-        self._reflow()
+    contentHeightChanged = Signal()
 
-    def eventFilter(self, obj, event):
-        if obj in self._cards:
-            etype = event.type()
-            if etype == QEvent.Hide and obj.isHidden():
-                self._hidden.add(obj)
-                self._reflow()
-            elif etype == QEvent.Show:
-                self._hidden.discard(obj)
-                self._reflow()
-        return super().eventFilter(obj, event)
+    def __init__(self, controller, parent=None, *, engine=None):
+        self._content_height = 0
+        super().__init__(
+            engine,
+            "home_cards.qml",
+            {"homeController": controller},
+            parent=parent,
+        )
+        root = self.item
+        if root is not None:
+            root.contentHeightChanged.connect(self._sync_height)
+        self._sync_height()
+
+    def _palette(self):
+        palette = super()._palette()
+        palette["disabled"] = ColorThemeManager.instance().colors.text_disabled
+        return palette
+
+    def _sync_height(self):
+        root = self.item
+        if root is None:
+            return
+        try:
+            value = int(root.property("contentHeight") or 0)
+        except (TypeError, ValueError):
+            value = 0
+        if value == self._content_height:
+            return
+        self._content_height = value
+        self.contentHeightChanged.emit()
 
     def reflow(self):
-        self._reflow()
+        """Card visibility changed: let QML re-lay out and re-measure."""
+        self._sync_height()
 
-    def resizeEvent(self, event):
-        super().resizeEvent(event)
-        self._reflow()
-
-    def _reflow(self):
-        include = [c for c in self._cards if c not in self._hidden]
-        self.setMinimumWidth(self.MIN_CARD_WIDTH)
-        target = []
-        if include:
-            fit = min(len(include), self.MAX_COLUMNS, max(1, (self.width() + self.SPACING) // (self.MIN_CARD_WIDTH + self.SPACING)))
-            rows = (len(include) + fit - 1) // fit
-            cols = (len(include) + rows - 1) // rows
-            for i, card in enumerate(include):
-                target.append((i // cols, i % cols, card))
-        key = tuple((r, c, id(w)) for r, c, w in target)
-        if key == self._layout_key:
-            return
-        for card in self._cards:
-            self._grid.removeWidget(card)
-        for col in range(self.MAX_COLUMNS):
-            self._grid.setColumnStretch(col, 1 if include and col < cols else 0)
-        for r, c, w in target:
-            self._grid.addWidget(w, r, c, Qt.AlignHCenter)
-        self._layout_key = key
+    def _retheme(self):
+        self.apply_theme()
 
 
-class DeviceSelector(QComboBox):
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        self.currentIndexChanged.connect(self.update_visible_devices)
+class _HomeCardHandle:
+    """Widget-shaped handle for one card that now lives inside ``home_cards.qml``.
 
-    def update_visible_devices(self, *_args):
-        current = self.currentIndex()
-        has_alternative = any(isinstance(self.itemData(row, Qt.UserRole), int)
-                              and row != current for row in range(self.count()))
-        for row in range(self.count()):
-            selected_device = row == current and isinstance(self.itemData(row, Qt.UserRole), int)
-            leading_separator = not has_alternative and self.itemData(row, Qt.AccessibleDescriptionRole) == "separator"
-            self.view().setRowHidden(row, selected_device or leading_separator)
+    Callers (``experience.py``, ``main_window_mixins.py``) still treat these as
+    widgets; every method they use is forwarded to the controller instead of a
+    real widget.
+    """
 
-    def showPopup(self):
-        self.update_visible_devices()
-        super().showPopup()
+    def __init__(self, controller, key, kind):
+        self._controller = controller
+        self._key = key
+        self._kind = kind
 
-    def hidePopup(self):
-        super().hidePopup()
-        self.update_visible_devices()
+    def _item(self):
+        group = self._controller._tiles if self._kind == "tile" else self._controller._rows
+        return group.get(self._key) or {}
+
+    def setVisible(self, visible):
+        if self._kind == "tile":
+            self._controller.set_tile_visible(self._key, visible)
+        else:
+            self._controller.set_row_visible(self._key, visible)
+
+    def isVisible(self):
+        return bool(self._item().get("visible"))
+
+    def hide(self):
+        self.setVisible(False)
+
+    def show(self):
+        self.setVisible(True)
+
+    def setEnabled(self, enabled):
+        if self._kind == "tile":
+            self._controller.set_tile_enabled(self._key, enabled)
+
+    def setAccessibleDescription(self, text):
+        if self._kind == "tile":
+            self._controller.set_tile_description(self._key, text)
+
+    def setMinimumHeight(self, height):
+        if self._kind == "row":
+            self._controller.set_row_min_height(self._key, height)
+
+    def setMinimumWidth(self, _width):
+        pass
+
+    def setSizePolicy(self, *_args):
+        pass
 
 
-class IOSHomePage(QWidget):
+class _TextHandle:
+    """Text/visibility handle over properties of the home QML page."""
+
+    def __init__(self, page, text_prop, visible_prop):
+        self._page = page
+        self._text_prop = text_prop
+        self._visible_prop = visible_prop
+        self._text = ""
+        self._tooltip = ""
+
+    def setText(self, text):
+        self._text = text or ""
+        self._page.item.setProperty(self._text_prop, self._text)
+
+    def text(self):
+        return self._text
+
+    def show(self):
+        self.setVisible(True)
+
+    def hide(self):
+        self.setVisible(False)
+
+    def setVisible(self, visible):
+        self._page.item.setProperty(self._visible_prop, bool(visible))
+
+    def setToolTip(self, text):
+        self._tooltip = text or ""
+
+    def toolTip(self):
+        return self._tooltip
+
+    # Inert widget-API compatibility: the QML owns formatting.
+    def setTextFormat(self, _fmt):
+        pass
+
+    def setOpenExternalLinks(self, _value):
+        pass
+
+    def setWordWrap(self, _value):
+        pass
+
+    def setStyleSheet(self, _sheet):
+        pass
+
+
+class _ButtonHandle(QObject):
+    """Clicked signal + the handful of widget calls the shell makes on a button."""
+
+    clicked = Signal()
+
+    def __init__(self, page, object_name):
+        super().__init__(page)
+        self._page = page
+        self._item = page.item.findChild(QQuickItem, object_name)
+        self._text = ""
+
+    def setText(self, text):
+        self._text = text or ""
+        if self._item is not None:
+            self._item.setProperty("label", self._text)
+
+    def text(self):
+        return self._text
+
+    def show(self):
+        if self._item is not None:
+            self._item.setVisible(True)
+
+    def hide(self):
+        if self._item is not None:
+            self._item.setVisible(False)
+
+    def set_hover_locked(self, locked):
+        if self._item is not None:
+            self._item.setProperty("hoverLocked", bool(locked))
+
+    def setEnabled(self, enabled):
+        if self._item is not None:
+            self._item.setEnabled(bool(enabled))
+
+    def setDisabled(self, disabled):
+        self.setEnabled(not disabled)
+
+    # The remaining calls only configured the old LiquidActionButton.
+    def setProperty(self, *_args):
+        pass
+
+    def setAccessibleName(self, *_args):
+        pass
+
+    def setToolTip(self, *_args):
+        pass
+
+    def set_action_footer(self, *_args):
+        pass
+
+    def setFocusPolicy(self, *_args):
+        pass
+
+    def setFixedHeight(self, *_args):
+        pass
+
+    def bind_scroll_area(self, *_args):
+        pass
+
+
+class IOSHomePage(QmlPage):
     selection_counts_requested = Signal()
-    #: Content margin above the first row. The home page has no shared header
-    #: (it is full screen), so this is also where ``set_top_inset`` grows the
-    #: room for the window's own title-bar buttons.
+    #: Content margin above the first row.
     CONTENT_TOP_MARGIN = 6
 
     def __init__(self, window, parent=None):
-        super().__init__(parent)
         self.window = window
-        self.setObjectName("iosContainer")
         self._c = ColorThemeManager.instance().colors
-        # (icon label, icon resource, title label, subtitle label) per tile
-        self._tiles = []
-
-        # Scroll area: the tile grid must never be squeezed below the tile
-        # content height, so a short window scrolls instead of overlapping.
-        outer = QVBoxLayout(self)
-        outer.setContentsMargins(0, 0, 0, 0)
-        outer.setSpacing(0)
-        scroll = QScrollArea(self)
-        scroll.setWidgetResizable(True)
-        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-
-        self._scroll = scroll
-        content = QWidget()
-        scroll.setWidget(content)
-        outer.addWidget(scroll)
-
-        layout = QVBoxLayout(content)
-        layout.setContentsMargins(16, self.CONTENT_TOP_MARGIN, 16, PAGE_BOTTOM_INSET)
-        layout.setSpacing(12)
-
-        # Logo + Title row
-        self._header_layout = header = QHBoxLayout()
-        header.setSpacing(20)
-        self._branding = branding = QWidget(content)
-        branding_layout = QVBoxLayout(branding)
-        branding_row = QHBoxLayout()
-        branding_row.setSpacing(12)
-        branding_layout.addLayout(branding_row)
-        branding_layout.setContentsMargins(0, 0, 0, 0)
-        branding_layout.setSpacing(8)
-        branding.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Maximum)
-        header.addWidget(branding, 0, Qt.AlignTop)
-
-        self._logo = NuggetLogo(self)
-        branding_row.addWidget(self._logo, 0, Qt.AlignTop)
-
-        title_layout = QVBoxLayout()
-        title_layout.setContentsMargins(0, 0, 0, 0)
-        title_layout.setSpacing(8)
-        title_layout.setAlignment(Qt.AlignTop)
-        self._title = QLabel(QCoreApplication.translate("Nugget", "GoldenNugget"), self)
-        self._title.setStyleSheet(t("home_title"))
-        self._title.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
-        title_layout.addWidget(self._title)
-
+        self._progress_busy = False
         self._update_available = None
-        self.update_notice = QWidget(branding)
-        notice_row = QHBoxLayout(self.update_notice)
-        notice_row.setContentsMargins(0, 0, 0, 0)
-        notice_row.setSpacing(4)
-        self.outdated_lbl = QLabel(self.tr("Outdated version"), self.update_notice)
-        self.update_info_btn = QPushButton("ⓘ", self.update_notice)
-        self.update_info_btn.setFixedSize(24, 24)
-        self.update_info_btn.setCursor(Qt.PointingHandCursor)
-        self.update_info_btn.setAccessibleName(self.tr("About this outdated version and updates"))
-        self.update_info_btn.setToolTip(self.tr("You're on an outdated version of Nugget. View update options."))
-        self.update_info_btn.clicked.connect(self._show_update_info)
-        notice_row.addWidget(self.outdated_lbl)
-        notice_row.addWidget(self.update_info_btn)
-        notice_row.addStretch()
-        self.update_notice.hide()
-        title_layout.addWidget(self.update_notice)
-        branding_row.addLayout(title_layout, 1)
-
-        self.control_tabs = QTabWidget(self)
-        self.control_tabs.setDocumentMode(True)
-        self.control_tabs.tabBar().setUsesScrollButtons(False)
-        self.control_tabs.tabBar().setDrawBase(False)
-        self.control_tabs.setFixedSize(500, 174)
-
-        devices_page = QWidget(self.control_tabs)
-        self._device_summary_page = devices_page
-        devices_row = QHBoxLayout(devices_page)
-        devices_row.setContentsMargins(10, 0, 12, 0)
-        devices_row.setSpacing(10)
-        from src.gui.ios.device_preview import DevicePreview
-        self._device_preview = DevicePreview(self.window, devices_page, scale=1.25)
-        devices_row.addWidget(self._device_preview)
-        devices_layout = QVBoxLayout()
-        devices_row.addLayout(devices_layout, 1)
-        devices_layout.setContentsMargins(0, 0, 0, 0)
-        devices_layout.setSpacing(8)
-        devices_layout.setAlignment(Qt.AlignVCenter)
-        self.device_combo = DeviceSelector(devices_page)
-        self.device_combo.setFixedHeight(38)
-        self.device_combo.setMinimumWidth(260)
-        self.device_combo.setMaximumWidth(440)
-        selector_row = QHBoxLayout()
-        selector_row.setSpacing(10)
-        self.device_name = QLabel(devices_page)
-        self.device_name.setWordWrap(True)
-        self.device_software = QLabel(devices_page)
-        self.device_software.setWordWrap(True)
-        devices_layout.addWidget(self.device_name)
-        title_layout.insertWidget(2, self.device_combo)
-        devices_layout.addWidget(self.device_software)
-        self.device_connection = QLabel(devices_page)
-        self.device_connection.setWordWrap(True)
-        devices_layout.addWidget(self.device_connection)
-        self._devices_page = QWidget(self.control_tabs)
-        picker_layout = QHBoxLayout(self._devices_page)
-        picker_layout.setContentsMargins(10, 0, 10, 0)
-        picker_layout.setSpacing(14)
-        self._picker_preview = DevicePreview(self.window, self._devices_page)
-        picker_layout.addWidget(self._picker_preview)
-        picker_info = QVBoxLayout()
-        picker_info.setSpacing(8)
-        self.picker_combo = DeviceSelector(self._devices_page)
-        self.picker_combo.setModel(self.device_combo.model())
-        self.picker_combo.setMinimumWidth(260)
-        self.picker_combo.setMinimumHeight(38)
-        self.picker_combo.setStyleSheet(self.device_combo.styleSheet())
-        self.picker_combo.currentIndexChanged.connect(self._on_picker_device_changed)
-        picker_info.addWidget(self.picker_combo)
-        self.picker_software = QLabel(self._devices_page)
-        self.picker_software.setWordWrap(True)
-        picker_info.addWidget(self.picker_software)
-        from src.gui.ios.device_details import DeviceDetailsWidget
-        self.picker_details = DeviceDetailsWidget(self.window, self._devices_page)
-        picker_info.addWidget(self.picker_details)
-        picker_layout.addLayout(picker_info, 1)
-        self.control_tabs.addTab(self._devices_page, self.tr("Device selection"))
-        self.status_lbl = QLabel("", devices_page)
-        self.status_lbl.setTextFormat(Qt.RichText)
-        self.status_lbl.setOpenExternalLinks(False)
-        self.status_lbl.setWordWrap(False)
-        self.status_lbl.setStyleSheet("font-size: 13px; font-weight: 600;")
-        self.status_lbl.linkActivated.connect(self._show_device_support)
-        status_row = QHBoxLayout()
-        status_row.setSpacing(8)
-        status_row.addWidget(self.status_lbl)
-        status_row.addStretch()
-        devices_layout.addLayout(status_row)
-        self.control_tabs.addTab(devices_page, QCoreApplication.translate("Nugget", "Devices"))
-        presets_page = QWidget(self.control_tabs)
-        self._presets_page = presets_page
-        presets_layout = QHBoxLayout(presets_page)
-        presets_layout.setContentsMargins(10, 6, 10, 6)
-        presets_layout.setSpacing(12)
-        self.presets_card = QWidget(presets_page)
-        preset_content = QHBoxLayout(self.presets_card)
-        preset_content.setContentsMargins(12, 4, 12, 4)
-        preset_content.setSpacing(10)
-        self.presets_icon = QLabel(self.presets_card)
-        self.presets_icon.setPixmap(theme_pixmap(":/icon/folder.svg", self._c.accent, 26))
-        self.presets_icon.setFixedSize(26, 26)
-        preset_content.addWidget(self.presets_icon)
-        preset_text = QVBoxLayout()
-        preset_text.setContentsMargins(0, 0, 0, 0)
-        preset_text.setSpacing(3)
-        self.presets_title = QLabel(QCoreApplication.translate("Nugget", "PRESET"))
-        self.presets_title.setStyleSheet(t("home_tile_title"))
-        preset_text.addWidget(self.presets_title)
-        self.presets_lbl = QLabel(QCoreApplication.translate("Nugget", "Manage presets"))
-        self.presets_lbl.setStyleSheet(t("home_tile_subtitle"))
-        self.presets_lbl.setWordWrap(False)
-        preset_text.addWidget(self.presets_lbl)
-        preset_content.addLayout(preset_text)
-        self.manage_presets_btn = QPushButton(
-            QCoreApplication.translate("Nugget", "Manage"), self.presets_card)
-        self.manage_presets_btn.setFixedHeight(36)
-        self.manage_presets_btn.setCursor(Qt.PointingHandCursor)
-        self._style_manage_presets_button()
-        self.manage_presets_btn.clicked.connect(self.open_presets_section)
-        preset_content.addSpacing(6)
-        preset_content.addWidget(self.manage_presets_btn)
-        preset_content.addStretch(1)
-        presets_layout.addWidget(self.presets_card, 1)
-        self._build_control_tabs()
-
-        self._style_control_tabs()
-        self.control_tabs.tabBar().hide()
-
-        self._device_area = QWidget(content)
-        self._device_area_layout = QBoxLayout(QBoxLayout.LeftToRight, self._device_area)
-        self._device_area_layout.setContentsMargins(0, 0, 0, 0)
-        self._device_area_layout.setSpacing(16)
-        self._device_area_layout.addWidget(self.control_tabs, 0, Qt.AlignTop | Qt.AlignLeft)
-        from src.gui.ios.support_panel import CommunityLinks
-        self.community_links = CommunityLinks(self._device_area)
-        self._device_area_layout.addWidget(self.community_links, 1, Qt.AlignTop | Qt.AlignLeft)
-        header.addWidget(self._device_area, 1, Qt.AlignTop)
-        layout.addLayout(header)
-        self._scroll.viewport().installEventFilter(self)
-        QTimer.singleShot(0, self._fit_header)
-        self.connection_notice = QLabel(self)
-        self.connection_notice.setWordWrap(True)
-        self.connection_notice.setTextFormat(Qt.PlainText)
-        self.connection_notice.setStyleSheet(t("home_subtitle"))
-        self.connection_notice.hide()
-        layout.addWidget(self.connection_notice)
-        from src.gui.ios.device_details import DeviceDetailsWidget
-        self.device_details = DeviceDetailsWidget(self.window, devices_page)
-        self.device_details.selection_counts_changed.connect(self.community_links.set_counts)
-        self.window.ios_pages.currentChanged.connect(self._refresh_home_counts)
-        self.device_details.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Maximum)
-        devices_layout.addWidget(self.device_details)
-        selector_row.addStretch()
-
-        self._style_device_combo()
-        self.populate_device_picker()
-        self.device_combo.currentIndexChanged.connect(self.on_device_changed)
-
+        self._support_dialog = None
         self._storage_thread = None
         self._storage_workers = {}
         self._device_info_cache = {}
         self._device_info_stopping = False
-        self.control_tabs.currentChanged.connect(self._on_control_tab_changed)
+        self._device_entries = []
+        self._device_index = 0
+        self._catalog_badge_pending = False
+        self._preset_subtitle = ""
 
-        cards_row = [self._make_card(
-            "PosterBoard", QT_TRANSLATE_NOOP("Nugget", "Animated wallpapers & video"), 2),
-            self._make_card(
-            "Tweaks", "Customize system settings", 1),
-            self._make_card(
-            "Daemons", "Disable system daemons", 3),
-            self._make_card(
-            "Status Bar", "Customize the status bar", 5),
-            self._make_card(
-            "Icon Themes", "Themed app icons & labels", 10),
-            self._make_card(
-            "Passcode Theme", "Custom keypad theme (.passthm)", 11)]
-        (self.posterboard_card, _, self.daemons_card,
-         self.statusbar_card, _, self.passcode_theme_card) = cards_row
-        self._passcode_tile = self._tiles[-1]
-        # Takes the Passcode Theme tile's slot when themes are unsupported.
-        self.supervision_card = self._make_card(
-            "Supervision", "MDM Tweaks for personal device", 15)
-        self.supervision_card.hide()
-        cards_row.append(self.supervision_card)
-        self.cards_grid = _CardGrid(cards_row)
-        layout.addWidget(self.cards_grid)
-        # Keep the two compact links together above the feature tiles.
-        self.mobile_row = self._make_mobile_row()
-        self.catalog_card = self._make_catalog_row()
-        links = QHBoxLayout()
-        links.setContentsMargins(0, 0, 0, 0)
-        links.setSpacing(12)
-        links.addWidget(self.catalog_card, 1)
-        links.addWidget(self.mobile_row, 1)
-        for card in (self.catalog_card, self.mobile_row):
-            card.setMinimumWidth(0)
-            card.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
-        self.links_row = links
-        layout.insertLayout(layout.indexOf(self.cards_grid), links)
-        # Compact Supervision row, directly under the feature tiles.
-        self.supervision_row = self._make_supervision_row()
-        layout.insertWidget(layout.indexOf(self.cards_grid) + 1, self.supervision_row)
+        super().__init__(
+            window.ios_pages.qml_engine(), "home.qml", parent=parent)
+        # Parentless on purpose: HomeCardsView adopts it via set_property, so
+        # the controller outlives the QML bindings during teardown. Parenting
+        # it to the page directly destroyed it too early and every binding in
+        # home_cards.qml logged "Cannot read property ... of null".
+        self._cards_controller = HomeCardsController(self)
+        self.setObjectName("iosContainer")
+        self._applied_theme_revision = ColorThemeManager.instance().revision
 
-        # Apply / Reset share one row on the home screen.
-        actions = QHBoxLayout()
-        actions.setContentsMargins(0, 0, 0, 0)
-        actions.setSpacing(12)
+        # Buttons: the QML ones emit through these handles, so the shell can
+        # keep connecting to ``apply_btn.clicked`` / ``restore_btn.clicked``.
+        self.apply_btn = _ButtonHandle(self, "applyButton")
+        self.restore_btn = _ButtonHandle(self, "restoreButton")
+        self.item.applyClicked.connect(self.apply_btn.clicked.emit)
+        self.item.restoreClicked.connect(self.restore_btn.clicked.emit)
+        self.item.operationStatusClicked.connect(self.open_apply_classic)
+        self.item.statusLinkActivated.connect(self._show_device_support)
+        self.apply_btn.clicked.connect(self.open_apply_classic)
 
-        self.apply_btn = apply_btn = LiquidActionButton(QCoreApplication.translate("Nugget", "Apply Tweaks"))
-        apply_btn.clicked.connect(self.open_apply_classic)
-        actions.addWidget(apply_btn, 1)
+        self.status_lbl = _TextHandle(self, "statusText", "statusVisible")
+        self.device_connection = _TextHandle(
+            self, "deviceConnectionText", "deviceConnectionVisible")
+        self.connection_notice = _TextHandle(
+            self, "connectionText", "connectionVisible")
 
-        layout.addLayout(actions)
+        # Widget-style handles the shell and mixins still call.
+        self.posterboard_card = _HomeCardHandle(
+            self._cards_controller, "posterboard", "tile")
+        self.daemons_card = _HomeCardHandle(
+            self._cards_controller, "daemons", "tile")
+        self.statusbar_card = _HomeCardHandle(
+            self._cards_controller, "statusbar", "tile")
+        self.passcode_theme_card = _HomeCardHandle(
+            self._cards_controller, "passcode", "tile")
+        self.supervision_card = _HomeCardHandle(
+            self._cards_controller, "supervision", "tile")
+        self.catalog_card = _HomeCardHandle(
+            self._cards_controller, "catalog", "row")
+        self.mobile_row = _HomeCardHandle(
+            self._cards_controller, "mobile", "row")
+        self.supervision_row = _HomeCardHandle(
+            self._cards_controller, "supervision", "row")
+
+        engine = window.ios_pages.qml_engine()
+        self.cards_grid = HomeCardsView(self._cards_controller, self, engine=engine)
+        self._mount(self.cards_grid, "cardsSlot",
+                    height=lambda: self.cards_grid._content_height)
+        self.cards_grid.contentHeightChanged.connect(self._sync_cards_slot)
+
+        from src.gui.ios.device_preview import DevicePreview
+        self._device_preview = DevicePreview(window, self, scale=1.25)
+        self._mount(self._device_preview, "devicePreviewSlot")
+        self._picker_preview = DevicePreview(window, self)
+        self._mount(self._picker_preview, "pickerPreviewSlot")
+
+        from src.gui.ios.device_details import DeviceDetailsWidget
+        self.device_details = DeviceDetailsWidget(window, self)
+        self._mount(self.device_details, "deviceDetailsSlot")
+        self.picker_details = DeviceDetailsWidget(window, self)
+        self._mount(self.picker_details, "pickerDetailsSlot")
+
+        from src.gui.ios.support_panel import CommunityLinks, SupportPanel
+        self.community_links = CommunityLinks(self, engine=engine)
+        self._mount(self.community_links, "linksSlot")
+        self.device_details.selection_counts_changed.connect(
+            self.community_links.set_counts)
+        self.support_panel = SupportPanel(
+            self, links=self.community_links, engine=engine)
+        self._mount(self.support_panel, "supportSlot",
+                    height=lambda: self.support_panel._content_height)
+        self.support_panel.contentHeightChanged.connect(self._sync_support_slot)
+        self.support_panel.title.setText("Developers")
 
         from src.gui.ios.restore_progress import RestoreProgressCard
-        self.progress_card = RestoreProgressCard(self, compact=True)
-        layout.addWidget(self.progress_card)
-        self.operation_status_btn = LiquidActionButton(self.tr("Restore Status"))
-        self.operation_status_btn.clicked.connect(self.open_apply_classic)
-        self.operation_status_btn.hide()
-        layout.addWidget(self.operation_status_btn)
+        self.progress_card = RestoreProgressCard(self, compact=True, engine=engine)
+        self._mount(self.progress_card, "progressSlot")
+
         from src.gui.ios.find_my_warning import FindMyWarningCard
         self.find_my_warning = FindMyWarningCard(self.window, self)
-        layout.addWidget(self.find_my_warning)
-        self._progress_busy = False
-        self.process_status_lbl = QLabel("", self)
-        self.process_status_lbl.setWordWrap(True)
-        self.process_status_lbl.setAlignment(Qt.AlignCenter)
-        self.process_status_lbl.setStyleSheet(t("process_status_green"))
-        self.process_status_lbl.hide()
-        layout.addWidget(self.process_status_lbl)
+        self._mount(self.find_my_warning, "findMySlot")
+
+        from src.gui.ios.operation_result import OperationResultCard
+        self.result_card = OperationResultCard(
+            self.open_logs, self.window.dismiss_operation_result, self,
+            engine=engine)
+        self._mount(self.result_card, "resultSlot")
+
         self._hide_timer = QTimer(self)
         self._hide_timer.setSingleShot(True)
         self._hide_timer.timeout.connect(self.hide_process_status)
-        from src.controllers.feature_news import FeatureNews
-        FeatureNews.instance()
 
-        from src.gui.ios.operation_result import OperationResultCard
-        self.result_card = OperationResultCard(self.open_logs, self.window.dismiss_operation_result)
-        layout.addWidget(self.result_card)
-
-        from src.gui.ios.support_panel import SupportPanel
-        self.support_panel = SupportPanel(self, links=self.community_links)
-        layout.addWidget(self.support_panel)
-        layout.addStretch()
-
-        # Paint the scroll area background for the active palette right away
-        # (the shared _retheme only re-runs on a theme change).
-        self._retheme()
-        self.update_status()
-        self.update_device_info()
-        self.refresh_preset_widget()
-
-        # Device Data otherwise only refreshes on device events, so the
-        # battery/storage snapshot sat frozen between plug/unplug cycles.
-        # Poll gently; _refresh_storage's own 15 s cache gate and one-worker-
-        # per-device guard keep this from stacking lockdown sessions.
         self._info_poll_timer = QTimer(self)
         self._info_poll_timer.setInterval(60_000)
         self._info_poll_timer.timeout.connect(self._refresh_storage)
         self._info_poll_timer.start()
 
-    def set_top_inset(self, px: int) -> None:
-        """Reserve room above the first row for the window's own buttons.
+        from src.controllers.feature_news import FeatureNews
+        FeatureNews.instance()
 
-        The home page is the one page without the shared header, so instead of
-        sitting under a title bar it pads its content (see
-        ``src/gui/window_chrome.py``).
-        """
-        layout = self._scroll.widget().layout()
-        if layout is None:
+        self.window.ios_pages.currentChanged.connect(self._refresh_home_counts)
+        self._retheme()
+        self.update_status()
+        self.update_device_info()
+        self.refresh_preset_widget()
+        QTimer.singleShot(0, self.refresh_catalog_badge)
+
+    # ---------- QML plumbing ----------
+
+    def _slot(self, name):
+        return self.item.findChild(QQuickItem, name) if self.item is not None else None
+
+    def _mount(self, page, slot_name, height=None):
+        slot = self._slot(slot_name)
+        if slot is None:
             return
-        margins = layout.contentsMargins()
-        layout.setContentsMargins(margins.left(),
-                                  self.CONTENT_TOP_MARGIN + max(0, int(px)),
-                                  margins.right(), margins.bottom())
+        item = page.item
+        item.setParentItem(slot)
 
-    def _style_device_combo(self):
-        c = self._c
-        self.device_combo.setStyleSheet(f"""
-            QComboBox {{
-                background-color: {c.bg_secondary};
-                border: 1px solid {c.accent};
-                border-radius: 12px;
-                color: {c.text_primary};
-                padding: 0 10px;
-                font-size: 15px;
-            }}
-            QComboBox::drop-down {{
-                width: 24px;
-                border: none;
-                subcontrol-origin: padding;
-                subcontrol-position: top right;
-            }}
-            QComboBox::down-arrow {{
-                image: url(:/icon/caret-down-fill.svg);
-                width: 10px;
-                height: 10px;
-            }}
-            QComboBox QAbstractItemView {{
-                background-color: {c.bg_secondary};
-                color: {c.text_primary};
-                selection-background-color: {c.accent};
-            }}
-        """)
+        def sync():
+            try:
+                fixed = getattr(page, "_fixed_size", None)
+                if fixed:
+                    item.setWidth(fixed[0])
+                    item.setHeight(fixed[1])
+                else:
+                    item.setWidth(slot.width())
+                if not item.isVisible():
+                    slot.setHeight(0)
+                    return
+                value = height() if height is not None else item.implicitHeight()
+                if value and value > 0:
+                    item.setHeight(value)
+                    slot.setHeight(value)
+            except RuntimeError:
+                pass
 
-    def _style_control_tabs(self):
-        c = self._c
-        self.control_tabs.setStyleSheet(f"""
-            QTabWidget::tab-bar {{
-                alignment: center;
-            }}
-            QTabWidget::pane {{
-                background: {c.bg_secondary};
-                border: 1px solid {c.border};
-                border-radius: 22px;
-                top: -1px;
-            }}
-            QTabBar::tab {{
-                background: transparent;
-                color: {c.text_secondary};
-                border: 1px solid transparent;
-                border-radius: 7px;
-                padding: 5px 6px;
-                margin: 3px 1px;
-                font-size: 12px;
-                font-weight: 600;
-            }}
-            QTabBar::tab:selected {{
-                background: {c.bg_tertiary};
-                color: {c.text_primary};
-                border-color: {c.border};
-            }}
-            QTabBar::tab:hover:!selected {{
-                background: {c.surface_hover};
-                color: {c.text_primary};
-            }}
-        """)
+        slot.widthChanged.connect(sync)
+        item.implicitHeightChanged.connect(sync)
+        item.visibleChanged.connect(sync)
+        sync()
 
-    def _style_manage_presets_button(self):
-        self.manage_presets_btn.setStyleSheet(t("mini_primary_button"))
+    def _sync_cards_slot(self):
+        slot = self._slot("cardsSlot")
+        if slot is not None:
+            slot.setHeight(self.cards_grid._content_height)
+
+    def _sync_support_slot(self):
+        slot = self._slot("supportSlot")
+        if slot is not None:
+            slot.setHeight(self.support_panel._content_height)
+
+    def _set_slot_visible(self, slot_name, visible):
+        slot = self._slot(slot_name)
+        if slot is not None:
+            slot.setProperty("visible", bool(visible))
+
+    # ---------- shell API ----------
+
+    def configure_experience(self):
+        """The liquid layout this page is always shown in."""
+        self.item.setProperty("applyText", "Apply Changes")
+        self.item.setProperty("restoreVisible", True)
+        self.catalog_card.setMinimumHeight(58)
+        self.mobile_row.show()
+        self.update_passcode_support()
+
+    def set_top_inset(self, px: int) -> None:
+        self.item.setProperty("topInset", self.CONTENT_TOP_MARGIN + max(0, int(px)) - 6)
 
     def _retheme(self):
         self._c = ColorThemeManager.instance().colors
-        c = self._c
-        _restyle(self._scroll, f"background-color: {c.bg_primary}; border: none;")
-        if self._logo.pixmap() is None or self._logo.pixmap().isNull():
-            _restyle(self._logo, f"background-color: {c.bg_secondary}; border-radius: 14px;")
-        _restyle(self._title, t("home_title"))
-        self.community_links._retheme()
-        self._style_control_tabs()
-        self._style_device_combo()
-        self._update_control_icons()
-        _restyle(self.presets_title, t("home_tile_title"))
-        _restyle(self.presets_lbl, t("home_tile_subtitle"))
-        self.presets_icon.setPixmap(theme_pixmap(":/icon/folder.svg", c.accent, 26))
-        self._style_manage_presets_button()
-        _restyle(self.process_status_lbl, t("process_status_green"))
+        self.apply_theme()
+        self.cards_grid._retheme()
         self.update_status()
-        # Feature tiles: recolor the icon and restyle the two labels
-        for icon_lbl, icon_res, title_lbl, sub_lbl in self._tiles:
-            self._paint_tile_icon(icon_lbl, icon_res)
-            _restyle(title_lbl, t("home_tile_title"))
-            _restyle(sub_lbl, t("home_tile_subtitle"))
-        _restyle(self.device_name,
-                 f"color:{c.text_primary}; font-size:16px; font-weight:600; background:transparent;")
-        _restyle(self.device_software,
-                 f"color:{c.text_secondary}; font-size:12px; background:transparent;")
-        _restyle(self.device_connection, self.device_software.styleSheet())
-        _restyle(self.picker_software, self.device_software.styleSheet())
-        _restyle(self.picker_combo, self.device_combo.styleSheet())
-        self._paint_catalog_row()
-        self._paint_mobile_row()
-        self._paint_supervision_row()
         self.update_passcode_support()
-
-    def _device_picker_label(self, device):
-        from simpleidevice.irecv_devices import IRECV_DEVICES
-        model = getattr(device, "model", "")
-        model_name = next((item.display_name for item in IRECV_DEVICES
-                           if item.product_type == model), model)
-        info = getattr(self, "_device_info_cache", {}).get(device.udid, {})
-        capacity = format_device_capacity(info.get("capacity"))
-        details = " · ".join(part for part in (model_name, capacity) if part)
-        return f"{device.name} ({details})"
-
-    def _update_picker_labels(self):
-        devices = {device.udid: device for device in self.window.device_manager.devices}
-        for row in range(self.device_combo.count()):
-            device = devices.get(self.device_combo.itemData(row, Qt.UserRole + 1))
-            if device is not None:
-                label = self._device_picker_label(device)
-                self.device_combo.setItemText(row, label)
-                self.device_combo.setItemData(row, label, Qt.ToolTipRole)
-        for combo in (self.device_combo, self.picker_combo):
-            combo.view().setMinimumWidth(max(combo.width(), combo.view().sizeHintForColumn(0) + 64))
-
-    def _refresh_picker_storage(self):
-        if (self._device_info_stopping or getattr(self.window, "apply_in_progress", False)
-                or getattr(self.window, "_cache_restore_in_progress", False)):
-            return
-        for row in range(self.device_combo.count()):
-            udid = self.device_combo.itemData(row, Qt.UserRole + 1)
-            if not udid or udid in self._storage_workers:
-                continue
-            cached = self._device_info_cache.get(udid, {})
-            if time.monotonic() - cached.get("checked", 0) < 15:
-                continue
-            worker = _StorageThread(udid, self)
-            self._storage_workers[udid] = worker
-            worker.result.connect(self._on_storage_result)
-            worker.capacity_ready.connect(self._on_capacity_result)
-            worker.finished.connect(self._on_storage_finished)
-            worker.start()
-
-    def populate_device_picker(self):
-        self.picker_combo.blockSignals(True)
-        self.device_combo.blockSignals(True)
-        self.device_combo.clear()
-        usb_devices = []
-        try:
-            devices = list(self.window.device_manager.devices)
-            connected = getattr(self.window, "_connected_usb_udids", None)
-            connected = {normalize_udid(udid) for udid in connected} if connected is not None else None
-            selected_udid = normalize_udid(self.window.device_manager.get_current_device_udid())
-            usb_devices = [
-                (index, device) for index, device in enumerate(devices)
-                if device.connected_via_usb and (
-                    connected is None or normalize_udid(device.udid) in connected)
-            ]
-            if usb_devices:
-                for device_index, device in usb_devices:
-                    label = self._device_picker_label(device)
-                    self.device_combo.addItem(label)
-                    self.device_combo.setItemData(
-                        self.device_combo.count() - 1, device_index, Qt.UserRole)
-                    self.device_combo.setItemData(
-                        self.device_combo.count() - 1, device.udid, Qt.UserRole + 1)
-                selected = next(
-                    (position for position, (_, device) in enumerate(usb_devices)
-                     if normalize_udid(device.udid) == selected_udid),
-                    0)
-                self.device_combo.setCurrentIndex(selected)
-            else:
-                self.device_combo.addItem(QCoreApplication.translate("QCoreApplication", "No Device"))
-        except Exception:
-            self.device_combo.addItem(QCoreApplication.translate("QCoreApplication", "No Device"))
-            usb_devices = []
-        self.picker_combo.setCurrentIndex(self.device_combo.currentIndex())
-        self.picker_combo.blockSignals(False)
-        self.picker_combo.update_visible_devices()
-        self.device_combo.blockSignals(False)
-        self.device_combo.update_visible_devices()
-        self.device_combo.view().setMinimumWidth(max(
-            self.device_combo.width(), self.device_combo.view().sizeHintForColumn(0) + 64))
-        QTimer.singleShot(0, self._refresh_picker_storage)
-
-    def _on_picker_device_changed(self, index):
-        self.device_combo.blockSignals(True)
-        self.device_combo.setCurrentIndex(index)
-        self.device_combo.blockSignals(False)
-        self.on_device_changed(index)
-
-    @Slot()
-    def on_device_changed(self, index):
-        if getattr(self, '_support_dialog', None) is not None:
-            self._support_dialog.close()
-        device_index = self.device_combo.itemData(index, Qt.UserRole)
-        if isinstance(device_index, int):
-            self.picker_combo.blockSignals(True)
-            self.picker_combo.setCurrentIndex(index)
-            self.picker_combo.blockSignals(False)
-            self.picker_combo.update_visible_devices()
-            udid = self.device_combo.itemData(index, Qt.UserRole + 1)
-            self.window._preferred_device_udid = udid
-            selected = next((position for position, device in enumerate(self.window.device_manager.devices)
-                             if device.udid == udid), None)
-            if selected is not None:
-                self.window.change_selected_device(selected)
-
-    @Slot()
-    def refresh_devices(self):
-        self.window.refresh_devices()
-
-    @Slot()
-    def open_settings(self):
-        self.window.show_ios_page(4)
-
-    @Slot()
-    def open_logs(self):
-        """Open the session-log viewer over the main window."""
-        from src.gui.dialogs.log_viewer import LogViewerDialog
-        dialog = LogViewerDialog(self.window)
-        dialog.exec()
-
-    def open_presets_section(self):
-        self.window.open_presets_section()
-
-    def switch_to_ios_page(self, index: int):
-        self.window.bottom_navigation.navigate(index)
-
-    def open_apply_classic(self):
-        """Open the dedicated Apply page before starting an operation."""
-        self.window.show_ios_page(6)
-
-    def reset_tweaks(self):
-        from src.gui.dialogs.reset_dialog import ResetDialog
-        dialog = ResetDialog(device_manager=self.window.device_manager, apply_reset=self.window.apply_changes)
-        dialog.exec()
-
-    def set_operation_busy(self, busy):
-        if busy:
-            self.operation_status_btn.show()
-        if busy and not self._progress_busy:
-            manager = self.window.device_manager
-            preferences = manager.pref_manager
-            self.progress_card.start(manager.get_current_device_partially_supported(),
-                                     preferences.auto_reboot or preferences.skip_setup,
-                                     manager.get_current_device_model())
-            self.process_status_lbl.hide()
-        self._progress_busy = busy
-        self.find_my_warning.set_busy(busy)
-        self.progress_card.setVisible(busy)
-
-    def show_process_status(self, text: str, success: bool = None):
-        if self._progress_busy and success is None:
-            self.progress_card.set_status(text)
-            self.process_status_lbl.hide()
-            return
-        c = self._c
-        if success is True:
-            color = c.success
-        elif success is False:
-            color = c.error
-        else:
-            color = c.accent
-        self.process_status_lbl.setStyleSheet(
-            f"font-size: 14px; font-weight: 600; color: {color};")
-        self.process_status_lbl.setText(text)
-        self.process_status_lbl.show()
-        self._hide_timer.stop()
-        if success is not False and not getattr(self.window, "apply_in_progress", False):
-            self._hide_timer.start(6000)
-
-    def hide_process_status(self):
-        self.process_status_lbl.hide()
-
-    def set_update_available(self, available):
-        self._update_available = available
-        self.update_notice.setVisible(available is not None)
-        self.outdated_lbl.setText(self.tr("Outdated version") if available else self.tr("Up to date!"))
-        self.update_info_btn.setVisible(available is True)
-        self.update_status()
-
-    def _show_update_info(self):
-        from src.gui.dialogs.update_dialog import UpdateDialog
-        dialog = UpdateDialog(self.window)
-        dialog.exec()
-        dialog.deleteLater()
-
-    def update_status(self):
-        c = self._c
-        update_color = c.success if self._update_available is False else c.error
-        _restyle(self.outdated_lbl,
-                 f"color: {update_color}; font-size: 13px; font-weight: 600;")
-        _restyle(self.update_info_btn,
-                 f"QPushButton {{ color: {c.error}; background: transparent; border: none; font-size: 17px; }} QPushButton:hover {{ background: {c.bg_tertiary}; border-radius: 6px; }}")
-        try:
-            if self.window.device_manager.get_current_device_udid():
-                if not self.window.device_manager.get_current_device_is_supported_by_fork():
-                    status_text = QCoreApplication.translate(
-                        "QCoreApplication", "Not Supported.")
-                    color = c.error
-                else:
-                    status_text = QCoreApplication.translate("QCoreApplication", "Supported!")
-                    color = c.success
-            else:
-                status_text = ""
-                color = c.text_primary
-        except AttributeError:
-            status_text = ""
-            color = c.text_primary
-        self.status_lbl.setVisible(bool(status_text))
-        if status_text:
-            self.status_lbl.setText(
-                f"<a href='support' style='color:{color}; text-decoration:none;'>"
-                f"{status_text}  ⓘ</a>")
-            self.status_lbl.setToolTip(QCoreApplication.translate(
-                "Nugget", "View device compatibility and safety restrictions."))
-        else:
-            self.status_lbl.setText(f"<span style='color:{color};'>{status_text}</span>")
-            self.status_lbl.setToolTip("")
-        _restyle(self.status_lbl,
-                 f"font-size: 13px; font-weight: 600; padding-left: 2px; color: {color};")
 
     def _show_device_support(self, _link=None):
         if not self.window.device_manager.get_current_device_udid():
@@ -902,99 +686,279 @@ class IOSHomePage(QWidget):
         dialog.finished.connect(lambda: setattr(self, '_support_dialog', None))
         dialog.show()
 
-    def resizeEvent(self, event):
-        super().resizeEvent(event)
-        self._fit_header()
+    def _show_update_info(self):
+        from src.gui.dialogs.update_dialog import UpdateDialog
+        dialog = UpdateDialog(self.window)
+        dialog.exec()
+        dialog.deleteLater()
 
-    def eventFilter(self, obj, event):
-        if obj is self._scroll.viewport() and event.type() == QEvent.Resize:
-            QTimer.singleShot(0, self._fit_header)
-        return super().eventFilter(obj, event)
+    def set_update_available(self, available):
+        self._update_available = available
+        self.item.setProperty("updateInfoVisible", available is True)
+        self.item.setProperty(
+            "updateText",
+            self.tr("Outdated version") if available else self.tr("Up to date!"))
+        self.update_status()
 
-    def _fit_header(self):
-        if not hasattr(self, "community_links"):
+    def update_status(self):
+        c = self._c
+        try:
+            if self.window.device_manager.get_current_device_udid():
+                if not self.window.device_manager.get_current_device_is_supported_by_fork():
+                    status_text = QCoreApplication.translate(
+                        "QCoreApplication", "Not Supported.")
+                    color = c.error
+                else:
+                    status_text = QCoreApplication.translate("QCoreApplication", "Supported!")
+                    color = c.success
+            else:
+                status_text = ""
+                color = c.text_primary
+        except AttributeError:
+            status_text = ""
+            color = c.text_primary
+        if status_text:
+            self.status_lbl.setText(
+                f"<a href='support' style='color:{color}; text-decoration:none;'>"
+                f"{status_text}  ⓘ</a>")
+            self.status_lbl.setToolTip(QCoreApplication.translate(
+                "Nugget", "View device compatibility and safety restrictions."))
+        else:
+            self.status_lbl.setText("")
+            self.status_lbl.setToolTip("")
+        self.status_lbl.setVisible(bool(status_text))
+
+    def update_passcode_support(self):
+        reason = current_passcode_theme_reason(self.window.device_manager)
+        supported = not reason
+        controller = self._cards_controller
+        controller.set_tile_enabled("passcode", supported)
+        controller.set_tile_visible("passcode", supported)
+        controller.set_tile_visible("supervision", not supported)
+        controller.set_row_visible("supervision", supported)
+        controller.set_tile_description("passcode", reason or "")
+        if reason:
+            message = ("Your version is not supported"
+                       if self.window.device_manager.get_current_device_udid()
+                       else "Connect an iPhone")
+            controller.set_tile_caption(
+                "passcode", QCoreApplication.translate("Nugget", message))
+        else:
+            controller.set_tile_caption(
+                "passcode",
+                QCoreApplication.translate("Nugget", "Custom keypad theme (.passthm)"))
+        self.cards_grid.reflow()
+
+    def set_statusbar_visible(self, visible: bool):
+        self.statusbar_card.setVisible(visible)
+        self.cards_grid.reflow()
+
+    def refresh_glass_mode(self):
+        self._cards_controller.refresh_glass_mode()
+
+    def refresh_preset_widget(self):
+        try:
+            autosave = self.window.autosave_enabled()
+        except Exception:
+            autosave = True
+        name = self.window.settings.value("last_loaded_preset", "", type=str) or ""
+        if name:
+            subtitle = name
+        elif autosave:
+            subtitle = QCoreApplication.translate("Nugget", "AutoSave")
+        else:
+            subtitle = QCoreApplication.translate("Nugget", "Manage presets")
+        self._preset_subtitle = subtitle
+        self.item.setProperty("presetSubtitle", subtitle)
+
+    # ---------- process status ----------
+
+    def show_process_status(self, text: str, success: bool = None):
+        if self._progress_busy and success is None:
+            self.progress_card.set_status(text)
+            self.hide_process_status()
             return
-        available = max(1, self._scroll.viewport().width() - 32)
-        branding = self._branding.minimumSizeHint().width()
-        phone = getattr(self, "_control_preferred_width", 360)
-        cards = self.community_links.minimumWidth()
-        stacked_header = available < branding + phone + 20
-        self._header_layout.setDirection(QBoxLayout.TopToBottom if stacked_header else QBoxLayout.LeftToRight)
-        right_width = available if stacked_header else available - branding - 20
-        side_by_side = right_width >= phone + cards + 16
-        self._device_area_layout.setDirection(QBoxLayout.LeftToRight if side_by_side else QBoxLayout.TopToBottom)
-        self.control_tabs.setFixedWidth(min(phone, right_width))
+        c = self._c
+        if success is True:
+            color = c.success
+        elif success is False:
+            color = c.error
+        else:
+            color = c.accent
+        self.item.setProperty("processStatusColor", color)
+        self.item.setProperty("processStatusText", text or "")
+        self.item.setProperty("processStatusVisible", True)
+        self._hide_timer.stop()
+        if success is not False and not getattr(self.window, "apply_in_progress", False):
+            self._hide_timer.start(6000)
 
-    def _refresh_home_counts(self, index):
-        if index == 0:
-            self.device_details._update_selection_counts()
+    def hide_process_status(self):
+        self.item.setProperty("processStatusVisible", False)
+
+    def set_operation_busy(self, busy):
+        self.item.setProperty("operationStatusVisible", bool(busy))
+        if busy and not self._progress_busy:
+            manager = self.window.device_manager
+            preferences = manager.pref_manager
+            self.progress_card.start(
+                manager.get_current_device_partially_supported(),
+                preferences.auto_reboot or preferences.skip_setup,
+                manager.get_current_device_model())
+            self.hide_process_status()
+        self._progress_busy = busy
+        self.find_my_warning.set_busy(busy)
+        self.progress_card.setVisible(busy)
+
+    # ---------- device info ----------
+
+    def _device_picker_label(self, device):
+        from simpleidevice.irecv_devices import IRECV_DEVICES
+        model = getattr(device, "model", "")
+        model_name = next((item.display_name for item in IRECV_DEVICES
+                           if item.product_type == model), model)
+        info = getattr(self, "_device_info_cache", {}).get(device.udid, {})
+        capacity = format_device_capacity(info.get("capacity"))
+        details = " · ".join(part for part in (model_name, capacity) if part)
+        return f"{device.name} ({details})"
+
+    def _update_picker_labels(self):
+        devices = {device.udid: device for device in self.window.device_manager.devices}
+        for entry in self._device_entries:
+            device = devices.get(entry.get("udid"))
+            if device is not None:
+                entry["label"] = self._device_picker_label(device)
+                entry["tooltip"] = entry["label"]
+
+    def _refresh_picker_storage(self):
+        if (self._device_info_stopping or getattr(self.window, "apply_in_progress", False)
+                or getattr(self.window, "_cache_restore_in_progress", False)):
+            return
+        for entry in self._device_entries:
+            udid = entry.get("udid")
+            if not udid or udid in self._storage_workers:
+                continue
+            cached = self._device_info_cache.get(udid, {})
+            if time.monotonic() - cached.get("checked", 0) < 15:
+                continue
+            worker = _StorageThread(udid, self)
+            self._storage_workers[udid] = worker
+            worker.result.connect(self._on_storage_result)
+            worker.capacity_ready.connect(self._on_capacity_result)
+            worker.finished.connect(self._on_storage_finished)
+            worker.start()
+
+    def populate_device_picker(self):
+        self._device_entries = []
+        self._device_index = 0
+        try:
+            devices = list(self.window.device_manager.devices)
+            connected = getattr(self.window, "_connected_usb_udids", None)
+            connected = ({normalize_udid(udid) for udid in connected}
+                         if connected is not None else None)
+            selected_udid = normalize_udid(
+                self.window.device_manager.get_current_device_udid())
+            usb_devices = [
+                (index, device) for index, device in enumerate(devices)
+                if device.connected_via_usb and (
+                    connected is None or normalize_udid(device.udid) in connected)
+            ]
+            for device_index, device in usb_devices:
+                self._device_entries.append({
+                    "label": self._device_picker_label(device),
+                    "device_index": device_index,
+                    "udid": device.udid,
+                })
+            self._device_index = next(
+                (position for position, (_, device) in enumerate(usb_devices)
+                 if normalize_udid(device.udid) == selected_udid),
+                0)
+        except Exception:
+            self._device_entries = []
+            self._device_index = 0
+        QTimer.singleShot(0, self._refresh_picker_storage)
+
+    def _on_picker_device_changed(self, index):
+        self.on_device_changed(index)
+
+    @Slot()
+    def on_device_changed(self, index):
+        if getattr(self, '_support_dialog', None) is not None:
+            self._support_dialog.close()
+        if not (0 <= int(index) < len(self._device_entries)):
+            return
+        entry = self._device_entries[int(index)]
+        self._device_index = int(index)
+        self.window._preferred_device_udid = entry.get("udid")
+        selected = next(
+            (position for position, device in enumerate(self.window.device_manager.devices)
+             if device.udid == entry.get("udid")), None)
+        if selected is not None:
+            self.window.change_selected_device(selected)
+
+    @Slot()
+    def refresh_devices(self):
+        self.window.refresh_devices()
+
+    def refresh_device_combo(self):
+        self.populate_device_picker()
 
     def update_device_info(self):
         manager = self.window.device_manager
-        connected = bool(manager.get_current_device_udid())
-        self.device_name.setText(self.device_combo.currentText() if connected else self.tr("No device connected"))
-        self.device_name.setToolTip(self.device_combo.currentText() if connected else "")
-        self._picker_preview.set_device(manager.get_current_device_udid(), manager.get_current_device_model())
-        self._device_preview.set_device(
-            self.window.device_manager.get_current_device_udid(),
-            self.window.device_manager.get_current_device_model())
+        udid = manager.get_current_device_udid()
+        connected = bool(udid)
+        self._picker_preview.set_device(udid, manager.get_current_device_model())
+        self._device_preview.set_device(udid, manager.get_current_device_model())
         if getattr(self, '_support_dialog', None) is not None:
             self._support_dialog.close()
         software_text = ""
         try:
-            ver = self.window.device_manager.get_current_device_version()
-            build = self.window.device_manager.get_current_device_build()
+            ver = manager.get_current_device_version()
+            build = manager.get_current_device_build()
             if ver:
-                software_text = QCoreApplication.translate("Nugget", "{0} {1}").format(device_os_name(self.window.device_manager.get_current_device_model()), ver)
+                software_text = QCoreApplication.translate(
+                    "Nugget", "{0} {1}").format(
+                        device_os_name(manager.get_current_device_model()), ver)
                 if build:
-                    software_text += "  ·  " + QCoreApplication.translate("Nugget", "Build {0}").format(build)
+                    software_text += "  ·  " + QCoreApplication.translate(
+                        "Nugget", "Build {0}").format(build)
         except AttributeError:
             pass
-        self.device_name.setVisible(connected)
-        self.device_name.setText(manager.get_current_device_name() if connected else "")
-        self.device_software.setText(software_text if connected else "")
-        device = next((item for item in manager.devices if item.udid == manager.get_current_device_udid()), None)
+        self._device_name_text = manager.get_current_device_name() if connected else ""
+        self._device_software_text = software_text if connected else ""
+        self.item.setProperty("deviceNameText", self._device_name_text)
+        self.item.setProperty("deviceSoftwareText", self._device_software_text)
+        device = next((item for item in manager.devices
+                       if item.udid == manager.get_current_device_udid()), None)
         connection = self.tr("Connected via USB") if connected else ""
         developer_mode = getattr(device, "developer_mode", None)
         if isinstance(developer_mode, bool):
-            connection += " · " + (self.tr("Developer Mode: On") if developer_mode else self.tr("Developer Mode: Off"))
-        self.device_connection.setText(connection)
-        self.device_connection.setVisible(connected)
-        self.picker_software.setText(software_text if connected else self.tr("No device connected"))
-        self.picker_combo.blockSignals(True)
-        self.picker_combo.setCurrentIndex(self.device_combo.currentIndex())
-        self.picker_combo.blockSignals(False)
-        self.picker_combo.update_visible_devices()
+            connection += " · " + (
+                self.tr("Developer Mode: On") if developer_mode
+                else self.tr("Developer Mode: Off"))
+        self.item.setProperty("deviceConnectionText", connection)
+        self.item.setProperty("deviceConnectionVisible", connected)
         self.update_passcode_support()
-        self.device_details.setVisible(bool(self.window.device_manager.get_current_device_udid()))
+        self.device_details.setVisible(bool(udid))
         self.device_details.update_info()
         self.device_details._update_selection_counts()
         self.picker_details.update_info()
         self._refresh_storage()
 
-    def update_passcode_support(self):
-        reason = current_passcode_theme_reason(self.window.device_manager)
-        supported = not reason
-        self.passcode_theme_card.setEnabled(supported)
-        # Supported: the Passcode Theme tile stays and Supervision rides the
-        # compact row under the tiles. Unsupported: Supervision takes the
-        # tile slot the unusable Passcode Theme card would have occupied.
-        self.passcode_theme_card.setVisible(supported)
-        self.supervision_card.setVisible(not supported)
-        self.supervision_row.setVisible(supported)
-        self.cards_grid.reflow()
-        icon, resource, title, caption = self._passcode_tile
-        if reason:
-            message = "Your version is not supported" if self.window.device_manager.get_current_device_udid() else "Connect an iPhone"
-            caption.setText(QCoreApplication.translate("Nugget", message))
-        else:
-            caption.setText(QCoreApplication.translate("Nugget", "Custom keypad theme (.passthm)"))
-        self.passcode_theme_card.setAccessibleDescription(reason or "")
-        color = self._c.text_disabled if reason else self._c.text_secondary
-        _restyle(caption, t("home_tile_subtitle") + f"color: {color};")
-        _restyle(title, t("home_tile_title") +
-                 f"color: {self._c.text_disabled if reason else self._c.text_primary};")
-        self._paint_tile_icon(icon, resource)
+    def device_name_text(self):
+        return getattr(self, "_device_name_text", "")
+
+    def device_software_text(self):
+        return getattr(self, "_device_software_text", "")
+
+    def scroll_by(self, dy):
+        """Scroll the home page by ``dy`` pixels (used by the restore sheet)."""
+        flick = self._slot("homeFlickable")
+        if flick is None:
+            return
+        value = float(flick.property("contentY") or 0)
+        maximum = max(0.0, float(flick.property("contentHeight") or 0)
+                      - float(flick.height()))
+        flick.setProperty("contentY", min(maximum, max(0.0, value + float(dy))))
 
     def _refresh_storage(self):
         udid = self.window.device_manager.get_current_device_udid()
@@ -1043,7 +1007,8 @@ class IOSHomePage(QWidget):
         if battery is not None:
             cached["battery"] = {"udid": worker.udid, **battery}
         if total and total > 0 and free is not None:
-            cached["storage"] = {"udid": worker.udid, "total": int(total), "free": int(free),
+            cached["storage"] = {"udid": worker.udid, "total": int(total),
+                                 "free": int(free),
                                  "capacity": cached.get("capacity")}
             self._update_picker_labels()
         if worker.udid == self.window.device_manager.get_current_device_udid():
@@ -1070,233 +1035,47 @@ class IOSHomePage(QWidget):
         return all(worker.wait(max(0, int((deadline - time.monotonic()) * 1000)))
                    for worker in list(self._storage_workers.values()))
 
-    def refresh_device_combo(self):
-        self.populate_device_picker()
+    # ---------- navigation ----------
 
-    def _build_control_tabs(self):
-        self._control_icons = {self._devices_page: ":/icon/phone.svg", self._presets_page: ":/icon/folder.svg"}
-        self.control_tabs.addTab(self._presets_page, QCoreApplication.translate("Nugget", "Presets"))
-        self._control_actions = {}
-        self._control_action_titles = {}
-        for title, resource, callback in (
-            ("Settings", ":/icon/gear.svg", self.open_settings),
-        ):
-            page = QWidget(self.control_tabs)
-            self.control_tabs.addTab(page, self.tr(title))
-            self._control_action_titles[page] = self.tr(title)
-            self.control_tabs.setTabToolTip(self.control_tabs.indexOf(page), self.tr(title))
-            page.setAccessibleName(self.tr(title))
-            self._control_actions[page] = callback
-            self._control_icons[page] = resource
-        self._last_control_page = self._device_summary_page
-        self.control_tabs.setCurrentWidget(self._device_summary_page)
-        self.control_tabs.setIconSize(QSize(21, 21))
-        self._update_control_icons()
-        self._control_preferred_width = 360
-        self.control_tabs.setFixedWidth(min(self._control_preferred_width, max(320, self.width() - 48)))
+    @Slot()
+    def open_settings(self):
+        self.window.show_ios_page(4)
 
-    def _update_control_icons(self):
-        for page, resource in self._control_icons.items():
-            self.control_tabs.setTabIcon(self.control_tabs.indexOf(page), theme_icon(resource, self._c.text_secondary))
+    @Slot()
+    def open_logs(self):
+        from src.gui.dialogs.log_viewer import LogViewerDialog
+        dialog = LogViewerDialog(self.window)
+        dialog.exec()
 
-    def _on_control_tab_changed(self, index):
-        page = self.control_tabs.widget(index)
-        action = self._control_actions.get(page)
-        if action is None:
-            self._last_control_page = page
-            return
-        self.control_tabs.blockSignals(True)
-        self.control_tabs.setCurrentWidget(self._last_control_page)
-        self.control_tabs.blockSignals(False)
-        QTimer.singleShot(0, action)
+    def open_presets_section(self):
+        self.window.open_presets_section()
 
-    def refresh_preset_widget(self):
-        """Keep the top-bar preset card's subtitle in sync."""
-        try:
-            autosave = self.window.autosave_enabled()
-        except Exception:
-            autosave = True
-        name = self.window.settings.value("last_loaded_preset", "", type=str) or ""
-        if name:
-            self.presets_lbl.setText(name)
-        elif autosave:
-            self.presets_lbl.setText(QCoreApplication.translate("Nugget", "AutoSave"))
-        else:
-            self.presets_lbl.setText(QCoreApplication.translate("Nugget", "Manage presets"))
+    def switch_to_ios_page(self, index: int):
+        self.window.bottom_navigation.navigate(index)
 
-    def set_statusbar_visible(self, visible: bool):
-        self.statusbar_card.setVisible(visible)
-        self.cards_grid.reflow()
+    def open_apply_classic(self):
+        self.window.show_ios_page(6)
 
-    def _make_card(self, title: str, subtitle: str, page_index: int) -> LiquidCard:
-        """One home feature tile: a big themed icon with the name below it."""
-        card = _TileCard()
-        card.setProperty('liquidHomeCard',True)
-        card.setMaximumWidth(180)
-        card.setSizePolicy(QSizePolicy.Policy.Expanding,
-                           QSizePolicy.Policy.Preferred)
+    def reset_tweaks(self):
+        from src.gui.dialogs.reset_dialog import ResetDialog
+        dialog = ResetDialog(
+            device_manager=self.window.device_manager,
+            apply_reset=self.window.apply_changes)
+        dialog.exec()
 
-        card_layout = QVBoxLayout(card)
-        card_layout.setContentsMargins(10, 20, 10, 16)
-        card_layout.setSpacing(12)
-        card_layout.setAlignment(Qt.AlignHCenter)
+    def _refresh_home_counts(self, index):
+        if index == 0:
+            self.device_details._update_selection_counts()
 
-        icon_res = FEATURE_ICONS.get(title, ":/icon/compass.svg")
-        icon_lbl = QLabel(card)
-        icon_lbl.setFixedSize(140, 128)
-        icon_lbl.setAlignment(Qt.AlignCenter)
-        card._home_artwork_motion=icon_lbl
-        # transparent, so the label never paints the palette window color over
-        # the tile (see the home_tile_* styles)
-        icon_lbl.setStyleSheet("background-color: transparent;")
-        self._paint_tile_icon(icon_lbl, icon_res)
-        card_layout.addWidget(icon_lbl, 0, Qt.AlignHCenter)
-
-        title_lbl = QLabel(QCoreApplication.translate("Nugget", title), card)
-        title_lbl.setWordWrap(True)
-        title_lbl.setAlignment(Qt.AlignCenter)
-        title_lbl.setStyleSheet(t("home_tile_title"))
-        card_layout.addWidget(title_lbl, 0, Qt.AlignHCenter)
-
-        sub_lbl = QLabel(QCoreApplication.translate("Nugget", subtitle), card)
-        sub_lbl.setWordWrap(True)
-        sub_lbl.setAlignment(Qt.AlignCenter)
-        sub_lbl.setStyleSheet(t("home_tile_subtitle"))
-        card_layout.addWidget(sub_lbl, 0, Qt.AlignHCenter)
-
-        card_layout.addStretch(1)
-
-        # kept for _retheme(): icons are recolored, labels restyled
-        self._tiles.append((icon_lbl, icon_res, title_lbl, sub_lbl))
-
-        card.mousePressEvent = lambda e: self.switch_to_ios_page(page_index)
-        card.setCursor(Qt.PointingHandCursor)
-        return card
-
-    def _make_mobile_row(self) -> LiquidCard:
-        """The GoldenNugget Mobile compact row: opens the helper dialog.
-
-        Same one-line shape as _make_catalog_row() — this entry has no page
-        of its own, it exec()s MobileHelperDialog on a click.
-        """
-        card = _TileCard()
-        card.setProperty('liquidCatalog', True)
-        row = QHBoxLayout(card)
-        row.setContentsMargins(16, 10, 16, 10)
-        row.setSpacing(12)
-        self._mobile_chevron = QLabel("‹", card)
-        self._mobile_chevron.setFixedWidth(18)
-        row.addWidget(self._mobile_chevron)
-        self._mobile_icon = QLabel(card)
-        self._mobile_icon.setFixedSize(38, 38)
-        self._mobile_icon.setStyleSheet("background-color: transparent;")
-        row.addWidget(self._mobile_icon)
-        self._mobile_title = QLabel(
-            QCoreApplication.translate("Nugget", "Mobile"), card)
-        self._mobile_title.setWordWrap(True)
-        self._mobile_title.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
-        text = QVBoxLayout()
-        text.setSpacing(2)
-        text.addWidget(self._mobile_title)
-        self._mobile_caption = QLabel(QCoreApplication.translate(
-            "Nugget", "Companion app for your iPhone"), card)
-        self._mobile_caption.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
-        self._mobile_caption.setWordWrap(True)
-        text.addWidget(self._mobile_caption)
-        row.addLayout(text, 1)
-        def open_helper(_event):
-            # Open the mobile helper as a page instead of a popup.
-            self.window.show_ios_page(16)
-
-        card.mousePressEvent = open_helper
-        card.setCursor(Qt.PointingHandCursor)
-        self._paint_mobile_row()
-        return card
-
-    def _make_supervision_row(self) -> LiquidCard:
-        """The Supervision compact row: same one-line shape as the catalog
-        and mobile entries, shown under the feature tiles while the Passcode
-        Theme tile keeps its slot."""
-        card = _TileCard()
-        card.setProperty('liquidCatalog', True)
-        row = QHBoxLayout(card)
-        row.setContentsMargins(16, 10, 16, 10)
-        row.setSpacing(12)
-        self._supervision_icon = QLabel(card)
-        self._supervision_icon.setFixedSize(38, 38)
-        self._supervision_icon.setStyleSheet("background-color: transparent;")
-        row.addWidget(self._supervision_icon)
-        self._supervision_title = QLabel(
-            QCoreApplication.translate("Nugget", "Supervision"), card)
-        self._supervision_title.setWordWrap(True)
-        self._supervision_title.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
-        text = QVBoxLayout()
-        text.setSpacing(2)
-        text.addWidget(self._supervision_title)
-        self._supervision_caption = QLabel(QCoreApplication.translate(
-            "Nugget", "MDM Tweaks for personal device"), card)
-        self._supervision_caption.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
-        self._supervision_caption.setWordWrap(True)
-        text.addWidget(self._supervision_caption)
-        row.addLayout(text, 1)
-        self._supervision_chevron = QLabel("›", card)
-        self._supervision_chevron.setFixedWidth(18)
-        row.addWidget(self._supervision_chevron)
-        card.mousePressEvent = lambda e: self.switch_to_ios_page(15)
-        card.setCursor(Qt.PointingHandCursor)
-        self._paint_supervision_row()
-        return card
-
-    def _make_catalog_row(self) -> LiquidCard:
-        """The Community Catalog entry: icon, name and caption on one line."""
-        card = _TileCard()
-        card.setProperty('liquidCatalog',True)
-        row = QHBoxLayout(card)
-        row.setContentsMargins(16, 10, 16, 10)
-        row.setSpacing(12)
-        self._catalog_icon = QLabel(card)
-        self._catalog_icon.setFixedSize(38, 38)
-        self._catalog_icon.setStyleSheet("background-color: transparent;")
-        row.addWidget(self._catalog_icon)
-        self._catalog_title = QLabel(QCoreApplication.translate("Nugget", "Community Catalog"), card)
-        self._catalog_title.setWordWrap(True)
-        self._catalog_title.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
-        text = QVBoxLayout()
-        text.setSpacing(2)
-        text.addWidget(self._catalog_title)
-        self._catalog_caption = QLabel(
-            QCoreApplication.translate("Nugget", "Presets & templates from the community"), card)
-        self._catalog_caption.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
-        self._catalog_caption.setWordWrap(True)
-        text.addWidget(self._catalog_caption)
-        row.addLayout(text, 1)
-        self._catalog_chevron = QLabel("›", card)
-        self._catalog_chevron.setFixedWidth(18)
-        row.addWidget(self._catalog_chevron)
-        card.mousePressEvent = lambda e: self.switch_to_ios_page(13)
-        card.setCursor(Qt.PointingHandCursor)
-        self._paint_catalog_row()
-        QTimer.singleShot(0, self.refresh_catalog_badge)
-        return card
+    # ---------- catalog badge ----------
 
     def refresh_catalog_badge(self):
-        """Mention catalog updates for imported presets and added templates,
-        counted against the cached catalog (no download).
-
-        The count reads every preset's metadata and reads + hashes every
-        installed template, so it runs on a worker thread instead of blocking
-        the GUI right after the window is shown. ``_apply_catalog_badge`` fills
-        the caption when the answer arrives.
-        """
         worker = getattr(self, "_catalog_badge_worker", None)
         if worker is not None and worker.isRunning():
-            # A newer answer is wanted; re-run when the current one lands.
             self._catalog_badge_pending = True
             return
         self._catalog_badge_pending = False
         from src.gui.thread_workers.catalog_badge import CatalogBadgeThread
-        # Parented to the window, not to this page: a running QThread must not
-        # be destroyed with a page that is being rebuilt.
         worker = CatalogBadgeThread(self.window)
         worker.counted.connect(self._apply_catalog_badge)
         worker.finished.connect(self._catalog_badge_finished)
@@ -1305,75 +1084,16 @@ class IOSHomePage(QWidget):
         worker.start()
 
     def _apply_catalog_badge(self, updates):
-        if not hasattr(self, "_catalog_caption"):
-            return
         if updates:
-            text = QCoreApplication.translate("Nugget", "{0} update(s) available").format(updates)
+            text = QCoreApplication.translate(
+                "Nugget", "{0} update(s) available").format(updates)
         else:
-            text = QCoreApplication.translate("Nugget", "Presets & templates from the community")
-        self._catalog_caption.setText(text)
+            text = QCoreApplication.translate(
+                "Nugget", "Presets & templates from the community")
+        self._cards_controller.set_row_caption("catalog", text)
 
     def _catalog_badge_finished(self):
         self._catalog_badge_worker = None
         if getattr(self, "_catalog_badge_pending", False):
             self._catalog_badge_pending = False
-            self.refresh_catalog_badge()
-
-    def _paint_catalog_row(self):
-        if not hasattr(self, "_catalog_icon"):
-            return
-        self._catalog_icon.setPixmap(theme_pixmap(
-            FEATURE_ICONS["Community Catalog"], self._c.text_primary, 38, self.devicePixelRatioF()))
-        self._catalog_title.setStyleSheet(t("home_tile_title") + "font-size: 18px;")
-        self._catalog_caption.setStyleSheet(t("home_tile_subtitle") + "font-size: 14px;")
-        self._catalog_chevron.setStyleSheet(t("home_tile_subtitle") + "font-size: 20px;")
-
-    def _paint_supervision_row(self):
-        if not hasattr(self, "_supervision_icon"):
-            return
-        self._supervision_icon.setPixmap(theme_pixmap(
-            FEATURE_ICONS["Supervision"], self._c.text_primary, 38, self.devicePixelRatioF()))
-        self._supervision_title.setStyleSheet(t("home_tile_title") + "font-size: 18px;")
-        self._supervision_caption.setStyleSheet(t("home_tile_subtitle") + "font-size: 14px;")
-        self._supervision_chevron.setStyleSheet(t("home_tile_subtitle") + "font-size: 20px;")
-
-    def _paint_mobile_row(self):
-        if not hasattr(self, "_mobile_icon"):
-            return
-        self._mobile_icon.setPixmap(theme_pixmap(
-            FEATURE_ICONS["Mobile"], self._c.text_primary,
-            38, self.devicePixelRatioF()))
-        self._mobile_title.setStyleSheet(t("home_tile_title") + "font-size: 18px;")
-        self._mobile_caption.setStyleSheet(t("home_tile_subtitle") + "font-size: 14px;")
-        self._mobile_chevron.setStyleSheet(t("home_tile_subtitle") + "font-size: 20px;")
-
-    def _paint_tile_icon(self, label: QLabel, icon_res: str):
-        """Draw a feature icon at tile size (and screen density) in the
-        current text color."""
-        dpr = self.devicePixelRatioF()
-        sizes = {
-            FEATURE_ICONS["Passcode Theme"]: 126,
-            FEATURE_ICONS["Status Bar"]: 138,
-            FEATURE_ICONS["Icon Themes"]: 120,
-            FEATURE_ICONS["Daemons"]: 126,
-            FEATURE_ICONS["Tweaks"]: 126,
-            FEATURE_ICONS["PosterBoard"]: 126,
-            FEATURE_ICONS["Supervision"]: 104,
-        }
-        artwork = theme_pixmap(icon_res, self._c.text_primary,
-                               sizes.get(icon_res, 100), dpr)
-        offsets = {
-            FEATURE_ICONS["Tweaks"]: -14,
-            FEATURE_ICONS["Icon Themes"]: 9,
-        }
-        offset = offsets.get(icon_res, 0)
-        canvas = QPixmap(round(label.width() * dpr), round(label.height() * dpr))
-        canvas.setDevicePixelRatio(dpr)
-        canvas.fill(Qt.GlobalColor.transparent)
-        painter = QPainter(canvas)
-        width = artwork.width() / artwork.devicePixelRatioF()
-        height = artwork.height() / artwork.devicePixelRatioF()
-        painter.drawPixmap(round((label.width() - width) / 2 + offset),
-                           round((label.height() - height) / 2), artwork)
-        painter.end()
-        label.setPixmap(canvas)
+            QTimer.singleShot(0, self.refresh_catalog_badge)

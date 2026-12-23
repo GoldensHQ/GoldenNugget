@@ -1,8 +1,9 @@
 // Tweaks page: one virtualized list instead of ~350 QWidget cards.
-// Data comes from TweakListModel (themePalette / emptyHint / iconVersion are
-// context properties set by src/gui/ios/tweaks_qml.py).
+// Data comes from TweakListModel (themePalette / emptyHint / iconVersion /
+// filterOptions are context properties set by src/gui/ios/tweaks_qml.py).
 
 import QtQuick
+import QtQuick.Controls 2.15
 
 Item {
     id: root
@@ -17,10 +18,68 @@ Item {
         jumpTarget = -1
     }
 
+    // ----- search + filter toolbar (page chrome, drawn in QML) -----
+    Item {
+        id: toolbar
+        width: parent.width
+        height: toolbarColumn.height + 24
+
+        Column {
+            id: toolbarColumn
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.top: parent.top
+            anchors.leftMargin: 16
+            anchors.rightMargin: 16
+            anchors.topMargin: 16
+            spacing: 8
+
+            TextField {
+                id: searchField
+                width: parent.width
+                height: 36
+                placeholderText: searchPlaceholder
+                placeholderTextColor: themePalette.muted
+                color: themePalette.text
+                font.pixelSize: 14
+                selectByMouse: true
+                Accessible.name: searchPlaceholder
+                background: Rectangle {
+                    color: themePalette.input
+                    radius: 10
+                    border.width: 1
+                    border.color: searchField.activeFocus
+                                  ? themePalette.accent : themePalette.border
+                }
+                onTextChanged: searchTimer.restart()
+            }
+
+            SegmentedFilter {
+                width: parent.width
+                model: filterOptions
+                valueRole: "mode"
+                currentValue: tweakController.filterMode
+                onActivated: function (index, value) {
+                    tweakController.setFilter(value)
+                }
+            }
+        }
+
+        // Same 100 ms debounce the old IOSSearchField applied.
+        Timer {
+            id: searchTimer
+            interval: 100
+            onTriggered: tweakController.search(searchField.text)
+        }
+    }
+
     ListView {
         id: list
         objectName: "tweakList"
-        anchors.fill: parent
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.top: toolbar.bottom
+        anchors.bottom: parent.bottom
         anchors.rightMargin: 8
         clip: true
         model: tweakModel
@@ -30,14 +89,8 @@ Item {
         cacheBuffer: 800
 
         // One wheel notch scrolls further than the stock Flickable step.
-        WheelHandler {
-            onWheel: (event) => {
-                const delta = event.pixelDelta.y !== 0
-                              ? event.pixelDelta.y
-                              : event.angleDelta.y * 2
-                list.contentY = Math.max(0, Math.min(
-                    list.contentHeight - list.height, list.contentY - delta))
-            }
+        SmoothWheel {
+            flickable: list
         }
 
         // "Tweaks Information": part of the list, so it scrolls away with the
@@ -212,7 +265,7 @@ Item {
                 MouseArea {
                     anchors.fill: parent
                     z: -1
-                    enabled: rowEnabled && tweakModel.wholeCardToggle
+                    enabled: rowEnabled === true && tweakModel.wholeCardToggle
                     cursorShape: Qt.PointingHandCursor
                     onClicked: tweakModel.toggle(index, !rowChecked)
                 }
@@ -387,7 +440,7 @@ Item {
 
     Text {
         visible: list.count === 0
-        anchors.centerIn: parent
+        anchors.centerIn: list
         width: parent.width - 60
         text: emptyHint
         color: themePalette.muted

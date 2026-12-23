@@ -9,200 +9,160 @@ exactly like the wallpaper downloader does for ``.tendies``.
 All network traffic runs through ``QNetworkAccessManager`` so the UI stays
 responsive and there are no background ``QThread`` lifetime issues.
 """
-# QML-MIGRATION (to be rewritten): QtWidgets UI -> QtQuick/QML. See docs/QML_MIGRATION.md.
 
 
 import os
 import tempfile
 from collections import deque
 
-from PySide6.QtCore import QCoreApplication, Qt, QTimer, QUrl
-from PySide6.QtGui import QPixmap
+from PySide6.QtCore import (
+    Property,
+    QCoreApplication,
+    QObject,
+    QSize,
+    QUrl,
+    Signal,
+    Slot,
+)
+from PySide6.QtGui import QImage, QPixmap
 from PySide6.QtNetwork import (
     QNetworkAccessManager,
     QNetworkDiskCache,
     QNetworkReply,
     QNetworkRequest,
 )
-from PySide6.QtWidgets import (
-    QDialog,
-    QFrame,
-    QLabel,
-    QPushButton,
-    QScrollArea,
-    QVBoxLayout,
-    QWidget,
-)
+from PySide6.QtQuick import QQuickImageProvider
 
-from src.controllers.icon_themes_api import (
-    DownloadableTheme,
-    catalog_url,
-    parse_catalog,
-)
+from src.controllers.icon_themes_api import catalog_url, parse_catalog
 from src.gui.dialogs.confirmation import ask_confirmation
-from src.gui.theme import ColorThemeManager, t
+from src.gui.qml_support import QmlWindow
 from src.tweaks.tweaks import TweakID, tweaks
 from src.utils.paths import cache_dir
 
-CARD_W = 180
-CARD_H = 250
-PREVIEW_H = 130
 
 # preview downloads run a few at a time so long grids can't pile up requests
 PREVIEW_CONCURRENCY = 4
 
 
-class _ThemeCard(QFrame):
-    """A downloadable pack entry: preview + name + author/version."""
+class _PackPreviewProvider(QQuickImageProvider):
+    """``image://packpreview/<index>`` serves downloaded pack previews."""
 
-    def __init__(self, theme: DownloadableTheme, on_click, parent=None):
+    def __init__(self):
+        super().__init__(QQuickImageProvider.Image)
+        self._images = {}
+        self._versions = {}
+
+    def set(self, key, pixmap) -> str:
+        self._images[key] = pixmap.toImage()
+        self._versions[key] = self._versions.get(key, 0) + 1
+        return f"image://packpreview/{key}?v={self._versions[key]}"
+
+    def requestImage(self, image_id, size, requested_size=None):
+        key = str(image_id).split("?", 1)[0]
+        image = self._images.get(key, QImage())
+        if isinstance(size, QSize):
+            size.setWidth(image.width())
+            size.setHeight(image.height())
+        return image
+
+
+class _PackController(QObject):
+    changed = Signal()
+
+    def __init__(self, dialog, parent=None):
         super().__init__(parent)
-        self.theme = theme
-        self._on_click = on_click
-        self.setCursor(Qt.PointingHandCursor)
-        self.setObjectName("iconPackCard")
-        self.setFixedSize(CARD_W, CARD_H)
-        self._retheme()
+        self._dialog = dialog
+        self._status = QCoreApplication.translate("Nugget", "Loading icon packs...")
+        self._close_text = QCoreApplication.translate("Nugget", "Close")
 
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(8, 8, 8, 8)
-        layout.setSpacing(4)
+    @Property("QVariantList", notify=changed)
+    def themes(self):
+        return self._dialog._theme_rows()
 
-        self.preview_lbl = QLabel(self)
-        self.preview_lbl.setObjectName("ipPreview")
-        self.preview_lbl.setFixedHeight(PREVIEW_H)
-        self.preview_lbl.setAlignment(Qt.AlignCenter)
-        self.preview_lbl.setText(QCoreApplication.translate("Nugget", "Loading..."))
-        self.preview_lbl.setAttribute(Qt.WA_TransparentForMouseEvents)
-        layout.addWidget(self.preview_lbl)
+    @Property(str, notify=changed)
+    def statusText(self):
+        return self._status
 
-        name = QLabel(theme.name, self)
-        name.setObjectName("ipName")
-        name.setWordWrap(True)
-        name.setAlignment(Qt.AlignCenter)
-        name.setAttribute(Qt.WA_TransparentForMouseEvents)
-        layout.addWidget(name)
+    @Property(str, notify=changed)
+    def closeText(self):
+        return self._close_text
 
-        meta_parts = [theme.author, theme.version]
-        meta = [m for m in meta_parts if m]
-        meta_lbl = QLabel(" · ".join(meta) or " ", self)
-        meta_lbl.setObjectName("ipMeta")
-        meta_lbl.setAlignment(Qt.AlignCenter)
-        meta_lbl.setWordWrap(True)
-        meta_lbl.setAttribute(Qt.WA_TransparentForMouseEvents)
-        layout.addWidget(meta_lbl)
+    def set_status(self, text: str) -> None:
+        self._status = text
+        self.changed.emit()
 
-        if theme.description:
-            desc = QLabel(theme.description, self)
-            desc.setObjectName("ipDesc")
-            desc.setWordWrap(True)
-            desc.setAlignment(Qt.AlignCenter)
-            desc.setAttribute(Qt.WA_TransparentForMouseEvents)
-            layout.addWidget(desc)
-        layout.addStretch()
+    def notify(self) -> None:
+        self.changed.emit()
 
-    def mouseReleaseEvent(self, event):
-        if (event.button() == Qt.LeftButton
-                and self._on_click is not None):
-            self._on_click(self)
-        super().mouseReleaseEvent(event)
+    @Slot(int, int)
+    def updateVisible(self, first, last):
+        self._dialog._update_visible(first, last)
 
-    def _retheme(self):
-        c = ColorThemeManager.instance().colors
-        self.setStyleSheet(f"""
-            QFrame#iconPackCard {{
-                background-color: {c.bg_secondary};
-                border-radius: 12px;
-                border: none;
-            }}
-            QFrame#iconPackCard:hover {{ background-color: {c.surface_hover}; }}
-            QLabel#ipPreview {{
-                background-color: {c.bg_tertiary};
-                border-radius: 8px;
-                color: {c.text_disabled};
-                font-size: 13px;
-            }}
-            QLabel#ipName {{ color: {c.text_primary}; font-size: 14px; font-weight: 600; }}
-            QLabel#ipMeta {{ color: {c.text_secondary}; font-size: 11px; }}
-            QLabel#ipDesc {{ color: {c.text_secondary}; font-size: 11px; }}
-        """)
+    @Slot(int)
+    def choose(self, index):
+        self._dialog._on_card_click(index)
 
-    def set_preview(self, data: bytes):
-        pixmap = QPixmap()
-        if pixmap.loadFromData(data):
-            scaled = pixmap.scaled(
-                CARD_W - 16, PREVIEW_H, Qt.KeepAspectRatio,
-                Qt.SmoothTransformation)
-            self.preview_lbl.setPixmap(scaled)
-            return
-        self.preview_lbl.setText("\U0001F5BC\ufe0f")
+    @Slot()
+    def close(self):
+        self._dialog.accept()
 
 
-class IconPackDownloaderDialog(QDialog):
+class IconPackDownloaderDialog(QmlWindow):
     """Browse + download icon packs from the Cowabunga explore repo."""
 
     def __init__(self, parent=None):
-        super().__init__(parent)
-        ColorThemeManager.instance().theme_changed.connect(self._retheme)
-        self.setWindowTitle(QCoreApplication.translate("Nugget", "Download Icon Packs"))
-        self.setModal(True)
-        self.resize(760, 560)
-
+        self._provider = _PackPreviewProvider()
+        self._controller = _PackController(self)
+        self._themes = []
+        self._preview_sources = {}
+        self._preview_loaded = set()
+        self._preview_requested = set()
+        self._preview_queue = deque()
+        self._preview_replies = []
+        self._download_file = None
+        self._download_error = None
+        self._download_reply = None
+        self._downloading_theme = None
+        self._downloading = False
+        super().__init__(
+            "icon_pack_downloader.qml",
+            {"packController": self._controller},
+            parent=parent,
+            title=QCoreApplication.translate("Nugget", "Download Icon Packs"),
+            modal=True,
+            size=(760, 560),
+            clear_color="bg_primary",
+            image_providers={"packpreview": self._provider},
+        )
         # themes that got imported by this dialog session
         self.added_bundle_ids: list[str] = []
-
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(16, 16, 16, 16)
-        layout.setSpacing(10)
-
-        self.status_lbl = QLabel(
-            QCoreApplication.translate("Nugget", "Loading icon packs..."), self)
-        self.status_lbl.setWordWrap(True)
-        layout.addWidget(self.status_lbl)
-
-        self.scroll = QScrollArea()
-        self.scroll.setWidgetResizable(True)
-        self.grid_host = QWidget()
-        self.scroll.setWidget(self.grid_host)
-        layout.addWidget(self.scroll, 1)
-
-        close_btn = QPushButton(QCoreApplication.translate("Nugget", "Close"), self)
-        close_btn.setObjectName("ipCloseBtn")
-        close_btn.setStyleSheet(t("primary_button"))
-        close_btn.clicked.connect(self.accept)
-        layout.addWidget(close_btn)
-
         self._nam = QNetworkAccessManager(self)
         cache = QNetworkDiskCache(self._nam)
         cache.setCacheDirectory(str(cache_dir() / "icon_previews"))
         cache.setMaximumCacheSize(64 * 1024 * 1024)
         self._nam.setCache(cache)
         self._catalog_reply = None
-        self._preview_replies = []
-        self._preview_queue = deque()
-        self._themes = []
-        self._card_indices = {}
-        self._updating_visible = False
-        self._download_file = None
-        self._download_error = None
-        self.scroll.verticalScrollBar().valueChanged.connect(self._update_visible_cards)
-        self._download_reply = None
-        self._downloading_theme = None
-        self._downloading = False
-
-        self._cards = []
-        self._retheme()
         self._fetch_catalog()
 
     def _retheme(self):
-        c = ColorThemeManager.instance().colors
-        self.setStyleSheet(f"""
-            QDialog {{ background-color: {c.bg_elevated}; }}
-            QLabel {{ color: {c.text_primary}; }}
-            QScrollArea {{ background: transparent; border: none; }}
-        """)
-        for card in self._cards:
-            card._retheme()
+        self.apply_theme()
+
+    def _set_status(self, text: str) -> None:
+        self._controller.set_status(text)
+
+    def _theme_rows(self):
+        loading = QCoreApplication.translate("Nugget", "Loading...")
+        rows = []
+        for index, theme in enumerate(self._themes):
+            meta = " · ".join(part for part in (theme.author, theme.version) if part)
+            rows.append({
+                "name": theme.name,
+                "meta": meta or " ",
+                "description": theme.description or "",
+                "previewSource": self._preview_sources.get(index, ""),
+                "loadingText": loading,
+            })
+        return rows
 
     # --- catalog ---
 
@@ -220,107 +180,87 @@ class IconPackDownloaderDialog(QDialog):
         err = reply.error()
         reply.deleteLater()
         if err != QNetworkReply.NetworkError.NoError or not data:
-            self.status_lbl.setText(QCoreApplication.translate(
+            self._set_status(QCoreApplication.translate(
                 "Nugget",
                 "Could not load icon packs.\nCheck your internet connection and try again."))
             return
         try:
             themes = parse_catalog(data)
         except Exception as e:
-            self.status_lbl.setText(QCoreApplication.translate(
+            self._set_status(QCoreApplication.translate(
                 "Nugget", "Could not load icon packs: {0}").format(e))
             return
-        self.status_lbl.setText(QCoreApplication.translate(
+        self._set_status(QCoreApplication.translate(
             "Nugget", "{0} icon packs available — tap one to download it.").format(len(themes)))
         self._populate(themes)
 
     def _populate(self, themes):
         self._themes = list(themes)
         self._preview_queue.clear()
-        for card in self._cards:
-            card.deleteLater()
-        self._cards = []
-        self._card_indices = {}
-        for reply, _ in list(self._preview_replies):
+        self._preview_sources.clear()
+        self._preview_loaded.clear()
+        self._preview_requested.clear()
+        for reply, _index in list(self._preview_replies):
             reply.abort()
-        if not self._themes:
-            self.grid_host.setMinimumHeight(0)
-        self._update_visible_cards()
-
-    def resizeEvent(self, event):
-        super().resizeEvent(event)
-        QTimer.singleShot(0, self._update_visible_cards)
-
-    def _update_visible_cards(self, *_):
-        if not getattr(self, "_themes", None) or self._updating_visible:
-            return
-        self._updating_visible = True
-        try:
-            viewport = self.scroll.viewport()
-            cols = max(1, (viewport.width() - 8) // (CARD_W + 10))
-            rows = (len(self._themes) + cols - 1) // cols
-            row_height = CARD_H + 10
-            self.grid_host.setMinimumHeight(rows * row_height + 8)
-            start_row = max(0, self.scroll.verticalScrollBar().value() // row_height - 1)
-            end_row = min(rows, (self.scroll.verticalScrollBar().value() + viewport.height()) // row_height + 3)
-            wanted = set(range(start_row * cols, min(len(self._themes), end_row * cols)))
-            self._preview_queue = deque(card for card in self._preview_queue
-                                        if card in self._cards and self._card_indices.get(card) in wanted)
-            for card in list(self._cards):
-                if self._card_indices[card] not in wanted:
-                    self._cards.remove(card)
-                    self._card_indices.pop(card)
-                    for reply, owner in list(self._preview_replies):
-                        if owner is card:
-                            reply.abort()
-                    card.deleteLater()
-            present = set(self._card_indices.values())
-            for index in sorted(wanted):
-                if index not in present:
-                    card = _ThemeCard(self._themes[index], self._on_card_click, self.grid_host)
-                    self._cards.append(card)
-                    self._card_indices[card] = index
-                    self._enqueue_preview(card)
-            for card, index in self._card_indices.items():
-                card.move(4 + index % cols * (CARD_W + 10), 4 + index // cols * row_height)
-                card.show()
-        finally:
-            self._updating_visible = False
-        self._drain_preview_queue()
+        self._preview_replies.clear()
+        self._controller.notify()
 
     # --- previews ---
 
-    def _enqueue_preview(self, card):
-        self._preview_queue.append(card)
+    def _update_visible(self, first, last):
+        if not self._themes:
+            return
+        wanted = set(range(max(0, first), min(len(self._themes), last + 1)))
+        self._preview_queue = deque(
+            index for index in self._preview_queue if index in wanted)
+        for reply, index in list(self._preview_replies):
+            if index not in wanted:
+                self._preview_replies.remove((reply, index))
+                self._preview_requested.discard(index)
+                reply.abort()
+                reply.deleteLater()
+        for index in sorted(wanted):
+            if index in self._preview_loaded or index in self._preview_requested:
+                continue
+            self._preview_requested.add(index)
+            self._preview_queue.append(index)
         self._drain_preview_queue()
 
     def _drain_preview_queue(self):
         while self._preview_queue and len(self._preview_replies) < PREVIEW_CONCURRENCY:
-            card = self._preview_queue.popleft()
-            if card not in self._cards:
+            index = self._preview_queue.popleft()
+            if index >= len(self._themes) or index in self._preview_loaded:
+                self._preview_requested.discard(index)
                 continue
-            request = QNetworkRequest(QUrl(card.theme.preview_url))
+            theme = self._themes[index]
+            request = QNetworkRequest(QUrl(theme.preview_url))
             request.setAttribute(QNetworkRequest.Attribute.CacheLoadControlAttribute,
                                  QNetworkRequest.CacheLoadControl.PreferCache)
             reply = self._nam.get(request)
-            self._preview_replies.append((reply, card))
-            reply.finished.connect(lambda r=reply, c=card: self._on_preview_reply(r, c))
+            self._preview_replies.append((reply, index))
+            reply.finished.connect(
+                lambda r=reply, i=index: self._on_preview_reply(r, i))
 
-    def _on_preview_reply(self, reply, card):
-        if (reply, card) in self._preview_replies:
-            self._preview_replies.remove((reply, card))
+    def _on_preview_reply(self, reply, index):
+        if (reply, index) in self._preview_replies:
+            self._preview_replies.remove((reply, index))
         data = bytes(reply.readAll())
         reply.deleteLater()
-        if data and card in self._cards:
-            card.set_preview(data)
+        pixmap = QPixmap()
+        if data and pixmap.loadFromData(data):
+            self._preview_loaded.add(index)
+            self._preview_sources[index] = self._provider.set(index, pixmap)
+            self._controller.notify()
+        else:
+            self._preview_requested.discard(index)
         self._drain_preview_queue()
 
     # --- download + import ---
 
-    def _on_card_click(self, card):
-        if self._downloading:
+    def _on_card_click(self, index):
+        if self._downloading or not 0 <= index < len(self._themes):
             return
-        theme = card.theme
+        theme = self._themes[index]
         confirmed = ask_confirmation(
             self,
             QCoreApplication.translate("Nugget", "Download Icon Pack"),
@@ -337,7 +277,7 @@ class IconPackDownloaderDialog(QDialog):
     def _download_theme(self, theme):
         self._downloading = True
         self._downloading_theme = theme
-        self.status_lbl.setText(QCoreApplication.translate(
+        self._set_status(QCoreApplication.translate(
             "Nugget", "Downloading \"{0}\"...").format(theme.name))
         self._download_error = None
         self._download_file = tempfile.NamedTemporaryFile(prefix="icontheme_dl_", suffix=".zip", delete=False)
@@ -381,7 +321,7 @@ class IconPackDownloaderDialog(QDialog):
                 raise RuntimeError("no icons found in archive")
             tweak.set_enabled(True)
         except Exception as exc:
-            self.status_lbl.setText(QCoreApplication.translate(
+            self._set_status(QCoreApplication.translate(
                 "Nugget", "Could not import \"{0}\": {1}").format(theme.name if theme else "", exc))
             return
         finally:
@@ -393,10 +333,13 @@ class IconPackDownloaderDialog(QDialog):
         msg = QCoreApplication.translate("Nugget", "Imported {0} icons from \"{1}\".").format(added, theme.name if theme else "")
         if skipped:
             msg += " " + QCoreApplication.translate("Nugget", "({0} bundles skipped — missing icon files).").format(len(skipped))
-        self.status_lbl.setText(msg)
+        self._set_status(msg)
 
     def done(self, result):
         if self._download_reply is not None:
             self._download_error = RuntimeError("Download cancelled")
             self._download_reply.abort()
+        for reply, _index in list(self._preview_replies):
+            reply.abort()
+        self._preview_replies.clear()
         super().done(result)

@@ -1,24 +1,21 @@
 """Explain the selected device's support using the same local rules as the UI."""
-# QML-MIGRATION (to be rewritten): QtWidgets UI -> QtQuick/QML. See docs/QML_MIGRATION.md.
 
-from PySide6.QtCore import QT_TRANSLATE_NOOP, QCoreApplication, Qt
-from PySide6.QtWidgets import (
-    QDialog,
-    QHBoxLayout,
-    QLabel,
-    QPushButton,
-    QScrollArea,
-    QVBoxLayout,
-    QWidget,
+
+from PySide6.QtCore import (
+    Property,
+    QT_TRANSLATE_NOOP,
+    QCoreApplication,
+    QObject,
+    Signal,
+    Slot,
 )
 
-from awesomeui.liquid.controls import LiquidCard
 from src.controllers.hotload import HotLoad
 from src.devicemanagement.device_capabilities import device_os_text
 from src.devicemanagement.passcode_support import current_passcode_theme_reason
 from src.gui.ios.compat import compatibility_reasons
-from src.gui.theme import ColorThemeManager, t
-from src.gui.widgets import IOSCollapsibleSection
+from src.gui.qml_support import QmlWindow
+from src.gui.theme.theme_manager import connect_visible_theme
 from src.tweaks.registry import SPECS
 from src.tweaks.tweak_names import TweakID
 
@@ -114,143 +111,142 @@ def support_report(manager):
                 forced=forced, safety_enabled=safety.is_enabled())
 
 
-class DeviceSupportDialog(QDialog):
-    def __init__(self, manager, parent=None):
-        super().__init__(parent)
-        self._model = manager.get_current_device_model()
-        self.setWindowTitle(self._tr("Device Compatibility"))
-        self.setMinimumWidth(520)
-        self.resize(700, 660)
-        report = support_report(manager)
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(24, 24, 24, 24)
-        layout.setSpacing(16)
-        title = self._label(self._tr("Device Compatibility"), "compatTitle")
-        layout.addWidget(title)
+def _section_rows(entries, tr, empty_message):
+    """Flatten ``(category, name, reason)`` entries into QML row descriptors."""
+    rows = []
+    grouped = {}
+    for category, name, reason in entries:
+        grouped.setdefault(category, []).append((name, reason))
+    for category, items in grouped.items():
+        rows.append({"kind": "category", "text": category})
+        for name, reason in items:
+            if name:
+                rows.append({"kind": "name", "text": name})
+            if reason:
+                rows.append({"kind": "reason", "text": reason})
+    if not entries:
+        rows.append({"kind": "empty", "text": empty_message})
+    return rows
 
-        scroll = QScrollArea(self)
-        scroll.setObjectName("compatScroll")
-        scroll.setWidgetResizable(True)
-        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        scroll.setFrameShape(QScrollArea.NoFrame)
-        content = QWidget()
-        content.setObjectName("compatContent")
-        body = QVBoxLayout(content)
-        body.setContentsMargins(0, 0, 8, 0)
-        body.setSpacing(14)
-        scroll.setWidget(content)
-        layout.addWidget(scroll, 1)
 
-        device = LiquidCard()
-        device_layout = QVBoxLayout(device)
-        device_layout.setContentsMargins(16, 16, 16, 16)
-        device_layout.setSpacing(10)
-        heading = QHBoxLayout()
-        name = getattr(manager, "get_current_device_name", lambda: None)() or report["model"]
-        heading.addWidget(self._label(name, "compatDevice"), 1)
-        state = "supported" if report["supported"] else "unsupported"
-        status = self._label(self._tr({"supported": QT_TRANSLATE_NOOP("Nugget", "Supported"),
-                                       "unsupported": QT_TRANSLATE_NOOP("Nugget", "Not Supported")}[state]), "compatBadge")
-        status.setProperty("supportState", state)
-        heading.addWidget(status, 0, Qt.AlignTop)
-        device_layout.addLayout(heading)
-        build = getattr(manager, "get_current_device_build", lambda: None)()
-        info = self._tr("{0} · iOS {1}").format(report["model"], report["version"])
-        if build:
-            info += self._tr(" · Build {0}").format(build)
-        device_layout.addWidget(self._label(info, "compatMuted"))
-        if report["supported"]:
-            explanation = self._tr("Your iOS version is supported. Some tweaks may still depend on your device or iOS version.")
+def _support_view(manager, report, tr):
+    """The report rendered as plain data for ``device_support.qml``."""
+    name = getattr(manager, "get_current_device_name", lambda: None)() or report["model"]
+    build = getattr(manager, "get_current_device_build", lambda: None)()
+    supported = report["supported"]
+    info = tr("{0} · iOS {1}").format(report["model"], report["version"])
+    if build:
+        info += tr(" · Build {0}").format(build)
+    if supported:
+        explanation = tr(
+            "Your iOS version is supported. Some tweaks may still depend on your device or iOS version.")
+    else:
+        explanation = tr(
+            "Applying tweaks requires iOS 26.2 or newer. This device cannot apply tweaks with GoldenNugget.")
+
+    counts = [
+        {"value": str(len(report["groups"]["available"])), "label": tr("Available")},
+        {"value": str(len(report["groups"]["unavailable"])), "label": tr("Unavailable")},
+        {"value": str(len(report["groups"]["blocked"])), "label": tr("Safety Restrictions")},
+    ]
+
+    sections = []
+    for key, title in (("blocked", QT_TRANSLATE_NOOP("Nugget", "Safety Restrictions")),
+                       ("unavailable", QT_TRANSLATE_NOOP("Nugget", "Unavailable on This Device")),
+                       ("available", QT_TRANSLATE_NOOP("Nugget", "Available Tweaks"))):
+        entries = report["groups"][key]
+        if key == "available":
+            empty = tr("No tweaks are available for this device.")
         else:
-            explanation = self._tr("Applying tweaks requires iOS 26.2 or newer. This device cannot apply tweaks with GoldenNugget.")
-        device_layout.addWidget(self._label(explanation, "compatBody"))
-        body.addWidget(device)
+            empty = tr("No restrictions in this category.")
+        sections.append({
+            "title": tr("{0} ({1})").format(tr(title), len(entries)),
+            "rows": _section_rows(entries, tr, empty),
+        })
 
-        counts = QHBoxLayout()
-        counts.setSpacing(10)
-        for key, text in (("available", QT_TRANSLATE_NOOP("Nugget", "Available")), ("unavailable", QT_TRANSLATE_NOOP("Nugget", "Unavailable")),
-                          ("blocked", QT_TRANSLATE_NOOP("Nugget", "Safety Restrictions"))):
-            card = LiquidCard()
-            column = QVBoxLayout(card)
-            column.setContentsMargins(12, 12, 12, 12)
-            column.setSpacing(4)
-            column.addWidget(self._label(str(len(report["groups"][key])), "compatCount"))
-            column.addWidget(self._label(self._tr(text), "compatMuted"))
-            counts.addWidget(card, 1)
-        body.addLayout(counts)
-        body.addWidget(self._label(self._tr(
+    page_rows = []
+    for name_, reason in report["pages"]:
+        if reason == tr("No additional restrictions listed; setup requirements are shown on the page"):
+            reason = tr("No extra restrictions listed. Check this section for setup instructions.")
+        page_rows.append({"kind": "category", "text": name_})
+        if reason:
+            page_rows.append({"kind": "reason", "text": reason})
+    if report["hidden"]:
+        page_rows.append({"kind": "category", "text": tr("Hidden Sections")})
+        for hidden_name in report["hidden"]:
+            page_rows.append({"kind": "name", "text": tr(hidden_name)})
+    sections.append({"title": tr("Feature Sections"), "rows": page_rows})
+
+    if report["forced"]:
+        rows = [{"kind": "category", "text": tr("Automatically disabled services")}]
+        for name_, reason in sorted(report["forced"].items()):
+            rows.append({"kind": "name", "text": name_})
+            rows.append({"kind": "reason",
+                         "text": reason or tr("Disabled by safety rules")})
+        sections.append({"title": tr("Services Managed by Safety Rules"), "rows": rows})
+
+    warning = ""
+    if not report["safety_enabled"]:
+        warning = tr("Automatic safety rules are off. You can turn them back on in Settings → Safety.")
+
+    return {
+        "deviceName": name,
+        "supported": supported,
+        "badge": tr("Supported") if supported else tr("Not Supported"),
+        "info": info,
+        "explanation": explanation,
+        "counts": counts,
+        "hint": tr(
             "These checks use your device model, iOS version, and the app’s safety rules. "
-            "Available does not mean a tweak has been tested on your device."), "compatMuted"))
-        if not report["safety_enabled"]:
-            warning = self._label(self._tr(
-                "Automatic safety rules are off. You can turn them back on in Settings → Safety."), "compatWarning")
-            body.addWidget(warning)
+            "Available does not mean a tweak has been tested on your device."),
+        "warning": warning,
+        "sections": sections,
+    }
 
-        for key, title in (("blocked", QT_TRANSLATE_NOOP("Nugget", "Safety Restrictions")),
-                           ("unavailable", QT_TRANSLATE_NOOP("Nugget", "Unavailable on This Device")),
-                           ("available", QT_TRANSLATE_NOOP("Nugget", "Available Tweaks"))):
-            entries = report["groups"][key]
-            section = IOSCollapsibleSection(self._tr("{0} ({1})").format(self._tr(title), len(entries)), expanded=False)
-            grouped = {}
-            for category, name, reason in entries:
-                grouped.setdefault(category, []).append((name, reason))
-            for category, items in grouped.items():
-                section.body_layout.addWidget(self._entry_card(category, items))
-            if not entries:
-                message = self._tr("No restrictions in this category.") if key != "available" else self._tr("No tweaks are available for this device.")
-                section.body_layout.addWidget(self._label(message, "compatMuted"))
-            body.addWidget(section)
 
-        pages = IOSCollapsibleSection(self._tr("Feature Sections"), expanded=False)
-        for name, reason in report["pages"]:
-            if reason == self._tr("No additional restrictions listed; setup requirements are shown on the page"):
-                reason = self._tr("No extra restrictions listed. Check this section for setup instructions.")
-            pages.body_layout.addWidget(self._entry_card(name, [("", reason)]))
-        if report["hidden"]:
-            pages.body_layout.addWidget(self._entry_card(self._tr("Hidden Sections"),
-                [(self._tr(name), "") for name in report["hidden"]]))
-        body.addWidget(pages)
-        if report["forced"]:
-            forced = IOSCollapsibleSection(self._tr("Services Managed by Safety Rules"), expanded=False)
-            forced.body_layout.addWidget(self._entry_card(self._tr("Automatically disabled services"),
-                [(name, reason or self._tr("Disabled by safety rules"))
-                 for name, reason in sorted(report["forced"].items())]))
-            body.addWidget(forced)
-        body.addStretch()
+class _DeviceSupportController(QObject):
+    """QML-facing report data and close action."""
 
-        done = QPushButton(self._tr("Done"), self)
-        done.setObjectName("cancelBtn")
-        done.setMinimumHeight(48)
-        done.setCursor(Qt.PointingHandCursor)
-        done.clicked.connect(self.accept)
-        layout.addWidget(done)
-        ColorThemeManager.instance().theme_changed.connect(self._retheme)
-        self._retheme()
+    changed = Signal()
+
+    def __init__(self, dialog: "DeviceSupportDialog", view: dict):
+        super().__init__()
+        self._dialog = dialog
+        self._view = view
+
+    @Property("QVariantMap", notify=changed)
+    def view(self):
+        return self._view
+
+    @Slot()
+    def closeDialog(self) -> None:
+        self._dialog.accept()
+
+
+class DeviceSupportDialog(QmlWindow):
+    def __init__(self, manager, parent=None):
+        self._model = manager.get_current_device_model()
+        report = support_report(manager)
+        view = _support_view(manager, report, self._tr)
+        self._controller = _DeviceSupportController(self, view)
+        super().__init__(
+            "device_support.qml",
+            {
+                "supportController": self._controller,
+                "titleText": self._tr("Device Compatibility"),
+                "doneText": self._tr("Done"),
+            },
+            parent=parent,
+            title=self._tr("Device Compatibility"),
+            size=(700, 660),
+            clear_color="bg_primary",
+        )
+        self.setMinimumWidth(520)
+        self.setObjectName("deviceSupport")
+        connect_visible_theme(self)
 
     def _tr(self, text):
         return device_os_text(QCoreApplication.translate("Nugget", text), self._model)
 
-    @staticmethod
-    def _label(text, name):
-        label = QLabel(text)
-        label.setObjectName(name)
-        label.setTextFormat(Qt.PlainText)
-        label.setWordWrap(True)
-        label.setTextInteractionFlags(Qt.TextSelectableByMouse)
-        return label
-
-    def _entry_card(self, title, entries):
-        card = LiquidCard()
-        layout = QVBoxLayout(card)
-        layout.setContentsMargins(16, 14, 16, 14)
-        layout.setSpacing(8)
-        layout.addWidget(self._label(title, "compatSection"))
-        for name, reason in entries:
-            if name:
-                layout.addWidget(self._label(name, "compatBody"))
-            if reason:
-                layout.addWidget(self._label(reason, "compatMuted"))
-        return card
-
     def _retheme(self):
-        self.setStyleSheet(t("confirm_dialog") + t("device_support_dialog"))
+        self.apply_theme()

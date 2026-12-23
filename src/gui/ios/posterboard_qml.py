@@ -1,4 +1,4 @@
-"""QML-rendered Tendies list of the PosterBoard page.
+"""QML models and icon provider for the PosterBoard Tendies list.
 
 The page used to build one Qt card (thumbnail, name, caption, Convert switch,
 Check/preview/delete buttons) per installed ``.tendies`` wallpaper. It now
@@ -7,13 +7,11 @@ so only the rows on screen exist. Every behavior (conversion preference,
 package validation, lock-screen preview, delete, import, download) stays in
 Python in ``src/gui/ios/posterboard.py``.
 """
-# QML-MIGRATION (host to be rewritten): content is QML; the QtWidgets host/chrome -> QtQuick/QML. See docs/QML_MIGRATION.md.
 
 
 from __future__ import annotations
 
 import os
-import sys
 import urllib.parse
 
 from PySide6.QtCore import (
@@ -21,13 +19,10 @@ from PySide6.QtCore import (
     QModelIndex,
     QSize,
     Qt,
-    QUrl,
     Slot,
 )
-from PySide6.QtGui import QColor, QImage
+from PySide6.QtGui import QImage
 from PySide6.QtQuick import QQuickImageProvider
-from PySide6.QtQuickWidgets import QQuickWidget
-from PySide6.QtWidgets import QVBoxLayout, QWidget
 
 from src.gui.theme import ColorThemeManager
 
@@ -72,15 +67,6 @@ class TendieItem:
         if role == ROW_CONVERT_CHECKED:
             return self.convert_checked
         return None
-
-
-def _qml_path() -> str:
-    base = getattr(sys, "_MEIPASS", None)
-    if base:
-        return os.path.join(base, "src", "gui", "qml", "posterboard_tendies.qml")
-    return os.path.join(
-        os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-        "qml", "posterboard_tendies.qml")
 
 
 class TendieListModel(QAbstractListModel):
@@ -207,71 +193,3 @@ class TendieIconProvider(QQuickImageProvider):
         if not os.path.isfile(path):
             return QImage()
         return QImage(path)
-
-
-class TendieListView(QWidget):
-    """``QQuickWidget`` host: model, theme palette and the card texts."""
-
-    def __init__(self, model: TendieListModel, parent=None):
-        super().__init__(parent)
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(0)
-
-        self.model = model
-        self._quick = QQuickWidget(self)
-        self._quick.setResizeMode(QQuickWidget.ResizeMode.SizeRootObjectToView)
-        engine = self._quick.engine()
-        engine.addImageProvider("pbwall", TendieIconProvider())
-        context = engine.rootContext()
-        context.setContextProperty("tendieModel", model)
-        self._icon_version = 0
-        context.setContextProperty("iconVersion", self._icon_version)
-        context.setContextProperty("themePalette", self._palette())
-        for key in ("downloadTitle", "downloadSubtitle", "importTitle",
-                    "importSubtitle", "convertLabel", "checkLabel"):
-            context.setContextProperty(key, "")
-        self._quick.setSource(QUrl.fromLocalFile(_qml_path()))
-        layout.addWidget(self._quick)
-        self._apply_clear_color()
-
-    def _palette(self) -> dict:
-        colors = ColorThemeManager.instance().colors
-        return {
-            "bg": colors.bg_primary,
-            "card": colors.bg_secondary,
-            "chip": colors.bg_tertiary,
-            "text": colors.text_primary,
-            "muted": colors.text_secondary,
-            "border": colors.border,
-            "surfaceHover": colors.surface_hover,
-            "error": colors.error,
-            "accent": colors.accent,
-            "track": colors.bg_tertiary,
-            "onAccent": colors.text_inverse,
-        }
-
-    def _apply_clear_color(self) -> None:
-        self._quick.setClearColor(QColor(ColorThemeManager.instance().colors.bg_primary))
-
-    def apply_theme(self) -> None:
-        context = self._quick.engine().rootContext()
-        context.setContextProperty("themePalette", self._palette())
-        self.bump_icons()
-        self._apply_clear_color()
-
-    def bump_icons(self) -> None:
-        """Drop the image provider's URL cache after previews or theme change."""
-        self._icon_version += 1
-        self._quick.engine().rootContext().setContextProperty(
-            "iconVersion", self._icon_version)
-
-    def set_texts(self, *, download_title, download_subtitle, import_title,
-                  import_subtitle, convert_label, check_label) -> None:
-        context = self._quick.engine().rootContext()
-        context.setContextProperty("downloadTitle", download_title)
-        context.setContextProperty("downloadSubtitle", download_subtitle)
-        context.setContextProperty("importTitle", import_title)
-        context.setContextProperty("importSubtitle", import_subtitle)
-        context.setContextProperty("convertLabel", convert_label)
-        context.setContextProperty("checkLabel", check_label)

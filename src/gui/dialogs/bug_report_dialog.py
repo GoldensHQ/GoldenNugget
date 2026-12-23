@@ -1,5 +1,4 @@
 """Advanced error reporter: describe a problem, capture a screenshot, send to GitHub."""
-# QML-MIGRATION (to be rewritten): QtWidgets UI -> QtQuick/QML. See docs/QML_MIGRATION.md.
 
 
 from __future__ import annotations
@@ -9,23 +8,14 @@ import tempfile
 import time
 from urllib.parse import quote
 
-from PySide6.QtCore import QCoreApplication, Qt, QUrl
+from PySide6.QtCore import Property, QCoreApplication, QObject, QUrl, Signal, Slot
 from PySide6.QtGui import QDesktopServices, QGuiApplication, QPixmap
-from PySide6.QtWidgets import (
-    QDialog,
-    QFileDialog,
-    QHBoxLayout,
-    QLabel,
-    QLineEdit,
-    QMessageBox,
-    QPlainTextEdit,
-    QPushButton,
-    QVBoxLayout,
-)
+from PySide6.QtWidgets import QFileDialog, QMessageBox
 
 from src.controllers.nugget_logger import get_log_path, get_log_tail
 from src.exceptions.crash_handler import _diagnostics_text, _truncate
-from src.gui.theme import t
+from src.gui.qml_support import QmlWindow
+from src.gui.theme.theme_manager import connect_visible_theme
 
 ISSUES_URL = "https://github.com/GoldensHQ/GoldenNugget/issues/new"
 
@@ -73,95 +63,107 @@ def build_issues_url(title: str, body: str) -> str:
     return f"{ISSUES_URL}?title={quote(t[:120])}&body={quote(body)}"
 
 
-class BugReportDialog(QDialog):
+class _BugReportController(QObject):
+    """QML-facing state and actions of the bug reporter."""
+
+    changed = Signal()
+
+    def __init__(self, dialog: "BugReportDialog"):
+        super().__init__()
+        self._dialog = dialog
+        self._version = 0
+
+    # ---------- properties ----------
+
+    @Property(bool, notify=changed)
+    def hasScreenshot(self):
+        pix = self._dialog._screenshot
+        return pix is not None and not pix.isNull()
+
+    @Property(str, notify=changed)
+    def previewSource(self):
+        path = self._dialog._screenshot_path
+        if not path or not os.path.exists(path):
+            return ""
+        # Cache-busting token: a second capture can reuse the same file name.
+        return QUrl.fromLocalFile(path).toString() + f"?v={self._version}"
+
+    @Property(str, notify=changed)
+    def savedPathText(self):
+        path = self._dialog._screenshot_path
+        return _tr("Saved: {0}").format(path) if path else ""
+
+    def refresh(self) -> None:
+        self._version += 1
+        self.changed.emit()
+
+    # ---------- actions from QML ----------
+
+    @Slot()
+    def capture(self) -> None:
+        self._dialog._capture()
+
+    @Slot()
+    def saveScreenshot(self) -> None:
+        self._dialog._save_screenshot()
+
+    @Slot()
+    def copyScreenshot(self) -> None:
+        self._dialog._copy_screenshot()
+
+    @Slot(str, str, str)
+    def copyReport(self, title: str, description: str, steps: str) -> None:
+        self._dialog._copy_report(title, description, steps)
+
+    @Slot(str, str, str)
+    def send(self, title: str, description: str, steps: str) -> None:
+        self._dialog._send(title, description, steps)
+
+    @Slot()
+    def closeDialog(self) -> None:
+        self._dialog.reject()
+
+
+class BugReportDialog(QmlWindow):
     """Collect a user report with optional window screenshot and open GitHub issue."""
 
     def __init__(self, parent=None):
-        super().__init__(parent)
         self._screenshot: QPixmap | None = None
         self._screenshot_path: str | None = None
-        self.setWindowTitle(_tr("Report a Bug"))
-        self.setModal(True)
-        self.resize(760, 720)
+        self._controller = _BugReportController(self)
+        super().__init__(
+            "bug_report_dialog.qml",
+            {
+                "bugReportController": self._controller,
+                "headingText": _tr("Advanced Error Reporter"),
+                "hintText": _tr(
+                    "Describe the problem, capture a screenshot of the app, then send it to GitHub. "
+                    "The report (environment + session log) is copied to the clipboard; attach the saved screenshot to the issue."),
+                "titlePlaceholder": _tr("Short summary (issue title)"),
+                "descriptionPlaceholder": _tr("What happened? What did you expect?"),
+                "stepsPlaceholder": _tr("Steps to reproduce (optional)"),
+                "screenshotLabel": _tr("Screenshot:"),
+                "captureText": _tr("Capture Window"),
+                "saveText": _tr("Save Screenshot…"),
+                "copyImageText": _tr("Copy Screenshot"),
+                "noScreenshotText": _tr("No screenshot captured."),
+                "logText": _tr("Log: {0}").format(get_log_path()),
+                "copyReportText": _tr("Copy Report"),
+                "copyReportTooltip": _tr("Copy the full report text to the clipboard."),
+                "sendText": _tr("Report on GitHub"),
+                "sendTooltip": _tr("Copy the report and open a pre-filled GitHub issue in your browser."),
+                "closeText": _tr("Close"),
+            },
+            parent=parent,
+            title=_tr("Report a Bug"),
+            size=(760, 720),
+            clear_color="bg_primary",
+        )
+        self.setObjectName("bugReport")
+        connect_visible_theme(self)
 
-        root = QVBoxLayout(self)
-        root.setContentsMargins(20, 16, 20, 16)
-        root.setSpacing(10)
-
-        heading = QLabel(_tr("Advanced Error Reporter"))
-        heading.setStyleSheet("font-size: 18px; font-weight: 600;")
-        root.addWidget(heading)
-
-        hint = QLabel(_tr(
-            "Describe the problem, capture a screenshot of the app, then send it to GitHub. "
-            "The report (environment + session log) is copied to the clipboard; attach the saved screenshot to the issue."))
-        hint.setWordWrap(True)
-        root.addWidget(hint)
-
-        self.title_edit = QLineEdit()
-        self.title_edit.setPlaceholderText(_tr("Short summary (issue title)"))
-        root.addWidget(self.title_edit)
-
-        self.desc_edit = QPlainTextEdit()
-        self.desc_edit.setPlaceholderText(_tr("What happened? What did you expect?"))
-        self.desc_edit.setMinimumHeight(90)
-        root.addWidget(self.desc_edit, 1)
-
-        self.steps_edit = QPlainTextEdit()
-        self.steps_edit.setPlaceholderText(_tr("Steps to reproduce (optional)"))
-        self.steps_edit.setMaximumHeight(90)
-        root.addWidget(self.steps_edit)
-
-        shot_row = QHBoxLayout()
-        shot_row.addWidget(QLabel(_tr("Screenshot:")))
-        capture_btn = QPushButton(_tr("Capture Window"))
-        capture_btn.clicked.connect(self._capture)
-        shot_row.addWidget(capture_btn)
-        save_btn = QPushButton(_tr("Save Screenshot…"))
-        save_btn.clicked.connect(self._save_screenshot)
-        shot_row.addWidget(save_btn)
-        copy_img_btn = QPushButton(_tr("Copy Screenshot"))
-        copy_img_btn.clicked.connect(self._copy_screenshot)
-        shot_row.addWidget(copy_img_btn)
-        shot_row.addStretch(1)
-        root.addLayout(shot_row)
-
-        self.preview = QLabel(_tr("No screenshot captured."))
-        self.preview.setAlignment(Qt.AlignCenter)
-        self.preview.setMinimumHeight(160)
-        self.preview.setStyleSheet("border: 1px solid palette(mid); border-radius: 8px;")
-        root.addWidget(self.preview)
-
-        self.path_label = QLabel("")
-        self.path_label.setWordWrap(True)
-        self.path_label.setStyleSheet("color: #888; font-size: 11px;")
-        root.addWidget(self.path_label)
-
-        log_label = QLabel(_tr("Log: {0}").format(get_log_path()))
-        log_label.setWordWrap(True)
-        log_label.setStyleSheet("color: #888; font-size: 11px;")
-        root.addWidget(log_label)
-
-        buttons = QHBoxLayout()
-        buttons.addStretch(1)
-        copy_btn = QPushButton(_tr("Copy Report"))
-        copy_btn.setToolTip(_tr("Copy the full report text to the clipboard."))
-        copy_btn.clicked.connect(self._copy_report)
-        buttons.addWidget(copy_btn)
-        send_btn = QPushButton(_tr("Report on GitHub"))
-        send_btn.setToolTip(_tr("Copy the report and open a pre-filled GitHub issue in your browser."))
-        send_btn.setDefault(True)
-        send_btn.clicked.connect(self._send)
-        buttons.addWidget(send_btn)
-        close_btn = QPushButton(_tr("Close"))
-        close_btn.clicked.connect(self.reject)
-        buttons.addWidget(close_btn)
-        root.addLayout(buttons)
-
-        try:
-            self.setStyleSheet(t("confirm_dialog") + t("summary_dialog"))
-        except Exception:
-            pass
+    def _retheme(self):
+        self.apply_theme()
 
     def _target_window(self):
         w = self.parentWidget()
@@ -205,16 +207,11 @@ class BugReportDialog(QDialog):
             self.raise_()
             self.activateWindow()
         if pix.isNull():
-            QMessageBox.warning(self, self.windowTitle(), _tr("Could not capture the window."))
+            QMessageBox.warning(self._widget_parent, self.windowTitle(), _tr("Could not capture the window."))
             return
         self._screenshot = pix
         self._screenshot_path = self._write_temp(pix)
-        w = max(1, self.preview.width() - 4)
-        h = max(1, self.preview.height() - 4)
-        scaled = pix.scaled(w, h, Qt.KeepAspectRatio, Qt.SmoothTransformation)
-        self.preview.setPixmap(scaled)
-        if self._screenshot_path:
-            self.path_label.setText(_tr("Saved: {0}").format(self._screenshot_path))
+        self._controller.refresh()
         try:
             QGuiApplication.clipboard().setPixmap(pix)
         except Exception:
@@ -233,7 +230,7 @@ class BugReportDialog(QDialog):
 
     def _save_screenshot(self):
         if self._screenshot is None or self._screenshot.isNull():
-            QMessageBox.information(self, self.windowTitle(), _tr("Capture a screenshot first."))
+            QMessageBox.information(self._widget_parent, self.windowTitle(), _tr("Capture a screenshot first."))
             return
         path, _ = QFileDialog.getSaveFileName(
             self, _tr("Save Screenshot"), self._screenshot_path or "screenshot.png",
@@ -242,29 +239,25 @@ class BugReportDialog(QDialog):
             return
         if self._screenshot.save(path, "PNG"):
             self._screenshot_path = path
-            self.path_label.setText(_tr("Saved: {0}").format(path))
+            self._controller.refresh()
         else:
-            QMessageBox.warning(self, self.windowTitle(), _tr("Could not save the screenshot."))
+            QMessageBox.warning(self._widget_parent, self.windowTitle(), _tr("Could not save the screenshot."))
 
     def _copy_screenshot(self):
         if self._screenshot is None or self._screenshot.isNull():
-            QMessageBox.information(self, self.windowTitle(), _tr("Capture a screenshot first."))
+            QMessageBox.information(self._widget_parent, self.windowTitle(), _tr("Capture a screenshot first."))
             return
         QGuiApplication.clipboard().setPixmap(self._screenshot)
 
-    def _build_body(self) -> str:
-        return build_report_body(
-            self.title_edit.text(),
-            self.desc_edit.toPlainText(),
-            self.steps_edit.toPlainText(),
-            self._screenshot_path,
-        )
+    def _build_body(self, title: str, description: str, steps: str) -> str:
+        return build_report_body(title, description, steps, self._screenshot_path)
 
-    def _copy_report(self):
-        QGuiApplication.clipboard().setText(self._build_body())
+    def _copy_report(self, title: str, description: str, steps: str):
+        QGuiApplication.clipboard().setText(
+            self._build_body(title, description, steps))
 
-    def _send(self):
-        body = self._build_body()
+    def _send(self, title: str, description: str, steps: str):
+        body = self._build_body(title, description, steps)
         QGuiApplication.clipboard().setText(body)
-        url = build_issues_url(self.title_edit.text(), body)
+        url = build_issues_url(title, body)
         QDesktopServices.openUrl(QUrl(url))

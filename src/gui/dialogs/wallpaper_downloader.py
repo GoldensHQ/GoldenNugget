@@ -1,11 +1,10 @@
 """Wallpaper downloader dialog for the PosterBoard page (QML version).
 
-Renders ``src/gui/qml/wallpaper_downloader.qml`` through a ``QQuickWidget``
-hosted in a ``QDialog``, with a Python ``QObject`` controller and a
-``QAbstractListModel`` providing the catalog. All catalog/preview/download
-logic lives here; the QML file is only the view.
+Renders ``src/gui/qml/wallpaper_downloader.qml`` through a ``QmlWindow``
+(a ``QQuickView``), with a Python ``QObject``
+controller and a ``QAbstractListModel`` providing the catalog. All
+catalog/preview/download logic lives here; the QML file is only the view.
 """
-# QML-MIGRATION (host to be rewritten): content is QML; the QtWidgets host/chrome -> QtQuick/QML. See docs/QML_MIGRATION.md.
 
 
 import collections
@@ -27,9 +26,8 @@ from PySide6.QtCore import (
     Slot,
 )
 from PySide6.QtNetwork import QNetworkAccessManager, QNetworkReply, QNetworkRequest
-from PySide6.QtQuickWidgets import QQuickWidget
-from PySide6.QtWidgets import QDialog, QVBoxLayout
 
+from src.gui.qml_support import QmlWindow
 from src.gui.theme import ColorThemeManager
 from src.tweaks.tweaks import TweakID, tweaks
 from src.utils.paths import app_data_dir
@@ -511,42 +509,37 @@ class _WallpaperController(QObject):
             reply.finished.connect(lambda r=reply, i=index, p=path: self._on_preview_reply(r, i, p))
 
 
-class WallpaperDownloaderDialog(QDialog):
+class WallpaperDownloaderDialog(QmlWindow):
     def __init__(self, window, parent=None):
-        super().__init__(parent)
         self.window = window
-        self.setWindowTitle(QCoreApplication.translate("Nugget", "Download Wallpapers"))
-        self.setModal(True)
-        self.resize(760, 780)
-
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-
-        self._quick = QQuickWidget(self)
-        self._quick.setResizeMode(QQuickWidget.SizeRootObjectToView)
-        layout.addWidget(self._quick)
-
-        self._controller = _WallpaperController(self, self)
+        self._controller = _WallpaperController(self)
         self._model = self._controller.model()
-
-        ctx = self._quick.rootContext()
         c = ColorThemeManager.instance().colors
-        ctx.setContextProperty("themeBgElevated", c.bg_elevated)
-        ctx.setContextProperty("themeTextSecondary", c.text_secondary)
-        ctx.setContextProperty("themeBgSecondary", c.bg_secondary)
-        ctx.setContextProperty("themeTextPrimary", c.text_primary)
-        ctx.setContextProperty("controller", self._controller)
-        ctx.setContextProperty("wallpaperModel", self._model)
-
-        qml_path = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "qml", "wallpaper_downloader.qml"))
-        self._quick.setSource(QUrl.fromLocalFile(qml_path))
-
+        super().__init__(
+            "wallpaper_downloader.qml",
+            {
+                "themeBgElevated": c.bg_elevated,
+                "themeTextSecondary": c.text_secondary,
+                "themeBgSecondary": c.bg_secondary,
+                "themeTextPrimary": c.text_primary,
+                "controller": self._controller,
+                "wallpaperModel": self._model,
+            },
+            parent=parent,
+            title=QCoreApplication.translate("Nugget", "Download Wallpapers"),
+            modal=True,
+            size=(760, 780),
+            clear_color="bg_primary",
+        )
+        self._quick = self
         ColorThemeManager.instance().theme_changed.connect(self._retheme)
 
     def _retheme(self):
         c = ColorThemeManager.instance().colors
-        ctx = self._quick.rootContext()
-        ctx.setContextProperty("themeBgElevated", c.bg_elevated)
-        ctx.setContextProperty("themeTextSecondary", c.text_secondary)
-        ctx.setContextProperty("themeBgSecondary", c.bg_secondary)
-        ctx.setContextProperty("themeTextPrimary", c.text_primary)
+        self.set_properties({
+            "themeBgElevated": c.bg_elevated,
+            "themeTextSecondary": c.text_secondary,
+            "themeBgSecondary": c.bg_secondary,
+            "themeTextPrimary": c.text_primary,
+        })
+        self.apply_theme()

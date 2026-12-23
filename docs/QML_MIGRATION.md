@@ -25,91 +25,94 @@ vendored `awesomeui/` package (see below).
 | `QML` | Already QtQuick/QML. Done. |
 | `GLUE` | QtWidgets is only used for app bootstrap, the tray icon, native `QMessageBox`/`QFileDialog` prompts, clipboard or thread-worker dialogs. Not a page; no marker. |
 
-Current snapshot: **48 `REWRITE`**, **21 `HOST`**, **11 QML views**, **25 vendored
+Current snapshot: **1 `REWRITE`**, **12 `HOST`**, **73 QML views**, **25 vendored
 awesomeUI widget modules**, and the QtWidgets glue listed below.
 
 ## Shell / window layer
 
 | Module | Status | Notes |
 |---|---|---|
-| `src/gui/main_window.py` | `REWRITE` | `QMainWindow` shell, page stack, lazy pages, chrome install. |
-| `src/gui/main_window_mixins.py` | `REWRITE` | Device bar, settings/apply mixins, `QMessageBox` alerts. |
-| `src/gui/experience.py` | `REWRITE` | `LiquidExperience`: nav bar, workspace panel, dock frames, glass panels. |
-| `src/gui/window_chrome.py` | `REWRITE` | Frameless title strip, caption buttons, drag/resize edges, rounded-corner mask. |
-| `src/gui/loading_screen.py` | `REWRITE` | `LoadingOverlay` widget. |
-| `src/gui/crash_ui.py` | `REWRITE` | `CrashDialog` + the `QApplication` subclass that presents it. |
+| `src/gui/main_window.py` | `HOST` | `QMainWindow` shell, page stack, lazy pages, chrome install. |
+| `src/gui/main_window_mixins.py` | `HOST` | Device bar, settings/apply mixins, `QMessageBox` alerts. |
+| `src/gui/experience.py` | `HOST` | `LiquidExperience`: nav bar, workspace panel, dock frames, glass panels. |
+| `src/gui/window_chrome.py` | `HOST` | Frameless title strip, caption buttons, drag/resize edges, rounded-corner mask. |
+| `src/gui/loading_screen.py` | `HOST` | `LoadingOverlay` widget hosting `loading_overlay.qml`. |
+| `src/gui/crash_ui.py` | `QML` | `CrashDialog` is a `QQuickView` (`crash_dialog.qml`); the `QApplication` presenter is bootstrap glue. |
+
+`src/gui/page_stack.py` is the transitional single-scene stack: one
+`QQuickWidget` holds every migrated page as a QML item, and the legacy widget
+stack inside it is deleted once the last page is ported.
 
 ## Pages (`src/gui/ios`)
 
 | Module | Status | Notes |
 |---|---|---|
-| `home.py` | `REWRITE` | `IOSHomePage`: device selector, feature tile grid, preset banner. |
-| `apply.py` | `REWRITE` | `IOSApplyPage`. |
-| `catalog.py` | `REWRITE` | `IOSCatalogPage` embedding `CatalogDialog`. |
-| `connect_placeholder.py` | `REWRITE` | `ConnectDevicePlaceholder`. |
-| `passcode_theme.py` | `REWRITE` | `IOSPasscodeThemePage`. |
-| `presets.py` | `REWRITE` | `IOSPresetsPage` (list, import/export, selection). |
-| `support_panel.py` | `REWRITE` | Contributor credit and community links. |
-| `device_twin.py` | `REWRITE` | `DeviceTwinView`. |
-| `device_details.py` | `REWRITE` | Battery indicator and device details. |
-| `device_preview.py` | `REWRITE` | `DevicePreview` (`QLabel`). |
-| `risk_panel.py` | `REWRITE` | `RiskPanel`. |
-| `operation_result.py` | `REWRITE` | `OperationResultCard`. |
-| `restore_progress.py` | `REWRITE` | `RestoreProgressCard`. |
-| `find_my_warning.py` | `REWRITE` | `FindMyWarningCard`. |
-| `control_guide.py` | `REWRITE` | `ControlGuideCard`. |
-| `feature_news.py` | `REWRITE` | Badge/`control_title` helpers on widget layouts. |
-| `nugget_logo.py` | `REWRITE` | `NuggetLogo` (`QLabel`). |
-| `viewport_rows.py` | `REWRITE` | Viewport-based row helpers for widget lists. |
-| `components.py` | `REWRITE` | Shared input/summary dialogs and compatibility exports. |
-| `preset_menu.py` | `REWRITE` | `PresetPopup` child panel and the shared preset action helpers. |
-| `settings.py` | `HOST` | Page shell + `SettingsListView` (QML); remaining dialogs and chrome. |
-| `settings_qml.py` | `HOST` | `QQuickWidget` host for `settings_list.qml`. |
-| `tweaks.py` | `HOST` | Page + section pages hosting the QML tweak list. |
-| `tweaks_qml.py` | `HOST` | `QQuickWidget` host for `tweak_list.qml` plus the guide card. |
-| `daemons.py` | `HOST` | Thin page wrapper over `QmlDaemonsContent`. |
-| `daemons_qml.py` | `HOST` | Master switch/search + `ControlListView`; QtWidgets dialogs. |
-| `statusbar.py` | `HOST` | Thin page wrapper over `QmlStatusBarContent`. |
-| `statusbar_qml.py` | `HOST` | Status bar rows via `ControlListView`; QtWidgets dialogs. |
-| `templates.py` | `HOST` | Page + QML template list; QtWidgets dialogs. |
-| `templates_qml.py` | `HOST` | `QQuickWidget` host for `template_list.qml`. |
-| `supervision.py` | `HOST` | Page + QML supervision list; QtWidgets dialogs. |
-| `supervision_qml.py` | `HOST` | `QQuickWidget` host for `supervision_list.qml`. |
-| `icon_themes.py` | `HOST` | Page + `QDialog` hosts around the QML icon-theme page and Add Icon form. |
-| `icon_themes_qml.py` | `HOST` | `QQuickWidget` host for `icon_themes_page.qml` + shared palette. |
-| `posterboard.py` | `HOST` | Page chrome/tabs/dialogs + QML tendie list and preferences. |
-| `posterboard_prefs_qml.py` | `HOST` | `ControlListView` host plus choice/color dialogs. |
-| `posterboard_qml.py` | `HOST` | `QQuickWidget` host for `posterboard_tendies.qml`. |
+| `home.py` | `QML` | `IOSHomePage`: device selector, feature tile grid, preset banner. |
+| `apply.py` | `QML` | `IOSApplyPage`. |
+| `catalog.py` | `QML` | `IOSCatalogPage` widget embedding the QML-backed `CatalogDialog` (embedded mode). |
+| `connect_placeholder.py` | `HOST` | `ConnectDevicePlaceholder` around `connect_placeholder.qml`. |
+| `passcode_theme.py` | `QML` | `IOSPasscodeThemePage`. |
+| `presets.py` | `QML` | `IOSPresetsPage` (`presets.qml`) with a Python controller and list model. |
+| `support_panel.py` | `QML` | `SupportPanel` + `CommunityLinks` in QML; credit/avatar models stay in Python. |
+| `device_twin.py` | `QML` | `DeviceTwinDialog` (`device_twin_dialog.qml`) on a `QmlWindow`. |
+| `device_details.py` | `QML` | Storage/battery metrics in `device_details.qml`. |
+| `device_preview.py` | `QML` | `DevicePreview` around `device_preview.qml`; the device fetch worker stays in Python. |
+| `risk_panel.py` | `HOST` | `RiskPanel` around `risk_panel.qml`. |
+| `operation_result.py` | `QML` | `OperationResultCard` around `operation_result.qml`. |
+| `restore_progress.py` | `QML` | `RestoreProgressCard` around `restore_progress.qml`; stage/status state machine and widget proxies stay in Python. |
+| `find_my_warning.py` | `QML` | `FindMyWarningCard` around `find_my_warning.qml`. |
+| `control_guide.py` | `HOST` | `ControlGuideCard` around `control_guide.qml`. |
+| `feature_news.py` | `HOST` | `NewBadge` around `new_badge.qml`; `control_title` helper. |
+| `nugget_logo.py` | `QML` | `NuggetLogo` around `nugget_logo.qml`. |
+| `components.py` | `REWRITE` | Shared input dialogs (QtWidgets) and compatibility exports; `IOSSummaryDialog` is QML (`apply_summary.qml`). |
+| `preset_menu.py` | `QML` | `PresetPopup` child panel and the shared preset action helpers. |
+| `settings.py` | `QML` | Page shell + `SettingsListView` (QML); remaining dialogs and chrome. |
+| `settings_qml.py` | `QML` | `QQuickWidget` host for `settings_list.qml`. |
+| `tweaks.py` | `QML` | Page + section pages hosting the QML tweak list. |
+| `tweaks_qml.py` | `QML` | `QQuickWidget` host for `tweak_list.qml` plus the guide card. |
+| `daemons.py` | `QML` | Thin page wrapper over `QmlDaemonsContent`. |
+| `daemons_qml.py` | `QML` | Master switch/search + `ControlListView`; QtWidgets dialogs. |
+| `statusbar.py` | `QML` | Thin page wrapper over `QmlStatusBarContent`. |
+| `statusbar_qml.py` | `QML` | Status bar rows via `ControlListView`; QtWidgets dialogs. |
+| `templates.py` | `QML` | Page + QML template list; QtWidgets dialogs. |
+| `templates_qml.py` | `QML` | `QQuickWidget` host for `template_list.qml`. |
+| `supervision.py` | `QML` | Page + QML supervision list; QtWidgets dialogs. |
+| `supervision_qml.py` | `QML` | `QQuickWidget` host for `supervision_list.qml`. |
+| `icon_themes.py` | `QML` | Page + `QDialog` hosts around the QML icon-theme page and Add Icon form. |
+| `icon_themes_qml.py` | `QML` | `QQuickWidget` host for `icon_themes_page.qml` + shared palette. |
+| `posterboard.py` | `QML` | Page chrome/tabs/dialogs + QML tendie list and preferences. |
+| `posterboard_prefs_qml.py` | `QML` | `ControlListView` host plus choice/color dialogs. |
+| `posterboard_qml.py` | `QML` | `QQuickWidget` host for `posterboard_tendies.qml`. |
 | `control_list_view.py` | `HOST` | Shared `QQuickWidget` host for `control_list.qml`. |
 
 ## Dialogs (`src/gui/dialogs`)
 
 | Module | Status | Notes |
 |---|---|---|
-| `app_list_dialog.py` | `HOST` | `QDialog` host around `app_list_dialog.qml`; model, controller and device fetch stay in Python. |
-| `apply_preview.py` | `REWRITE` | `ApplyPreviewDialog` (`QTreeWidget`). |
-| `bug_report_dialog.py` | `REWRITE` | `BugReportDialog`. |
-| `confirmation.py` | `REWRITE` | `ConfirmationDialog` (base of `update_dialog.py`). |
-| `data_migration.py` | `REWRITE` | `DataMigrationDialog`. |
-| `device_support.py` | `REWRITE` | `DeviceSupportDialog`. |
-| `device_twin.py` | `REWRITE` | `DeviceTwinDialog`. |
-| `diagnostics.py` | `REWRITE` | `DiagnosticsDialog`. |
-| `dialogs.py` | `REWRITE` | `PBHelpDialog`, `AboutProgramDialog`. |
-| `file_task.py` | `REWRITE` | `_FileTaskDialog`. |
-| `icon_pack_downloader.py` | `REWRITE` | `IconPackDownloaderDialog` + `_ThemeCard`. |
-| `linux_deps_dialog.py` | `REWRITE` | Dependency install UI + `_ProgressDialog`. |
-| `log_viewer.py` | `REWRITE` | `LogViewerDialog`. |
-| `pb_dialog.py` | `REWRITE` | `PosterBoardDBWizard` (`QWizard`). |
-| `preset_catalog.py` | `REWRITE` | `CatalogDialog`. |
-| `preset_partial_export.py` | `REWRITE` | `PartialExportDialog`. |
-| `reset_dialog.py` | `REWRITE` | `ResetDialog`. |
-| `share_preset.py` | `REWRITE` | `_ThemedDialog` and the share/import UI. |
-| `tendie_preview_dialog.py` | `REWRITE` | `TendiePreviewDialog`. |
-| `tweak_info.py` | `REWRITE` | `TweakInfoDialog`. |
-| `wallpaper_validation.py` | `REWRITE` | `WallpaperValidationDialog`. |
-| `whats_new.py` | `REWRITE` | `WhatsNewDialog`. |
-| `mobile_helper_dialog.py` | `HOST` | `IOSMobileHelperPage` (`QWidget`) around the QML helper view. |
-| `wallpaper_downloader.py` | `HOST` | `QDialog` host around `wallpaper_downloader.qml`. |
+| `app_list_dialog.py` | `QML` | `AppListExportDialog` (`app_list_dialog.qml`) on a `QmlWindow`; model, controller and device fetch stay in Python. |
+| `apply_preview.py` | `QML` | `ApplyPreviewDialog` (`apply_preview.qml`) on a `QmlWindow`; no QtWidgets host. |
+| `bug_report_dialog.py` | `QML` | `BugReportDialog` (`bug_report_dialog.qml`) on a `QmlWindow`; native file/message prompts remain. |
+| `confirmation.py` | `QML` | `ConfirmationDialog` (`confirmation_dialog.qml`; base of `update_dialog.py`). |
+| `data_migration.py` | `QML` | `DataMigrationDialog` (`data_migration.qml`) on a `QmlWindow`; the move itself stays Qt-free. |
+| `device_support.py` | `QML` | `DeviceSupportDialog` (`device_support.qml`) on a `QmlWindow`. |
+| `device_twin.py` | `QML` | `DeviceTwinDialog` (`device_twin_dialog.qml`) on a `QmlWindow`. |
+| `diagnostics.py` | `QML` | `DiagnosticsDialog` (`diagnostics.qml`) on a `QmlWindow`; native file/message prompts remain. |
+| `dialogs.py` | `QML` | `PBHelpDialog` (`pb_help.qml`) and `AboutProgramDialog` (`about_dialog.qml`) on `QmlWindow`s. |
+| `file_task.py` | `QML` | `_FileTaskDialog` (`file_task.qml`) on a `QmlWindow`; the worker stays in Python. |
+| `icon_pack_downloader.py` | `QML` | `IconPackDownloaderDialog` (`icon_pack_downloader.qml`) on a `QmlWindow`; preview/download logic stays in Python. |
+| `linux_deps_dialog.py` | `QML` | Dependency install UI (`linux_deps_dialog.qml`) on a `QmlWindow`; native password/message prompts remain. |
+| `log_viewer.py` | `QML` | `LogViewerDialog` (`log_viewer.qml`) on a `QmlWindow`; tail/filter logic stays in Python. |
+| `pb_dialog.py` | `QML` | `PosterBoardDBWizard` (`pb_dialog.qml`) on a `QmlWindow`; native message prompts remain. |
+| `preset_catalog.py` | `QML` | `CatalogDialog`. |
+| `preset_partial_export.py` | `QML` | `PartialExportDialog` (`preset_partial_export.qml`) on a `QmlWindow`. |
+| `reset_dialog.py` | `QML` | `ResetDialog` (`reset_dialog.qml`) on a `QmlWindow`. |
+| `share_preset.py` | `QML` | `ShareCodeDialog`/`ImportCodeDialog` on `QmlWindow`s; native file/message prompts remain. |
+| `tendie_preview_dialog.py` | `HOST` | `TendiePreviewDialog`. |
+| `tweak_info.py` | `QML` | `TweakInfoDialog` (`tweak_info.qml`) on a `QmlWindow`. |
+| `wallpaper_validation.py` | `QML` | `WallpaperValidationDialog` (`wallpaper_validation.qml`) on a `QmlWindow`; native prompts remain. |
+| `whats_new.py` | `QML` | `WhatsNewDialog` (`whats_new_dialog.qml`) on a `QmlWindow`. |
+| `mobile_helper_dialog.py` | `QML` | `IOSMobileHelperPage` (`QWidget`) around the QML helper view. |
+| `wallpaper_downloader.py` | `QML` | `WallpaperDownloaderDialog` (`wallpaper_downloader.qml`) on a `QmlWindow`. |
 
 `src/gui/dialogs/update_dialog.py` has no QtWidgets import of its own: it
 inherits `ConfirmationDialog`, so it migrates together with `confirmation.py`.
@@ -118,7 +121,7 @@ inherits `ConfirmationDialog`, so it migrates together with `confirmation.py`.
 
 | Module | Status | Notes |
 |---|---|---|
-| `src/gui/theme/accent_picker.py` | `REWRITE` | `AccentPicker` widget (row of preset buttons). |
+| `src/gui/theme/accent_picker.py` | `QML` | `AccentPicker` around `accent_picker.qml`. |
 | `src/gui/widgets.py` | adapter | No QtWidgets import; binds the vendored awesomeUI widgets to the theme. Follows awesomeUI. |
 | `src/gui/theme/styles.py` | `GLUE` | QSS templates for QtWidgets; retires with the migration. |
 | `src/gui/theme/theme_manager.py` | `GLUE` | Builds the native `QPalette`; retires with the migration. |
@@ -127,17 +130,82 @@ inherits `ConfirmationDialog`, so it migrates together with `confirmation.py`.
 
 | File | Used by |
 |---|---|
-| `settings_list.qml` | `settings_qml.py` |
-| `tweak_list.qml` | `tweaks_qml.py` |
-| `control_list.qml` | `control_list_view.py` (daemons, status bar, PosterBoard prefs) |
-| `template_list.qml` | `templates_qml.py` |
-| `supervision_list.qml` | `supervision_qml.py` |
-| `icon_themes_page.qml` | `icon_themes_qml.py` |
-| `icon_theme_dialog.qml` | `icon_themes.py` (`IconThemeDialog`) |
-| `app_list_dialog.qml` | `app_list_dialog.py` (`AppListExportDialog`) |
-| `posterboard_tendies.qml` | `posterboard_qml.py` |
-| `mobile_helper.qml` | `mobile_helper_dialog.py` |
-| `wallpaper_downloader.qml` | `wallpaper_downloader.py` |
+| `GlassCard.qml` | shared QML component (Liquid Glass card surface: tint, sheen, rim, pointer highlight) |
+| `SegmentedFilter.qml` | shared QML component (the QML port of the legacy QtWidgets `IOSSegmentedFilter`; used by the tweaks, daemons and PosterBoard pages) |
+| `SmoothWheel.qml` | shared QML component |
+| `SupportAvatar.qml` | shared QML component |
+| `about_dialog.qml` | `dialogs/dialogs.py` |
+| `accent_picker.qml` | `theme/accent_picker.py` |
+| `app_list_dialog.qml` | `dialogs/app_list_dialog.py` |
+| `apply_page.qml` | `ios/apply.py` |
+| `apply_preview.qml` | `dialogs/apply_preview.py` |
+| `apply_summary.qml` | `ios/components.py` |
+| `bug_report_dialog.qml` | `dialogs/bug_report_dialog.py` |
+| `community_links.qml` | `ios/support_panel.py` |
+| `confirmation_dialog.qml` | `dialogs/confirmation.py` |
+| `connect_placeholder.qml` | `ios/connect_placeholder.py` |
+| `control_guide.qml` | `ios/control_guide.py` |
+| `control_list.qml` | `ios/control_list_view.py`, `ios/daemons_qml.py`, `ios/posterboard.py`, `ios/posterboard_prefs_qml.py`, `ios/statusbar_qml.py` |
+| `crash_dialog.qml` | `crash_ui.py` |
+| `daemons_page.qml` | `ios/daemons.py`, `ios/daemons_qml.py` |
+| `data_migration.qml` | `dialogs/data_migration.py` |
+| `device_details.qml` | `ios/device_details.py` |
+| `device_preview.qml` | `ios/device_preview.py` |
+| `device_support.qml` | `dialogs/device_support.py` |
+| `device_twin.qml` | `ios/device_twin.py` |
+| `device_twin_dialog.qml` | `dialogs/device_twin.py` |
+| `diagnostics.qml` | `dialogs/diagnostics.py` |
+| `experience_device_pill.qml` | `experience.py` |
+| `experience_update_border.qml` | `experience.py` |
+| `file_task.qml` | `dialogs/file_task.py` |
+| `find_my_warning.qml` | `ios/find_my_warning.py` |
+| `home_cards.qml` | `ios/home.py` |
+| `icon_pack_downloader.qml` | `dialogs/icon_pack_downloader.py` |
+| `icon_theme_dialog.qml` | `ios/icon_themes.py` |
+| `icon_themes_page.qml` | `ios/icon_themes.py`, `ios/icon_themes_qml.py` |
+| `import_code_dialog.qml` | `dialogs/share_preset.py` |
+| `linux_deps_dialog.qml` | `dialogs/linux_deps_dialog.py` |
+| `loading_overlay.qml` | `loading_screen.py` |
+| `log_viewer.qml` | `dialogs/log_viewer.py` |
+| `mobile_helper.qml` | `dialogs/mobile_helper_dialog.py` |
+| `new_badge.qml` | `ios/feature_news.py` |
+| `nugget_logo.qml` | `ios/nugget_logo.py` |
+| `operation_result.qml` | `ios/operation_result.py` |
+| `page_loading.qml` | `main_window.py` |
+| `pb_dialog.qml` | `dialogs/pb_dialog.py` |
+| `pb_help.qml` | `dialogs/dialogs.py` |
+| `posterboard_page.qml` | `ios/posterboard.py` |
+| `posterboard_prefs.qml` | `ios/posterboard.py`, `ios/posterboard_prefs_qml.py` |
+| `posterboard_reset_dialog.qml` | `ios/posterboard.py` |
+| `posterboard_tendies.qml` | `ios/posterboard.py`, `ios/posterboard_qml.py` |
+| `posterboard_video.qml` | `ios/posterboard.py` |
+| `preset_catalog.qml` | `dialogs/preset_catalog.py` |
+| `preset_partial_export.qml` | `dialogs/preset_partial_export.py` |
+| `presets.qml` | `ios/presets.py` |
+| `progress_dialog.qml` | `main_window_mixins.py` |
+| `reset_dialog.qml` | `dialogs/reset_dialog.py`, `ios/posterboard.py` |
+| `restore_progress.qml` | `ios/restore_progress.py` |
+| `risk_panel.qml` | `ios/risk_panel.py` |
+| `settings_list.qml` | `ios/settings.py`, `ios/settings_model.py`, `ios/settings_qml.py` |
+| `share_preset.qml` | `dialogs/share_preset.py` |
+| `shell_message.qml` | `main_window_mixins.py` |
+| `statusbar_choice_dialog.qml` | `ios/statusbar_qml.py` |
+| `statusbar_page.qml` | `ios/statusbar.py`, `ios/statusbar_qml.py` |
+| `statusbar_value_editor.qml` | `ios/statusbar_qml.py` |
+| `submit_preset.qml` | `dialogs/preset_catalog.py` |
+| `supervision_list.qml` | `ios/supervision.py`, `ios/supervision_model.py`, `ios/supervision_qml.py` |
+| `supervision_text_prompt.qml` | `ios/supervision.py` |
+| `support_panel.qml` | `ios/support_panel.py` |
+| `template_list.qml` | `ios/templates.py`, `ios/templates_model.py`, `ios/templates_qml.py` |
+| `templates_color_picker.qml` | `ios/templates.py` |
+| `tendie_preview.qml` | `dialogs/tendie_preview_dialog.py` |
+| `tweak_info.qml` | `dialogs/tweak_info.py` |
+| `tweak_list.qml` | `ios/control_model.py`, `ios/tweaks_qml.py` |
+| `wallpaper_downloader.qml` | `crash_ui.py`, `dialogs/wallpaper_downloader.py` |
+| `wallpaper_validation.qml` | `dialogs/wallpaper_validation.py` |
+| `whats_new_dialog.qml` | `dialogs/whats_new.py` |
+| `window_chrome.qml` | `window_chrome.py` |
+| `page_stack.qml` | `page_stack.py` (root of the single QML page stack) |
 
 Their Python models/controllers (`settings_model.py`, `tweaks_model.py`,
 `control_model.py`, `templates_model.py`, `supervision_model.py`, …) stay

@@ -4,8 +4,11 @@ Every action (``load_preset_flow`` and friends) takes a preset **name** and is
 the single implementation of what a preset action does: confirm dialogs,
 safety-rule warnings and restart. The Settings and Presets pages call into
 them, so the two entry points can never drift apart.
+
+The module owns no view: its dialogs come from the QML views in
+``src/gui/qml`` (confirmation, partial export, file task), and only the
+native file/message prompts of the flows stay QtWidgets.
 """
-# QML-MIGRATION (to be rewritten): QtWidgets UI -> QtQuick/QML. See docs/QML_MIGRATION.md.
 
 
 import os
@@ -13,7 +16,7 @@ import sys
 from typing import Optional
 
 from PySide6.QtCore import QCoreApplication
-from PySide6.QtWidgets import QDialog, QFileDialog, QMessageBox
+from PySide6.QtWidgets import QFileDialog, QMessageBox
 
 from src.controllers import preset_format as preset_files
 from src.controllers.hotload import HotLoad
@@ -280,7 +283,7 @@ def partial_export_preset_flow(parent, pm: PresetManager, name: str) -> bool:
         return False
     from src.gui.dialogs.preset_partial_export import PartialExportDialog
     dialog = PartialExportDialog(parent=parent)
-    if dialog.exec() != QDialog.DialogCode.Accepted:
+    if dialog.exec() != 1:  # QDialog.Accepted
         return False
     selected = dialog.selected_tweaks()
     if not selected:

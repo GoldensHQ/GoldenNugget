@@ -1,41 +1,79 @@
 """Inline, cancellable Find My wait for the active restore worker."""
-# QML-MIGRATION (to be rewritten): QtWidgets UI -> QtQuick/QML. See docs/QML_MIGRATION.md.
 
-from PySide6.QtCore import Qt, QTimer
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout
+from PySide6.QtCore import Property, QObject, QTimer, Signal, Slot
 
-from awesomeui.liquid.controls import LiquidCard
 from src.devicemanagement.device_capabilities import device_text
-from src.gui.theme import ColorThemeManager, t, theme_pixmap
+from src.gui.qml_support import QmlPage
 
 
-class FindMyWarningCard(LiquidCard):
+class _FindMyController(QObject):
+    changed = Signal()
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._title = self.tr_title()
+        self._description = ""
+        self._check_status = ""
+        self._cancel_text = self.tr_cancel_apply()
+        self._cancel_enabled = True
+
+    @staticmethod
+    def tr_title():
+        from PySide6.QtCore import QCoreApplication
+        return QCoreApplication.translate("FindMyWarningCard", "Turn off Find My to continue")
+
+    @staticmethod
+    def tr_cancel_apply():
+        from PySide6.QtCore import QCoreApplication
+        return QCoreApplication.translate("FindMyWarningCard", "Cancel apply")
+
+    @Property(str, notify=changed)
+    def title(self):
+        return self._title
+
+    @Property(str, notify=changed)
+    def description(self):
+        return self._description
+
+    @Property(str, notify=changed)
+    def checkStatus(self):
+        return self._check_status
+
+    @Property(str, notify=changed)
+    def cancelText(self):
+        return self._cancel_text
+
+    @Property(bool, notify=changed)
+    def cancelEnabled(self):
+        return self._cancel_enabled
+
+    def update(self, description, check_status, cancel_text, cancel_enabled):
+        self._description = description
+        self._check_status = check_status
+        self._cancel_text = cancel_text
+        self._cancel_enabled = cancel_enabled
+        self.changed.emit()
+
+    @Slot()
+    def cancel(self):
+        owner = self.parent()
+        if owner is not None:
+            owner._cancel()
+
+
+class FindMyWarningCard(QmlPage):
     def __init__(self, window, parent=None):
         self._content_ready = False
-        super().__init__(parent)
         self.window = window
         self._control = None
-        row = QHBoxLayout(self)
-        row.setContentsMargins(16, 14, 16, 14)
-        row.setSpacing(12)
-        self.icon = QLabel(self)
-        self.icon.setFixedSize(30, 30)
-        row.addWidget(self.icon, 0, Qt.AlignTop)
-        text = QVBoxLayout()
-        text.setSpacing(5)
-        self.title = QLabel(self.tr("Turn off Find My to continue"), self)
-        self.title.setWordWrap(True)
-        text.addWidget(self.title)
-        self.description = QLabel(self)
-        self.description.setWordWrap(True)
-        text.addWidget(self.description)
-        self.check_status = QLabel(self)
-        text.addWidget(self.check_status)
-        row.addLayout(text, 1)
-        self.cancel_button = QPushButton(self.tr("Cancel apply"), self)
-        self.cancel_button.setMinimumHeight(40)
-        self.cancel_button.clicked.connect(self._cancel)
-        row.addWidget(self.cancel_button, 0, Qt.AlignVCenter)
+        self._controller = _FindMyController()
+        super().__init__(
+            window.ios_pages.qml_engine(),
+            "find_my_warning.qml",
+            {"findMyController": self._controller},
+            parent=parent,
+            clear_color="bg_primary",
+        )
         self._timer = QTimer(self)
         self._timer.setInterval(150)
         self._timer.timeout.connect(self._sync)
@@ -51,23 +89,27 @@ class FindMyWarningCard(LiquidCard):
         self._sync() if busy else self.hide()
 
     def _sync(self):
+        from PySide6.QtCore import QCoreApplication
+        tr = lambda text: QCoreApplication.translate("FindMyWarningCard", text)
         cache_restore = getattr(self.window, "_cache_restore_in_progress", False)
         worker = getattr(self.window, "_cache_restore_thread" if cache_restore else "worker_thread", None)
         control = getattr(worker, "find_my_wait", None)
         active, checking, cancelled = control.snapshot() if control else (False, False, False)
         self._control = control
-        self.setVisible(active)
+        self.item.setVisible(active)
         if not active:
             return
-        self.description.setText(device_text(self.tr(
+        description = device_text(tr(
             "On your iPhone, open Settings → your name → Find My → Find My iPhone and turn it off. "
             "Keep it connected and unlocked. GoldenNugget will retry automatically. "
             "Cancelling stops this restore; your protective backup stays on this computer."),
-            self.window.device_manager.get_current_device_model()))
-        self.check_status.setText(self.tr("Cancelling…") if cancelled else
-                                  self.tr("Checking device…") if checking else self.tr("Waiting for Find My to be turned off…"))
-        self.cancel_button.setText(self.tr("Cancel restore") if cache_restore else self.tr("Cancel apply"))
-        self.cancel_button.setEnabled(not checking and not cancelled)
+            self.window.device_manager.get_current_device_model())
+        status = (tr("Cancelling…") if cancelled else
+                  tr("Checking device…") if checking else
+                  tr("Waiting for Find My to be turned off…"))
+        cancel_text = tr("Cancel restore") if cache_restore else tr("Cancel apply")
+        self._controller.update(
+            description, status, cancel_text, not checking and not cancelled)
         for page in (self.window.ios_apply, self.window.ios_home):
             page.progress_card.time_row.hide()
             page.progress_card.eta.clear()
@@ -78,12 +120,4 @@ class FindMyWarningCard(LiquidCard):
             self._sync()
 
     def _retheme(self):
-        super()._retheme()
-        if not self._content_ready:
-            return
-        colors = ColorThemeManager.instance().colors
-        self.icon.setPixmap(theme_pixmap(":/icon/find-my.svg", colors.warning, 30, self.devicePixelRatioF()))
-        self.title.setStyleSheet(f"color:{colors.warning}; font-size:16px; font-weight:600; background:transparent; border:none;")
-        self.description.setStyleSheet(f"color:{colors.text_primary}; font-size:13px; background:transparent; border:none;")
-        self.check_status.setStyleSheet(f"color:{colors.text_secondary}; font-size:12px; background:transparent; border:none;")
-        self.cancel_button.setStyleSheet(t("mini_button"))
+        self.apply_theme()

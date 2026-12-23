@@ -13,7 +13,6 @@ Release media: drop images/GIFs named ``<version>-*.png|.jpg|.gif|...`` into
 ``src/gui/whats_new/`` (see the README there); they ship with every packaged
 version and are shown under the bullets, GIFs animating.
 """
-# QML-MIGRATION (to be rewritten): QtWidgets UI -> QtQuick/QML. See docs/QML_MIGRATION.md.
 
 
 from __future__ import annotations
@@ -21,20 +20,18 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import QCoreApplication, QSize, Qt
-from PySide6.QtGui import QImageReader, QMovie, QPixmap
-from PySide6.QtWidgets import (
-    QDialog,
-    QFrame,
-    QHBoxLayout,
-    QLabel,
-    QPushButton,
-    QScrollArea,
-    QVBoxLayout,
+from PySide6.QtCore import (
+    Property,
+    QCoreApplication,
+    QObject,
+    QSize,
+    QUrl,
+    Signal,
+    Slot,
 )
+from PySide6.QtGui import QGuiApplication, QImageReader
 
-from awesomeui.liquid.controls import LiquidCard
-from src.gui.theme import ColorThemeManager, t, theme_pixmap
+from src.gui.qml_support import QmlWindow
 from src.gui.theme.theme_manager import connect_visible_theme
 from src.utils.i18n import QT_TRANSLATE_NOOP
 
@@ -56,7 +53,6 @@ _GENERIC = [
 
 _MEDIA_DIR = Path(__file__).resolve().parents[1] / "whats_new"
 _MEDIA_EXTS = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg"}
-_ICON_PATH = ":/icon/star-fill.svg"
 
 
 def _version_key(version: str) -> tuple[int, ...]:
@@ -131,138 +127,89 @@ def _scaled_size(max_w: int, max_h: int, width: int, height: int) -> QSize:
     return QSize(round(width * scale), round(height * scale))
 
 
-def _media_label(path: Path, dpr: float, max_w: int, max_h: int):
-    """One image/GIF as ``(label, display height, movie-or-None)``.
+class _WhatsNewController(QObject):
+    changed = Signal()
 
-    An unreadable asset returns ``(None, 0, None)`` and is skipped — a bad
-    screenshot must never block the window.
-    """
-    label = QLabel()
-    label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-    reader = QImageReader(str(path))
-    if not reader.canRead():  # unreadable/broken asset: skip it silently
-        return None, 0, None
-    if path.suffix.lower() == ".gif":  # animated: QMovie, sized from the header
-        display = _scaled_size(
-            max_w, max_h, reader.size().width(), reader.size().height())
-        movie = QMovie(str(path))
-        movie.setScaledSize(display)
-        label.setMovie(movie)
-        label.setFixedSize(display)
-        movie.start()
-        return label, display.height(), movie
-    pixmap = reader.read()
-    if pixmap.isNull():
-        return None, 0, None
-    display = _scaled_size(max_w, max_h, pixmap.width(), pixmap.height())
-    device = QSize(round(display.width() * dpr), round(display.height() * dpr))
-    pixmap = pixmap.scaled(
-        device, Qt.AspectRatioMode.KeepAspectRatio,
-        Qt.TransformationMode.SmoothTransformation)
-    pixmap.setDevicePixelRatio(dpr)
-    label.setPixmap(QPixmap.fromImage(pixmap))
-    label.setFixedSize(display)
-    return label, display.height(), None
+    def __init__(self, dialog, version, blocks, media, max_w, max_h,
+                 parent=None):
+        super().__init__(parent)
+        self._dialog = dialog
+        self._heading = QCoreApplication.translate(
+            "WhatsNew", "What's New in GoldenNugget {0}").format(version)
+        self._blocks = [
+            {
+                "text": ("•  " + text) if kind == "bullet" else text,
+                "head": kind == "head",
+            }
+            for kind, text in blocks
+        ]
+        self._media = []
+        for path in media:
+            reader = QImageReader(str(path))
+            if not reader.canRead():  # unreadable/broken asset: skip it silently
+                continue
+            size = _scaled_size(
+                max_w, max_h, reader.size().width(), reader.size().height())
+            self._media.append({
+                "source": QUrl.fromLocalFile(str(path)).toString(),
+                "animated": path.suffix.lower() == ".gif",
+                "width": size.width(),
+                "height": size.height(),
+            })
+        self._continue_label = QCoreApplication.translate("WhatsNew", "Continue")
+
+    @Property(str, notify=changed)
+    def heading(self):
+        return self._heading
+
+    @Property("QVariantList", notify=changed)
+    def blocks(self):
+        return [dict(item) for item in self._blocks]
+
+    @Property("QVariantList", notify=changed)
+    def media(self):
+        return [dict(item) for item in self._media]
+
+    @Property(str, notify=changed)
+    def continueLabel(self):
+        return self._continue_label
+
+    @Slot()
+    def accept(self):
+        self._dialog.accept()
 
 
-class WhatsNewDialog(QDialog):
+class WhatsNewDialog(QmlWindow):
     """ConfirmationDialog's look, plus a media strip under the bullets."""
 
     def __init__(self, parent, version: str,
                  blocks: list[tuple[str, str]], media: list[Path]):
-        super().__init__(parent)
-        # Object names match ConfirmationDialog's so the same stylesheet,
-        # ``t("confirmation_dialog")``, themes everything here.
-        self.setObjectName("themedConfirmation")
-        self.setWindowTitle(QCoreApplication.translate(
-            "WhatsNew", "What's New in GoldenNugget {0}").format(version))
-        self.setModal(True)
-        self.setMinimumWidth(460)
         # Same size as the main window (main_app.py's resize rule for
         # MainWindow: 1000x600 minimum, 1100x760 cap, 80px screen margin).
-        avail = self.screen().availableGeometry()
-        self.resize(max(1000, min(1100, avail.width() - 80)),
-                    max(600, min(760, avail.height() - 80)))
-        self._movies: list[QMovie] = []
-        self._media_labels: list[QLabel] = []
-        # Card content width: window minus 24px layout margins on each side
-        # and the card's own 16px padding.
-        media_max_w = self.width() - 80
-        media_max_h = self.height() * 45 // 100
-
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(24, 24, 24, 24)
-        layout.setSpacing(18)
-
-        header = QHBoxLayout()
-        header.setSpacing(12)
-        self.icon_label = QLabel(self)
-        self.icon_label.setFixedSize(30, 30)
-        header.addWidget(self.icon_label)
-        heading = QLabel(self.windowTitle(), self)
-        heading.setObjectName("confirmationTitle")
-        heading.setWordWrap(True)
-        heading.setTextFormat(Qt.TextFormat.PlainText)
-        header.addWidget(heading, 1)
-        layout.addLayout(header)
-
-        scroll = QScrollArea(self)
-        scroll.setWidgetResizable(True)
-        scroll.setFrameShape(QFrame.Shape.NoFrame)
-        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        scroll.setStyleSheet("QScrollArea { background: transparent; border: none; }")
-        card = LiquidCard(scroll)
-        body = QVBoxLayout(card)
-        body.setContentsMargins(16, 16, 16, 16)
-        body.setSpacing(8)
-        for kind, text in blocks:
-            label = QLabel(("•  " + text) if kind == "bullet" else text, card)
-            label.setObjectName(
-                "confirmationSubject" if kind == "head"
-                else "confirmationMessage")
-            label.setWordWrap(True)
-            label.setTextFormat(Qt.TextFormat.PlainText)
-            label.setTextInteractionFlags(
-                Qt.TextInteractionFlag.TextSelectableByMouse)
-            body.addWidget(label, 0, Qt.AlignmentFlag.AlignTop)
-        dpr = self.devicePixelRatioF()
-        for path in media:
-            label, _unused_height, movie = _media_label(
-                path, dpr, media_max_w, media_max_h)
-            if label is None:
-                continue
-            body.addWidget(label)
-            self._media_labels.append(label)
-            if movie is not None:
-                self._movies.append(movie)
-        scroll.setWidget(card)
-        # The card takes the window's spare space (window is main-window
-        # sized); no fixed height, so the layout never fights a resize.
-        layout.addWidget(scroll, 1)
-
-        actions = QHBoxLayout()
-        actions.setSpacing(12)
-        continue_btn = QPushButton(
-            QCoreApplication.translate("WhatsNew", "Continue"), self)
-        continue_btn.setObjectName("confirmationAction")
-        continue_btn.clicked.connect(self.accept)
-        continue_btn.setMinimumWidth(140)
-        continue_btn.setFixedHeight(48)
-        continue_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        continue_btn.setDefault(True)
-        continue_btn.setAutoDefault(False)
-        continue_btn.setFocus()
-        actions.addWidget(continue_btn, 1)
-        layout.addLayout(actions)
-
+        screen = QGuiApplication.primaryScreen()
+        avail = screen.availableGeometry() if screen else None
+        width = max(1000, min(1100, (avail.width() if avail else 1180) - 80))
+        height = max(600, min(760, (avail.height() if avail else 840) - 80))
+        title = QCoreApplication.translate(
+            "WhatsNew", "What's New in GoldenNugget {0}").format(version)
+        self._controller = _WhatsNewController(
+            self, version, blocks, media,
+            max(1, width - 80), max(1, height * 45 // 100))
+        super().__init__(
+            "whats_new_dialog.qml",
+            {"whatsNewController": self._controller},
+            parent=parent,
+            title=title,
+            modal=True,
+            size=(width, height),
+            clear_color="bg_primary",
+        )
+        self.setMinimumWidth(460)
         self._retheme()
         connect_visible_theme(self)
 
     def _retheme(self):
-        self.setStyleSheet(t("confirmation_dialog"))
-        self.icon_label.setPixmap(theme_pixmap(
-            _ICON_PATH, ColorThemeManager.instance().colors.text_primary,
-            28, self.devicePixelRatioF()))
+        self.apply_theme()
 
 
 def show_whats_new(parent=None, version: str | None = None) -> None:

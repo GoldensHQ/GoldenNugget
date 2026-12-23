@@ -11,10 +11,9 @@ to use the result:
 
 All device I/O runs on a background ``QThread`` so the UI stays responsive
 while the lockdown service is queried. The view is
-``src/gui/qml/app_list_dialog.qml`` hosted in a ``QDialog`` through a
-``QQuickWidget``; this module keeps every decision and the data model.
+``src/gui/qml/app_list_dialog.qml`` hosted in a ``QmlWindow`` (a
+``QQuickView``); this module keeps every decision and the data model.
 """
-# QML-MIGRATION (host to be rewritten): content is QML; the QtWidgets host/chrome -> QtQuick/QML. See docs/QML_MIGRATION.md.
 
 
 from __future__ import annotations
@@ -38,12 +37,11 @@ from PySide6.QtCore import (
     Signal,
     Slot,
 )
-from PySide6.QtGui import QColor, QImage
+from PySide6.QtGui import QImage
 from PySide6.QtQuick import QQuickImageProvider
-from PySide6.QtQuickWidgets import QQuickWidget
-from PySide6.QtWidgets import QDialog, QFileDialog, QMessageBox, QVBoxLayout
+from PySide6.QtWidgets import QFileDialog, QMessageBox
 
-from src.gui.ios.icon_themes_qml import qml_url, theme_palette
+from src.gui.qml_support import QmlWindow
 from src.gui.theme import ColorThemeManager
 from src.utils.paths import cache_dir
 from src.utils.thread_affinity import pin_backend_thread
@@ -365,7 +363,7 @@ class AppListController(QObject):
         self._set_status(text)
 
 
-class AppListExportDialog(QDialog):
+class AppListExportDialog(QmlWindow):
     """Searchable picker of the apps installed on the connected iPhone.
 
     ``selected_app()`` returns the app picked (or double-clicked), so the page
@@ -373,44 +371,33 @@ class AppListExportDialog(QDialog):
     """
 
     def __init__(self, window, parent=None):
-        super().__init__(parent)
         self.window = window
-        self.setWindowTitle(_tr("Apps on iPhone"))
-        self.setModal(True)
-        self.resize(640, 660)
         self._thread = None
         self._selected: dict | None = None
-
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-
-        self._model = AppListModel(self)
-        self._proxy = AppFilterProxy(self)
+        self._model = AppListModel()
+        self._proxy = AppFilterProxy()
         self._proxy.setSourceModel(self._model)
-
-        self._quick = QQuickWidget(self)
-        self._quick.setResizeMode(QQuickWidget.ResizeMode.SizeRootObjectToView)
-        self._quick.setClearColor(
-            QColor(ColorThemeManager.instance().colors.bg_elevated))
-        layout.addWidget(self._quick)
-
-        self._controller = AppListController(
-            self, self._model, self._proxy, parent=self._quick)
-
-        context = self._quick.engine().rootContext()
-        self._quick.engine().addImageProvider("appicon",
-                                             AppIconProvider(self._model))
-        context.setContextProperty("appListModel", self._proxy)
-        context.setContextProperty("appListController", self._controller)
-        context.setContextProperty("themePalette", theme_palette())
-        context.setContextProperty("titleText", _tr("Apps on iPhone"))
-        context.setContextProperty("filterPlaceholder",
-                                   _tr("Filter by name or bundle id..."))
-        context.setContextProperty("exportText", _tr("Export JSON..."))
-        context.setContextProperty("addText", _tr("Add Icon for Selected"))
-        context.setContextProperty("closeText", _tr("Close"))
-        self._quick.setSource(qml_url("app_list_dialog.qml"))
-
+        self._controller = AppListController(self, self._model, self._proxy)
+        self._icon_provider = AppIconProvider(self._model)
+        super().__init__(
+            "app_list_dialog.qml",
+            {
+                "appListModel": self._proxy,
+                "appListController": self._controller,
+                "titleText": _tr("Apps on iPhone"),
+                "filterPlaceholder": _tr("Filter by name or bundle id..."),
+                "exportText": _tr("Export JSON..."),
+                "addText": _tr("Add Icon for Selected"),
+                "closeText": _tr("Close"),
+            },
+            parent=parent,
+            title=_tr("Apps on iPhone"),
+            modal=True,
+            size=(640, 660),
+            clear_color="bg_elevated",
+            image_providers={"appicon": self._icon_provider},
+        )
+        self._quick = self
         ColorThemeManager.instance().theme_changed.connect(self._retheme)
         self._start_fetch()
 
@@ -471,9 +458,4 @@ class AppListExportDialog(QDialog):
         super().done(result)
 
     def _retheme(self):
-        if self._quick is None:
-            return
-        self._quick.engine().rootContext().setContextProperty(
-            "themePalette", theme_palette())
-        self._quick.setClearColor(
-            QColor(ColorThemeManager.instance().colors.bg_elevated))
+        self.apply_theme()

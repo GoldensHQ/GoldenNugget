@@ -1,131 +1,187 @@
-# QML-MIGRATION (to be rewritten): QtWidgets UI -> QtQuick/QML. See docs/QML_MIGRATION.md.
+"""Apply / Restore tweaks page.
 
-from PySide6.QtCore import QCoreApplication, Qt, QTimer
-from PySide6.QtWidgets import QLabel, QPushButton, QScrollArea, QVBoxLayout, QWidget
+The action cards are drawn by ``apply_page.qml``; the progress, Find My and
+result cards are mounted in the same QML scroll surface (``apply.qml``).
+"""
 
-from awesomeui.controls import IOSSectionHeader
-from awesomeui.liquid.controls import (
-    PAGE_BOTTOM_INSET,
-    LiquidActionButton,
-    LiquidCard,
-    LiquidDangerButton,
-)
-from src.gui.theme import ColorThemeManager, t
+from PySide6.QtCore import Property, QCoreApplication, QObject, QTimer, Signal, Slot
+from PySide6.QtQuick import QQuickItem
+
+from awesomeui.liquid.controls import PAGE_BOTTOM_INSET
+from src.gui.qml_support import QmlPage
+from src.gui.theme import ColorThemeManager
 
 
-class IOSApplyPage(QWidget):
-    """Apply / Remove tweaks — rebuilt from the classic Apply page using the
-    iOS-style components."""
-    def __init__(self, window, parent=None):
+def _tr(text):
+    return QCoreApplication.translate("Nugget", text)
+
+
+class _ApplyController(QObject):
+    """QML-facing adapter: the page owns the behavior, this exposes its state."""
+
+    changed = Signal()
+
+    def __init__(self, page, parent=None):
         super().__init__(parent)
+        self._page = page
+        self._actions_visible = True
+        self._busy = False
+        self._connected = False
+        self._pause_visible = False
+        self._pause_enabled = False
+        self._pause_text = ""
+
+    def update(self, **fields):
+        for key, value in fields.items():
+            setattr(self, "_" + key, value)
+        self.changed.emit()
+
+    @Property(bool, notify=changed)
+    def actionsVisible(self):
+        return self._actions_visible
+
+    @Property(bool, notify=changed)
+    def busy(self):
+        return self._busy
+
+    @Property(bool, notify=changed)
+    def connected(self):
+        return self._connected
+
+    @Property(bool, notify=changed)
+    def pauseVisible(self):
+        return self._pause_visible
+
+    @Property(bool, notify=changed)
+    def pauseEnabled(self):
+        return self._pause_enabled
+
+    @Property(str, notify=changed)
+    def pauseText(self):
+        return self._pause_text
+
+    @Slot()
+    def applyTweaks(self):
+        self._page.window.apply_tweaks_clicked()
+
+    @Slot()
+    def previewDevice(self):
+        self._page.window.show_device_twin()
+
+    @Slot()
+    def restoreDefaults(self):
+        self._page.window.remove_tweaks_clicked()
+
+    @Slot()
+    def togglePause(self):
+        self._page._toggle_pause()
+
+
+class _ApplyContent(QmlPage):
+    """The Apply / Restore cards, sized to the height the QML reports."""
+
+    def __init__(self, controller, texts, parent=None, *, engine=None):
+        super().__init__(
+            engine,
+            "apply_page.qml",
+            {"applyController": controller, "texts": texts},
+            parent=parent,
+        )
+        root = self.item
+        if root is not None:
+            root.contentHeightChanged.connect(self._sync_height)
+        self._sync_height()
+
+    def _sync_height(self):
+        root = self.item
+        if root is None:
+            return
+        try:
+            height = int(root.property("contentHeight") or 0)
+        except (TypeError, ValueError):
+            height = 0
+        root.setHeight(height)
+        root.setVisible(height > 0)
+
+    def _retheme(self):
+        self.apply_theme()
+
+
+class IOSApplyPage(QmlPage):
+    """Apply / Remove tweaks with the QML action cards and restore progress."""
+
+    def __init__(self, window, parent=None):
         self.window = window
+        self._busy = False
+        self._status_only = False
+        # Parentless on purpose: the QML page adopts it (``set_property``), so
+        # it is destroyed AFTER the QML engine. A controller that dies first
+        # turns every binding into "Cannot read property ... of null" during
+        # teardown.
+        self._controller = _ApplyController(self)
+
+        super().__init__(
+            window.ios_pages.qml_engine(),
+            "apply.qml",
+            parent=parent,
+        )
+        self.item.setProperty("bottomInset", PAGE_BOTTOM_INSET)
         self.setObjectName("iosContainer")
+        self._column = self.item.findChild(QQuickItem, "cardsColumn")
 
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(0)
-
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        c = ColorThemeManager.instance().colors
-        scroll.setStyleSheet(f"background-color: {c.bg_primary}; border: none;")
-        self._scroll = scroll
-        content = QWidget()
-        scroll.setWidget(content)
-        layout.addWidget(scroll)
-
-        content_layout = QVBoxLayout(content)
-        content_layout.setContentsMargins(16, 16, 16, PAGE_BOTTOM_INSET)
-        content_layout.setSpacing(8)
-
-        # --- Apply ---
-        self.apply_header = IOSSectionHeader(QCoreApplication.translate("Nugget", "Apply Tweaks"))
-        content_layout.addWidget(self.apply_header)
-
-        self.apply_card = apply_card = LiquidCard()
-        apply_layout = QVBoxLayout(apply_card)
-        apply_layout.setContentsMargins(16, 12, 16, 12)
-        apply_layout.setSpacing(8)
-
-        apply_desc = QLabel(QCoreApplication.translate(
-            "Nugget",
-            "Applies every enabled tweak to your device. The device reboots "
-            "when done. If you turn Find My off for this apply, turn it back "
-            "on afterwards."))
-        apply_desc.setWordWrap(True)
-        apply_desc.setStyleSheet(f"color: {c.text_secondary}; font-size: 13px; background-color: transparent;")
-        self.apply_desc = apply_desc
-        apply_layout.addWidget(apply_desc)
-
-        self.apply_btn = LiquidActionButton(QCoreApplication.translate(
-            "Nugget", "Apply Tweaks"))
-        self.apply_btn.setToolTip(QCoreApplication.translate(
-            "Nugget", "Apply all enabled tweaks and restart the device."))
-        self.apply_btn.setAccessibleName(QCoreApplication.translate(
-            "Nugget", "Apply enabled tweaks"))
-        self.apply_btn.clicked.connect(self.window.apply_tweaks_clicked)
-        apply_layout.addWidget(self.apply_btn)
-        self.preview_btn = QPushButton(QCoreApplication.translate(
-            "DeviceTwin", "Preview on iPhone"))
-        self.preview_btn.setCursor(Qt.PointingHandCursor)
-        self.preview_btn.setMinimumHeight(44)
-        self.preview_btn.setToolTip(QCoreApplication.translate(
-            "DeviceTwin", "See the Lock Screen and Home Screen with the selected tweaks before applying."))
-        self.preview_btn.clicked.connect(self.window.show_device_twin)
-        apply_layout.addWidget(self.preview_btn)
-        self.preview_btn.setStyleSheet(t("mini_button"))
-        content_layout.addWidget(apply_card)
-
-        # --- Remove ---
-        self.remove_header = IOSSectionHeader(QCoreApplication.translate("Nugget", "Restore Defaults"))
-        content_layout.addWidget(self.remove_header)
-
-        self.remove_card = remove_card = LiquidCard()
-        remove_layout = QVBoxLayout(remove_card)
-        remove_layout.setContentsMargins(16, 12, 16, 12)
-        remove_layout.setSpacing(8)
-
-        remove_desc = QLabel(QCoreApplication.translate(
-            "Nugget",
-            "Restores the original values for the tweak pages you pick."))
-        remove_desc.setWordWrap(True)
-        remove_desc.setStyleSheet(f"color: {c.text_secondary}; font-size: 13px; background-color: transparent;")
-        self.remove_desc = remove_desc
-        remove_layout.addWidget(remove_desc)
-
-        self.remove_btn = LiquidDangerButton(QCoreApplication.translate(
-            "Nugget", "Restore Defaults"))
-        self.remove_btn.setToolTip(QCoreApplication.translate(
-            "Nugget", "Restore the stock values for the selected tweak pages."))
-        self.remove_btn.setAccessibleName(QCoreApplication.translate(
-            "Nugget", "Restore defaults for selected sections"))
-        self.remove_btn.clicked.connect(self.window.remove_tweaks_clicked)
-        remove_layout.addWidget(self.remove_btn)
-        content_layout.addWidget(remove_card)
+        engine = window.ios_pages.qml_engine()
+        self._view = _ApplyContent(self._controller, self._texts(), self, engine=engine)
+        self._mount(self._view)
 
         from src.gui.ios.restore_progress import RestoreProgressCard
-        self.progress_card = RestoreProgressCard(self)
-        self._busy = False
+        self.progress_card = RestoreProgressCard(self, engine=engine)
         self.status_lbl = self.progress_card.status_label
-        content_layout.addWidget(self.progress_card)
+        self._mount(self.progress_card)
+
         from src.gui.ios.find_my_warning import FindMyWarningCard
         self.find_my_warning = FindMyWarningCard(self.window, self)
-        content_layout.addWidget(self.find_my_warning)
-        self.pause_btn = QPushButton(self.tr("Pause photo transfer"))
-        self.pause_btn.setMinimumHeight(44)
-        self.pause_btn.clicked.connect(self._toggle_pause)
-        self.pause_btn.hide()
-        content_layout.addWidget(self.pause_btn)
+        self._mount(self.find_my_warning)
+
+        from src.gui.ios.operation_result import OperationResultCard
+        self.result_card = OperationResultCard(
+            self.window.ios_home.open_logs,
+            self.window.dismiss_operation_result,
+            self, engine=engine)
+        self._mount(self.result_card)
+
         self._pause_timer = QTimer(self)
         self._pause_timer.setInterval(150)
         self._pause_timer.timeout.connect(self._update_pause_control)
 
-        from src.gui.ios.operation_result import OperationResultCard
-        self.result_card = OperationResultCard(
-            self.window.ios_home.open_logs, self.window.dismiss_operation_result)
-        content_layout.addWidget(self.result_card)
+        self._retheme()
 
-        content_layout.addStretch()
+    def _mount(self, page) -> None:
+        if self._column is not None:
+            page.mount_in(self._column)
+
+    def _texts(self):
+        return {
+            "applySection": _tr("Apply Tweaks"),
+            "applyDescription": _tr(
+                "Applies every enabled tweak to your device. The device "
+                "reboots when done. If you turn Find My off for this apply, "
+                "turn it back on afterwards."),
+            "applyButton": _tr("Apply Tweaks"),
+            "applyTooltip": _tr(
+                "Apply all enabled tweaks and restart the device."),
+            "previewButton": QCoreApplication.translate(
+                "DeviceTwin", "Preview on iPhone"),
+            "previewTooltip": QCoreApplication.translate(
+                "DeviceTwin",
+                "See the Lock Screen and Home Screen with the selected "
+                "tweaks before applying."),
+            "restoreSection": _tr("Restore Defaults"),
+            "restoreDescription": _tr(
+                "Restores the original values for the tweak pages you pick."),
+            "restoreButton": _tr("Restore Defaults"),
+            "restoreTooltip": _tr(
+                "Restore the stock values for the selected tweak pages."),
+        }
 
     def _pause_control(self):
         return getattr(getattr(self.window, "worker_thread", None), "pause_control", None)
@@ -138,7 +194,7 @@ class IOSApplyPage(QWidget):
             control.resume()
         elif control.state == "available":
             from src.gui.dialogs.confirmation import ask_confirmation
-            if ask_confirmation(self, self.tr("Pause photo transfer?"),
+            if ask_confirmation(self.window, self.tr("Pause photo transfer?"),
                 self.tr("Are you sure you want to pause? Active transfers will finish first. Keep your device connected until you resume and restoration completes."),
                 self.tr("Pause transfer")):
                 control.request_pause()
@@ -148,21 +204,27 @@ class IOSApplyPage(QWidget):
         worker = getattr(self.window, "worker_thread", None)
         find_my = getattr(worker, "find_my_wait", None)
         if find_my is not None and find_my.snapshot()[0]:
-            self.pause_btn.hide()
+            self._controller.update(pauseVisible=False)
             return
         control = self._pause_control()
         state = control.state if control else "unavailable"
         media = state in {"available", "paused", "pending", "resuming"}
-        self.pause_btn.setVisible(self._busy and media)
-        self.pause_btn.setEnabled(state in {"available", "paused"})
-        text = {"paused": "Resume photo transfer", "pending": "Pausing after active transfers…", "resuming": "Resuming…"}.get(state, "Pause photo transfer")
-        self.pause_btn.setText(self.tr(text))
-        self.pause_btn.setToolTip(self.tr("Photo transfer can pause between files. Active data restoration and reboots cannot be paused."))
+        text = {
+            "paused": "Resume photo transfer",
+            "pending": "Pausing after active transfers…",
+            "resuming": "Resuming…",
+        }.get(state, "Pause photo transfer")
+        self._controller.update(
+            pauseVisible=self._busy and media,
+            pauseEnabled=state in {"available", "paused"},
+            pauseText=self.tr(text),
+        )
         if state in {"pending", "paused", "resuming"}:
             self.progress_card.time_row.hide()
             self.progress_card.eta.clear()
             if state == "paused":
-                self.progress_card.status_label.setText(self.tr("Paused. Keep your device connected and select Resume to continue."))
+                self.progress_card.status_label.setText(self.tr(
+                    "Paused. Keep your device connected and select Resume to continue."))
 
     def set_status(self, text: str):
         if text:
@@ -175,8 +237,8 @@ class IOSApplyPage(QWidget):
 
     def set_status_only(self, enabled: bool):
         self._status_only = enabled
-        for widget in (self.apply_header, self.apply_card, self.remove_header, self.remove_card):
-            widget.setVisible(not enabled and not self._busy)
+        self._controller.update(
+            actionsVisible=not enabled and not self._busy)
 
     def set_busy(self, busy: bool):
         if busy and not self._busy:
@@ -188,22 +250,19 @@ class IOSApplyPage(QWidget):
             self.progress_card.show()
         self._busy = busy
         self.find_my_warning.set_busy(busy)
-        for widget in (self.apply_header, self.apply_card, self.remove_header, self.remove_card):
-            widget.setVisible(not busy and not getattr(self, '_status_only', False))
+        self._controller.update(
+            busy=busy,
+            actionsVisible=not busy and not self._status_only,
+            connected=bool(
+                self.window.device_manager.get_current_device_udid()),
+        )
         if busy:
             self._pause_timer.start()
         else:
             self._pause_timer.stop()
         self._update_pause_control()
-        connected = bool(self.window.device_manager.get_current_device_udid())
-        self.apply_btn.setEnabled(not busy and connected)
-        self.remove_btn.setEnabled(not busy and connected)
 
     def _retheme(self):
-        c = ColorThemeManager.instance().colors
-        self._scroll.setStyleSheet(f"background-color: {c.bg_primary}; border: none;")
-        self.preview_btn.setStyleSheet(t("mini_button"))
-        self.apply_desc.setStyleSheet(f"color: {c.text_secondary}; font-size: 13px; background-color: transparent;")
-        self.remove_desc.setStyleSheet(f"color: {c.text_secondary}; font-size: 13px; background-color: transparent;")
-        self.pause_btn.setStyleSheet(t("mini_button"))
+        self.apply_theme()
+        self._view._retheme()
         self.progress_card._retheme()

@@ -6,8 +6,10 @@ exact file names the passcode keypad expects and pushes them into
 ``/var/mobile/Library/Caches/TelephonyUI-10`` (or the 9/8 variant for older
 iOS). AirLift can only create **new** files — existing names are reported as
 skipped, so re-applying the same theme over itself is a no-op.
+
+The view lives in ``src/gui/qml/passcode_theme.qml``; this module keeps the
+write thread and every decision (which theme, which options, which device).
 """
-# QML-MIGRATION (to be rewritten): QtWidgets UI -> QtQuick/QML. See docs/QML_MIGRATION.md.
 
 
 from __future__ import annotations
@@ -18,21 +20,9 @@ import os
 import traceback
 from typing import Optional
 
-from PySide6.QtCore import QCoreApplication, Qt, QThread, Signal
-from PySide6.QtWidgets import (
-    QFileDialog,
-    QHBoxLayout,
-    QLabel,
-    QMessageBox,
-    QPushButton,
-    QScrollArea,
-    QVBoxLayout,
-    QWidget,
-)
+from PySide6.QtCore import Property, QCoreApplication, QObject, QThread, Signal, Slot
+from PySide6.QtWidgets import QFileDialog, QMessageBox
 
-from awesomeui.controls import IOSSectionHeader
-from awesomeui.liquid.choice_editor import GlassComboBox as QComboBox
-from awesomeui.liquid.controls import PAGE_BOTTOM_INSET, LiquidActionButton, LiquidCard
 from simpleidevice.exceptions import (
     FatalPairingError,
     NotPairedError,
@@ -44,7 +34,7 @@ from src.devicemanagement.passcode_support import (
     current_passcode_theme_reason,
     passcode_theme_unavailable_reason,
 )
-from src.gui.theme import ColorThemeManager, t
+from src.gui.qml_support import QmlPage
 
 # NOTE: ``src.airlift`` and ``src.devicemanagement.session`` are imported lazily
 # inside PasscodeThemeWriteThread.run(). Together they pull the whole
@@ -194,124 +184,182 @@ class PasscodeThemeWriteThread(QThread):
             loop.close()
 
 
-class IOSPasscodeThemePage(QWidget):
+class _PasscodeThemeController(QObject):
+    """QML-facing adapter: state of the page plus the actions it offers."""
+
+    changed = Signal()
+
+    def __init__(self, page, parent=None):
+        super().__init__(parent)
+        self._page = page
+        self._languages = []
+        self._bolds = []
+        self._targets = []
+        self._language_index = 0
+        self._bold_index = 0
+        self._target_index = 0
+        self._has_theme = False
+        self._theme_name = ""
+        self._theme_detail = ""
+        self._device_text = ""
+        self._device_is_error = False
+        self._write_enabled = False
+        self._status_text = ""
+        self._status_visible = False
+        self._status_kind = "info"
+
+    def _update(self, **fields):
+        for key, value in fields.items():
+            setattr(self, "_" + key, value)
+        self.changed.emit()
+
+    @Property("QVariantList", notify=changed)
+    def languages(self):
+        return self._languages
+
+    @Property("QVariantList", notify=changed)
+    def bolds(self):
+        return self._bolds
+
+    @Property("QVariantList", notify=changed)
+    def targets(self):
+        return self._targets
+
+    @Property(int, notify=changed)
+    def languageIndex(self):
+        return self._language_index
+
+    @Property(int, notify=changed)
+    def boldIndex(self):
+        return self._bold_index
+
+    @Property(int, notify=changed)
+    def targetIndex(self):
+        return self._target_index
+
+    @Property(bool, notify=changed)
+    def hasTheme(self):
+        return self._has_theme
+
+    @Property(str, notify=changed)
+    def themeName(self):
+        return self._theme_name
+
+    @Property(str, notify=changed)
+    def themeDetail(self):
+        return self._theme_detail
+
+    @Property(str, notify=changed)
+    def deviceText(self):
+        return self._device_text
+
+    @Property(bool, notify=changed)
+    def deviceIsError(self):
+        return self._device_is_error
+
+    @Property(bool, notify=changed)
+    def writeEnabled(self):
+        return self._write_enabled
+
+    @Property(str, notify=changed)
+    def statusText(self):
+        return self._status_text
+
+    @Property(bool, notify=changed)
+    def statusVisible(self):
+        return self._status_visible
+
+    @Property(str, notify=changed)
+    def statusKind(self):
+        return self._status_kind
+
+    @Slot(int)
+    def setLanguageIndex(self, index):
+        self._language_index = max(0, int(index))
+
+    @Slot(int)
+    def setBoldIndex(self, index):
+        self._bold_index = max(0, int(index))
+
+    @Slot(int)
+    def setTargetIndex(self, index):
+        self._target_index = max(0, int(index))
+
+    @Slot()
+    def chooseTheme(self):
+        self._page.choose_theme_dialog()
+
+    @Slot()
+    def removeTheme(self):
+        self._page._remove_theme()
+
+    @Slot()
+    def writeTheme(self):
+        self._page.start_write()
+
+
+class IOSPasscodeThemePage(QmlPage):
     """iOS-style page to import a ``.passthm`` and push it to the device."""
 
     LANG_DEVICE = ""
     LANG_ALL = "all"
 
     def __init__(self, window, parent=None):
-        super().__init__(parent)
         self.window = window
-        self.setObjectName("iosContainer")
-
         self._theme_path: Optional[str] = None
         self._key_digits = 0
         self._worker: Optional[PasscodeThemeWriteThread] = None
-
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(0)
-
-        self._scroll = QScrollArea()
-        self._scroll.setWidgetResizable(True)
-        content = QWidget()
-        self._scroll.setWidget(content)
-        layout.addWidget(self._scroll)
-
-        self.content_layout = QVBoxLayout(content)
-        self.content_layout.setContentsMargins(16, 16, 16, PAGE_BOTTOM_INSET)
-        self.content_layout.setSpacing(8)
-
-        self._hint = QLabel(QCoreApplication.translate("Nugget", 
-            "Customize the Passcode keypad with a theme package (.passthm) — "
-            "images, sub-labels and bold keys. Themes are written straight to "
-            "the device over USB/Wi-Fi (no reboot).\n\n"
-            "AirLift only creates NEW files on the device: re-applying the "
-            "same theme is a no-op, and replacing an existing theme with "
-            "different art requires removing the old keypad cache first."))
-        self._hint.setWordWrap(True)
-        self.content_layout.addWidget(self._hint)
-
-        # ---- Theme --------------------------------------------------------
-        self.content_layout.addWidget(IOSSectionHeader(QCoreApplication.translate("Nugget", "Theme")))
-
-        self.theme_placeholder = QLabel(QCoreApplication.translate("Nugget", "No theme selected yet."))
-        self.theme_placeholder.setAlignment(Qt.AlignCenter)
-        self.theme_placeholder.setStyleSheet("padding: 24px 0;")
-        self.content_layout.addWidget(self.theme_placeholder)
-
-        self._theme_card_box = QVBoxLayout()
-        self._theme_card_box.setSpacing(8)
-        self.content_layout.addLayout(self._theme_card_box)
-
-        self._choose_btn = LiquidActionButton(QCoreApplication.translate("Nugget", "Choose .passthm…"))
-        self._choose_btn.clicked.connect(self.choose_theme_dialog)
-        self.content_layout.addWidget(self._choose_btn)
-
-        # ---- Options ------------------------------------------------------
-        self.content_layout.addWidget(IOSSectionHeader(QCoreApplication.translate("Nugget", "Options")))
-
-        options_card = LiquidCard()
-        options_layout = QVBoxLayout(options_card)
-        options_layout.setContentsMargins(16, 12, 16, 12)
-        options_layout.setSpacing(12)
-
-        self._lang_combo = QComboBox()
-        options_layout.addLayout(self._row(
-            QCoreApplication.translate("Nugget", "Keypad Language"), self._lang_combo))
-        self._populate_lang_combo()
-
-        self._bold_combo = QComboBox()
-        options_layout.addLayout(self._row(QCoreApplication.translate("Nugget", "Bold Keys"), self._bold_combo))
-        self._populate_bold_combo()
-
-        self._target_combo = QComboBox()
-        options_layout.addLayout(self._row(
-            QCoreApplication.translate("Nugget", "Target TelephonyUI"), self._target_combo))
-        self._populate_target_combo()
-
-        self.content_layout.addWidget(options_card)
-
-        # ---- Write to device ----------------------------------------------
-        self.content_layout.addWidget(IOSSectionHeader(QCoreApplication.translate("Nugget", "Write to device")))
-
-        self._device_lbl = QLabel("")
-        self._device_lbl.setWordWrap(True)
-        self.content_layout.addWidget(self._device_lbl)
-
-        self._write_btn = LiquidActionButton(QCoreApplication.translate("Nugget", "Write Theme to Device"))
-        self._write_btn.clicked.connect(self.start_write)
-        self.content_layout.addWidget(self._write_btn)
-
-        self._status_lbl = QLabel("")
-        self._status_lbl.setWordWrap(True)
-        self._status_lbl.hide()
-        self.content_layout.addWidget(self._status_lbl)
-
-        self.content_layout.addStretch()
-
-        self._retheme()
+        self._lang_values = [self.LANG_DEVICE, self.LANG_ALL, *KEYPAD_LOCALES_ALL]
+        self._bold_values = ["both", "regular", "bold"]
+        self._target_values = ["10", "9", "8", "all"]
+        self._controller = _PasscodeThemeController(self)
+        self._controller._languages = [
+            QCoreApplication.translate("Nugget", "Device Language"),
+            QCoreApplication.translate("Nugget", "All Languages"),
+            *(self._lang_label(code) for code in KEYPAD_LOCALES_ALL),
+        ]
+        self._controller._bolds = [
+            QCoreApplication.translate("Nugget", "Both (Regular + Bold)"),
+            QCoreApplication.translate("Nugget", "Regular only"),
+            QCoreApplication.translate("Nugget", "Bold only"),
+        ]
+        self._controller._targets = [
+            "TelephonyUI-10 (iOS 27)",
+            "TelephonyUI-9 (iOS 26.x)",
+            "TelephonyUI-8 (older)",
+            QCoreApplication.translate("Nugget", "All (8, 9, 10)"),
+        ]
+        super().__init__(
+            window.ios_pages.qml_engine(),
+            "passcode_theme.qml",
+            {"passcodeController": self._controller, "texts": self._texts()},
+            parent=parent,
+            clear_color="bg_primary",
+        )
+        self.setObjectName("iosContainer")
         self._load_settings()
         self._refresh_device_line()
 
-    def _row(self, label: str, widget) -> QHBoxLayout:
-        row = QHBoxLayout()
-        row.setSpacing(12)
-        text = QLabel(label)
-        text.setWordWrap(True)
-        row.addWidget(text, 1)
-        row.addWidget(widget)
-        return row
-
-    def _populate_lang_combo(self):
-        self._lang_combo.blockSignals(True)
-        self._lang_combo.clear()
-        self._lang_combo.addItem(QCoreApplication.translate("Nugget", "Device Language"), self.LANG_DEVICE)
-        self._lang_combo.addItem(QCoreApplication.translate("Nugget", "All Languages"), self.LANG_ALL)
-        for code in KEYPAD_LOCALES_ALL:
-            self._lang_combo.addItem(self._lang_label(code), code)
-        self._lang_combo.blockSignals(False)
+    def _texts(self):
+        return {
+            "hint": QCoreApplication.translate("Nugget",
+                "Customize the Passcode keypad with a theme package (.passthm) — "
+                "images, sub-labels and bold keys. Themes are written straight to "
+                "the device over USB/Wi-Fi (no reboot).\n\n"
+                "AirLift only creates NEW files on the device: re-applying the "
+                "same theme is a no-op, and replacing an existing theme with "
+                "different art requires removing the old keypad cache first."),
+            "themeSection": QCoreApplication.translate("Nugget", "Theme"),
+            "noTheme": QCoreApplication.translate("Nugget", "No theme selected yet."),
+            "removeTheme": QCoreApplication.translate("Nugget", "Remove"),
+            "chooseTheme": QCoreApplication.translate("Nugget", "Choose .passthm…"),
+            "optionsSection": QCoreApplication.translate("Nugget", "Options"),
+            "languageLabel": QCoreApplication.translate("Nugget", "Keypad Language"),
+            "boldLabel": QCoreApplication.translate("Nugget", "Bold Keys"),
+            "targetLabel": QCoreApplication.translate("Nugget", "Target TelephonyUI"),
+            "writeSection": QCoreApplication.translate("Nugget", "Write to device"),
+            "writeButton": QCoreApplication.translate("Nugget", "Write Theme to Device"),
+        }
 
     @staticmethod
     def _lang_label(code: str) -> str:
@@ -324,22 +372,33 @@ class IOSPasscodeThemePage(QWidget):
         }
         return f"{code} — {names.get(code, code)}"
 
-    def _populate_bold_combo(self):
-        self._bold_combo.blockSignals(True)
-        self._bold_combo.clear()
-        self._bold_combo.addItem(QCoreApplication.translate("Nugget", "Both (Regular + Bold)"), "both")
-        self._bold_combo.addItem(QCoreApplication.translate("Nugget", "Regular only"), "regular")
-        self._bold_combo.addItem(QCoreApplication.translate("Nugget", "Bold only"), "bold")
-        self._bold_combo.blockSignals(False)
+    @staticmethod
+    def _index_of(values, value, default) -> int:
+        try:
+            return values.index(value)
+        except ValueError:
+            try:
+                return values.index(default)
+            except ValueError:
+                return 0
 
-    def _populate_target_combo(self):
-        self._target_combo.blockSignals(True)
-        self._target_combo.clear()
-        self._target_combo.addItem("TelephonyUI-10 (iOS 27)", "10")
-        self._target_combo.addItem("TelephonyUI-9 (iOS 26.x)", "9")
-        self._target_combo.addItem("TelephonyUI-8 (older)", "8")
-        self._target_combo.addItem(QCoreApplication.translate("Nugget", "All (8, 9, 10)"), "all")
-        self._target_combo.blockSignals(False)
+    @staticmethod
+    def _value_at(values, index, default) -> str:
+        if 0 <= index < len(values):
+            return values[index]
+        return default
+
+    def _lang_value(self) -> str:
+        return self._value_at(self._lang_values,
+                              self._controller.languageIndex, self.LANG_DEVICE)
+
+    def _bold_value(self) -> str:
+        return self._value_at(self._bold_values,
+                              self._controller.boldIndex, "both")
+
+    def _target_value(self) -> str:
+        return self._value_at(self._target_values,
+                              self._controller.targetIndex, "10")
 
     # ---- theme lifecycle -------------------------------------------------
 
@@ -355,28 +414,25 @@ class IOSPasscodeThemePage(QWidget):
         lang = settings.value("passcode_theme_lang", self.LANG_DEVICE, type=str)
         bold = settings.value("passcode_theme_bold", "both", type=str)
         target = settings.value("passcode_theme_target", "10", type=str)
-        self._set_combo_value(self._lang_combo, lang, self.LANG_DEVICE)
-        self._set_combo_value(self._bold_combo, bold, "both")
-        self._set_combo_value(self._target_combo, target, "10")
+        self._controller._update(
+            languageIndex=self._index_of(self._lang_values, lang, self.LANG_DEVICE),
+            boldIndex=self._index_of(self._bold_values, bold, "both"),
+            targetIndex=self._index_of(self._target_values, target, "10"),
+        )
         self._refresh_theme_area()
-
-    @staticmethod
-    def _set_combo_value(combo: QComboBox, value: str, default: str):
-        index = combo.findData(value)
-        combo.setCurrentIndex(index if index >= 0 else combo.findData(default))
 
     def _save_options(self):
         settings = self.window.settings
         settings.set_many({
-            "passcode_theme_lang": self._lang_combo.currentData(),
-            "passcode_theme_bold": self._bold_combo.currentData(),
-            "passcode_theme_target": self._target_combo.currentData(),
+            "passcode_theme_lang": self._lang_value(),
+            "passcode_theme_bold": self._bold_value(),
+            "passcode_theme_target": self._target_value(),
         })
         self.window._sync_settings()
 
     def choose_theme_dialog(self):
         path, _ = QFileDialog.getOpenFileName(
-            self, QCoreApplication.translate("Nugget", "Choose a Passcode Theme"), "", QCoreApplication.translate("Nugget", "passthemes (*.passthm)"))
+            self.window, QCoreApplication.translate("Nugget", "Choose a Passcode Theme"), "", QCoreApplication.translate("Nugget", "passthemes (*.passthm)"))
         if not path:
             return
         try:
@@ -402,44 +458,19 @@ class IOSPasscodeThemePage(QWidget):
         self._refresh_theme_area()
 
     def _refresh_theme_area(self):
-        c = ColorThemeManager.instance().colors
         has_theme = self._theme_path is not None
-        self.theme_placeholder.setVisible(not has_theme)
-        while self._theme_card_box.count():
-            item = self._theme_card_box.takeAt(0)
-            widget = item.widget()
-            if widget is not None:
-                widget.deleteLater()
-        if not has_theme:
-            return
-        card = LiquidCard()
-        row = QHBoxLayout(card)
-        row.setContentsMargins(12, 12, 12, 12)
-        row.setSpacing(12)
-
-        text_col = QVBoxLayout()
-        text_col.setSpacing(2)
-        name = QLabel(os.path.basename(self._theme_path) or self._theme_path)
-        name.setStyleSheet(f"font-size: 14px; font-weight: 600; color: {c.text_primary};")
-        name.setWordWrap(True)
-        text_col.addWidget(name)
-        size = theme_size(self._theme_path)
-        size_hint = ""
-        if size == 1:
-            size_hint = QCoreApplication.translate("Nugget", ", small keys")
-        elif size == 2:
-            size_hint = QCoreApplication.translate("Nugget", ", big keys")
-        detail = QLabel(QCoreApplication.translate("Nugget", "{0} key images{1}").format(self._key_digits, size_hint))
-        detail.setStyleSheet(f"font-size: 12px; color: {c.text_secondary};")
-        text_col.addWidget(detail)
-        row.addLayout(text_col, 1)
-
-        remove_btn = QPushButton(QCoreApplication.translate("Nugget", "Remove"))
-        remove_btn.setCursor(Qt.PointingHandCursor)
-        remove_btn.setStyleSheet(t("mini_button_danger"))
-        remove_btn.clicked.connect(self._remove_theme)
-        row.addWidget(remove_btn)
-        self._theme_card_box.addWidget(card)
+        name = detail = ""
+        if has_theme:
+            name = os.path.basename(self._theme_path) or self._theme_path
+            size = theme_size(self._theme_path)
+            size_hint = ""
+            if size == 1:
+                size_hint = QCoreApplication.translate("Nugget", ", small keys")
+            elif size == 2:
+                size_hint = QCoreApplication.translate("Nugget", ", big keys")
+            detail = QCoreApplication.translate("Nugget", "{0} key images{1}").format(self._key_digits, size_hint)
+        self._controller._update(
+            hasTheme=has_theme, themeName=name, themeDetail=detail)
 
     # ---- write flow ------------------------------------------------------
 
@@ -450,20 +481,18 @@ class IOSPasscodeThemePage(QWidget):
         except Exception:
             return ""
 
-    def showEvent(self, event):
-        super().showEvent(event)
+    def on_shown(self):
+        super().on_shown()
         self._refresh_device_line()
 
     def _refresh_device_line(self):
         reason = current_passcode_theme_reason(self.window.device_manager)
         busy = self._worker is not None and self._worker.isRunning()
-        self._write_btn.setEnabled(not reason and not busy)
+        write_enabled = not reason and not busy
         if reason:
-            self._device_lbl.setText(reason)
-            self._device_lbl.setStyleSheet(
-                f"color: {ColorThemeManager.instance().colors.error}; font-size: 13px;")
+            self._controller._update(
+                deviceText=reason, deviceIsError=True, writeEnabled=write_enabled)
             return
-        c = ColorThemeManager.instance().colors
         dm = self.window.device_manager
         device = None
         try:
@@ -471,26 +500,29 @@ class IOSPasscodeThemePage(QWidget):
         except Exception:
             pass
         if device is None:
-            self._device_lbl.setText(QCoreApplication.translate("Nugget", 
-                "No trusted iPhone connected. Plug it in, unlock it, tap "
-                "\u201cTrust This Computer\u201d when iOS asks, and wait for it "
-                "to appear here."))
-            self._device_lbl.setStyleSheet(f"color: {c.error}; font-size: 13px; background-color: transparent;")
+            self._controller._update(
+                deviceText=QCoreApplication.translate("Nugget", 
+                    "No trusted iPhone connected. Plug it in, unlock it, tap "
+                    "\u201cTrust This Computer\u201d when iOS asks, and wait for it "
+                    "to appear here."),
+                deviceIsError=True, writeEnabled=write_enabled)
             return
         version = getattr(device, "version", "")
         build = getattr(device, "build", "")
         model = getattr(device, "model", "")
-        self._device_lbl.setText(QCoreApplication.translate("Nugget", 
+        text = QCoreApplication.translate("Nugget", 
             "Device: {0} — iOS {1} ({2}). This computer is trusted by it, so "
             "the write runs immediately — no \u201cTrust This Computer\u201d "
             "pop-up will appear.").format(
-                model or QCoreApplication.translate("Nugget", "iPhone"), version or "?", build or "?"))
-        self._device_lbl.setStyleSheet(f"color: {c.text_secondary}; font-size: 13px; background-color: transparent;")
+                model or QCoreApplication.translate("Nugget", "iPhone"), version or "?", build or "?")
+        error = False
         if not dm.data_singleton.device_available:
-            self._device_lbl.setText(QCoreApplication.translate("Nugget", 
+            text = QCoreApplication.translate("Nugget", 
                 "Device present, but it is not supported for AirLift (needs an "
-                "iPhone on iOS 26.2+)."))
-            self._device_lbl.setStyleSheet(f"color: {c.error}; font-size: 13px; background-color: transparent;")
+                "iPhone on iOS 26.2+).")
+            error = True
+        self._controller._update(
+            deviceText=text, deviceIsError=error, writeEnabled=write_enabled)
 
     def start_write(self):
         reason = current_passcode_theme_reason(self.window.device_manager)
@@ -522,7 +554,7 @@ class IOSPasscodeThemePage(QWidget):
             return
 
         locale = self._device_locale()
-        self._write_btn.setEnabled(False)
+        self._controller._update(writeEnabled=False)
         self._show_status(QCoreApplication.translate("Nugget", "Starting…"), "info")
 
         self._worker = PasscodeThemeWriteThread(
@@ -530,9 +562,9 @@ class IOSPasscodeThemePage(QWidget):
             theme_path=self._theme_path,
             key_digits=self._key_digits,
             locale=locale,
-            lang_opt=self._lang_combo.currentData(),
-            bold=self._bold_combo.currentData(),
-            target_opt=self._target_combo.currentData(),
+            lang_opt=self._lang_value(),
+            bold=self._bold_value(),
+            target_opt=self._target_value(),
         )
         self._worker.progress.connect(self._on_progress)
         self._worker.done.connect(self._on_done)
@@ -549,7 +581,8 @@ class IOSPasscodeThemePage(QWidget):
         self._show_status(message, "info")
 
     def _on_done(self, success: bool, message: str):
-        self._write_btn.setEnabled(not current_passcode_theme_reason(self.window.device_manager))
+        self._controller._update(
+            writeEnabled=not current_passcode_theme_reason(self.window.device_manager))
         self._show_status(message, "success" if success else "error")
         try:
             if self.window.isVisible():
@@ -570,26 +603,12 @@ class IOSPasscodeThemePage(QWidget):
             pass
 
     def _show_status(self, text: str, kind: str):
-        c = ColorThemeManager.instance().colors
-        color = {"success": c.success, "error": c.error}.get(kind, c.accent)
-        self._status_lbl.setStyleSheet(f"font-size: 13px; color: {color};")
-        self._status_lbl.setText(text)
-        self._status_lbl.show()
+        self._controller._update(
+            statusText=text, statusKind=kind, statusVisible=bool(text))
 
     # ---- theme reactivity --------------------------------------------------
 
     def _retheme(self):
-        c = ColorThemeManager.instance().colors
-        self._scroll.setStyleSheet(
-            f"background-color: {c.bg_primary}; border: none;")
-        self._hint.setStyleSheet(f"color: {c.text_secondary}; font-size: 13px; background-color: transparent;")
-        self.theme_placeholder.setStyleSheet(
-            f"color: {c.text_secondary}; font-size: 15px; padding: 24px 0;")
-        self._lang_combo.setStyleSheet(
-            f"QComboBox {{ background-color: {c.bg_secondary}; color: {c.text_primary}; "
-            f"border: 1px solid {c.border}; border-radius: 10px; padding: 6px 10px; }}")
-        self._bold_combo.setStyleSheet(self._lang_combo.styleSheet())
-        self._target_combo.setStyleSheet(self._lang_combo.styleSheet())
-        self._status_lbl.setStyleSheet(f"font-size: 13px; color: {c.accent};")
+        self.apply_theme()
         self._refresh_theme_area()
         self._refresh_device_line()
