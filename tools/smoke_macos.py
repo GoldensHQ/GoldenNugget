@@ -57,11 +57,23 @@ with tempfile.TemporaryDirectory() as scratch:
     assert b'BEGIN CERTIFICATE' in open(keybag,'rb').read()
 app=QApplication([])
 load_daemons()
-widget=IOSDaemonsContent(SimpleNamespace(settings=None,device_manager=None))
-widget.resize(800,800)
-widget.show()
+# The Daemons page is a QML page controller (a QObject), not a QWidget: it
+# builds its view from the window's shared QML engine. A bare QQuickWidget
+# provides a real engine and proves the widget itself works in the bundle.
+quick=QQuickWidget()
+window=SimpleNamespace(
+    settings=None,
+    device_manager=None,
+    ios_pages=SimpleNamespace(qml_engine=quick.engine))
+widget=IOSDaemonsContent(window)
+assert widget.item is not None
+widget.item.setWidth(800)
+widget.item.setHeight(800)
+widget.item.setVisible(True)
+quick.resize(800,800)
+quick.show()
 app.processEvents()
-widget.close()
+quick.close()
 print(json.dumps({'frozen':getattr(sys,'frozen',False),'numpy':numpy.__version__,'av':av.__version__,'pillow':PIL.__version__,'gui':'ok','crypto':'ok','simpleidevice':os.path.basename(sid_detail)}))
 
 print("MACOS_SMOKE_OK")
