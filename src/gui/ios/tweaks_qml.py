@@ -538,7 +538,13 @@ class QmlTweaksContent(QmlPage):
             pass
 
     def _sync_whole_card_toggle(self):
-        self.set_whole_card_toggle(False)
+        enabled = False
+        try:
+            enabled = bool(
+                self.window.settings.value("tweak_click_anywhere", False, type=bool))
+        except Exception:
+            enabled = False
+        self.set_whole_card_toggle(enabled)
 
     def set_whole_card_toggle(self, enabled: bool) -> None:
         self.model._set_whole_card_toggle(bool(enabled))

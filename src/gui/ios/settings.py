@@ -108,7 +108,8 @@ class IOSSettingsPage(SettingsListView):
 
         self._build_rows()
         self.model.set_rows(self._all_rows)
-        self.set_whole_card_toggle(False)
+        self.set_whole_card_toggle(bool(
+            self.window.settings.value("tweak_click_anywhere", False, type=bool)))
         self.apply_theme()
 
     # ------------------------------------------------------------------
@@ -146,6 +147,7 @@ class IOSSettingsPage(SettingsListView):
         settings = self.window.settings
 
         self._switch_handlers = {
+            "click_anywhere": self._on_tweak_click_anywhere_toggled,
             "hotload": self._hotload.set_enabled,
             "incompatible_tweaks": self._on_incompatible_tweaks_toggled,
             "auto_reboot": self._setting_handler("auto_reboot"),
@@ -182,6 +184,12 @@ class IOSSettingsPage(SettingsListView):
         self._option_handlers = {
             "language": self._on_lang_selected,
         }
+
+        # --- Interface ---
+        self._add_section(_tr("Interface"))
+        self._add_switch(
+            "click_anywhere", _tr("Tap anywhere on cards to toggle switches"),
+            settings.value("tweak_click_anywhere", False, type=bool))
 
         # --- Safety ---
         self._add_section(_tr("Safety"))
@@ -440,6 +448,21 @@ class IOSSettingsPage(SettingsListView):
             self.window._sync_settings()
 
         return handler
+
+    def _on_tweak_click_anywhere_toggled(self, checked):
+        self.window.settings.setValue("tweak_click_anywhere", checked)
+        self.window._sync_settings()
+        self.set_whole_card_toggle(checked)
+        built_page = getattr(self.window, "built_page", None)
+        if built_page is None:
+            return
+        for name in ("ios_tweaks", "ios_daemons", "ios_statusbar"):
+            page = built_page(name)
+            if page is None:
+                continue
+            content = getattr(page, "content", None)
+            if content is not None and hasattr(content, "set_whole_card_toggle"):
+                content.set_whole_card_toggle(checked)
 
     def _on_incompatible_tweaks_toggled(self, checked):
         from src.gui.ios.tweaks import IOSSectionContent
