@@ -138,6 +138,10 @@ class MainWindow(QtWidgets.QMainWindow, DeviceBarMixin, SettingsMixin,
 
     def __init__(self, device_manager: "DeviceManager", translator: Translator):
         super(MainWindow, self).__init__()
+        # The app-drawn title strip centres the window title, so this is what
+        # puts "GoldenNugget" in the middle of it (and names the window for the
+        # OS task switcher).
+        self.setWindowTitle("GoldenNugget")
         self.device_manager = device_manager
         self.translator = translator
         self.settings = self.translator.settings
