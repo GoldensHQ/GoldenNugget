@@ -1,5 +1,5 @@
-// Apply / Restore page: one scroll surface for the action cards, the
-// restore progress, the Find My warning and the operation result.
+// Apply page: one scroll surface for the restore progress, the Find My
+// warning, the operation result and the pause control.
 // Child cards are QML items mounted into cardsColumn from Python
 // (src/gui/ios/apply.py).
 

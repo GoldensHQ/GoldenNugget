@@ -1,19 +1,15 @@
-"""Apply / Restore tweaks page.
+"""Apply status page.
 
-The action cards are drawn by ``apply_page.qml``; the progress, Find My and
-result cards are mounted in the same QML scroll surface (``apply.qml``).
+The pause control during a media restore is drawn by ``apply_page.qml``; the
+progress, Find My and result cards are mounted in the same QML scroll surface
+(``apply.qml``).
 """
 
-from PySide6.QtCore import Property, QCoreApplication, QObject, QTimer, Signal, Slot
+from PySide6.QtCore import Property, QObject, QTimer, Signal, Slot
 from PySide6.QtQuick import QQuickItem
 
 from awesomeui.liquid.controls import PAGE_BOTTOM_INSET
 from src.gui.qml_support import QmlPage
-from src.gui.theme import ColorThemeManager
-
-
-def _tr(text):
-    return QCoreApplication.translate("Nugget", text)
 
 
 class _ApplyController(QObject):
@@ -24,9 +20,6 @@ class _ApplyController(QObject):
     def __init__(self, page, parent=None):
         super().__init__(parent)
         self._page = page
-        self._actions_visible = True
-        self._busy = False
-        self._connected = False
         self._pause_visible = False
         self._pause_enabled = False
         self._pause_text = ""
@@ -35,18 +28,6 @@ class _ApplyController(QObject):
         for key, value in fields.items():
             setattr(self, "_" + key, value)
         self.changed.emit()
-
-    @Property(bool, notify=changed)
-    def actionsVisible(self):
-        return self._actions_visible
-
-    @Property(bool, notify=changed)
-    def busy(self):
-        return self._busy
-
-    @Property(bool, notify=changed)
-    def connected(self):
-        return self._connected
 
     @Property(bool, notify=changed)
     def pauseVisible(self):
@@ -61,30 +42,18 @@ class _ApplyController(QObject):
         return self._pause_text
 
     @Slot()
-    def applyTweaks(self):
-        self._page.window.apply_tweaks_clicked()
-
-    @Slot()
-    def previewDevice(self):
-        self._page.window.show_device_twin()
-
-    @Slot()
-    def restoreDefaults(self):
-        self._page.window.remove_tweaks_clicked()
-
-    @Slot()
     def togglePause(self):
         self._page._toggle_pause()
 
 
 class _ApplyContent(QmlPage):
-    """The Apply / Restore cards, sized to the height the QML reports."""
+    """The pause control, sized to the height the QML reports."""
 
-    def __init__(self, controller, texts, parent=None, *, engine=None):
+    def __init__(self, controller, parent=None, *, engine=None):
         super().__init__(
             engine,
             "apply_page.qml",
-            {"applyController": controller, "texts": texts},
+            {"applyController": controller},
             parent=parent,
         )
         root = self.item
@@ -108,12 +77,11 @@ class _ApplyContent(QmlPage):
 
 
 class IOSApplyPage(QmlPage):
-    """Apply / Remove tweaks with the QML action cards and restore progress."""
+    """Apply status: progress, Find My warning, result and pause control."""
 
     def __init__(self, window, parent=None):
         self.window = window
         self._busy = False
-        self._status_only = False
         # Parentless on purpose: the QML page adopts it (``set_property``), so
         # it is destroyed AFTER the QML engine. A controller that dies first
         # turns every binding into "Cannot read property ... of null" during
@@ -130,7 +98,7 @@ class IOSApplyPage(QmlPage):
         self._column = self.item.findChild(QQuickItem, "cardsColumn")
 
         engine = window.ios_pages.qml_engine()
-        self._view = _ApplyContent(self._controller, self._texts(), self, engine=engine)
+        self._view = _ApplyContent(self._controller, self, engine=engine)
         self._mount(self._view)
 
         from src.gui.ios.restore_progress import RestoreProgressCard
@@ -158,30 +126,6 @@ class IOSApplyPage(QmlPage):
     def _mount(self, page) -> None:
         if self._column is not None:
             page.mount_in(self._column)
-
-    def _texts(self):
-        return {
-            "applySection": _tr("Apply Tweaks"),
-            "applyDescription": _tr(
-                "Applies every enabled tweak to your device. The device "
-                "reboots when done. If you turn Find My off for this apply, "
-                "turn it back on afterwards."),
-            "applyButton": _tr("Apply Tweaks"),
-            "applyTooltip": _tr(
-                "Apply all enabled tweaks and restart the device."),
-            "previewButton": QCoreApplication.translate(
-                "DeviceTwin", "Preview on iPhone"),
-            "previewTooltip": QCoreApplication.translate(
-                "DeviceTwin",
-                "See the Lock Screen and Home Screen with the selected "
-                "tweaks before applying."),
-            "restoreSection": _tr("Restore Defaults"),
-            "restoreDescription": _tr(
-                "Restores the original values for the tweak pages you pick."),
-            "restoreButton": _tr("Restore Defaults"),
-            "restoreTooltip": _tr(
-                "Restore the stock values for the selected tweak pages."),
-        }
 
     def _pause_control(self):
         return getattr(getattr(self.window, "worker_thread", None), "pause_control", None)
@@ -235,11 +179,6 @@ class IOSApplyPage(QmlPage):
     def set_stage(self, stage, category=""):
         self.progress_card.set_stage(stage, category)
 
-    def set_status_only(self, enabled: bool):
-        self._status_only = enabled
-        self._controller.update(
-            actionsVisible=not enabled and not self._busy)
-
     def set_busy(self, busy: bool):
         if busy and not self._busy:
             protective = self.window.device_manager.get_current_device_partially_supported()
@@ -250,12 +189,6 @@ class IOSApplyPage(QmlPage):
             self.progress_card.show()
         self._busy = busy
         self.find_my_warning.set_busy(busy)
-        self._controller.update(
-            busy=busy,
-            actionsVisible=not busy and not self._status_only,
-            connected=bool(
-                self.window.device_manager.get_current_device_udid()),
-        )
         if busy:
             self._pause_timer.start()
         else:

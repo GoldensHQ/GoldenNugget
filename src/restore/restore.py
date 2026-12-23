@@ -36,6 +36,7 @@ from src.exceptions.device_errors import (
     is_connection_error,
     is_device_lock_required_error,
     is_device_locked_error,
+    is_digest_mismatch_error,
     is_find_my_error,
     is_icloud_restore_in_progress,
     is_transient_restore_error,
@@ -602,6 +603,13 @@ def _start_mobilebackup2(lc: LockdownClient) -> Mobilebackup2Service:
 # async_retry(18) bound because no exception ever escapes.
 _PHASE3_WAIT_WINDOW_SEC = 15 * 60
 
+# Extra restore attempts granted to a digest mismatch ("Digest didn't match for
+# some files", MBErrorDomain/205). It is usually a payload on the host that no
+# longer matches the manifest digest (deterministic), but a transfer cut short
+# produces the exact same verdict, so a couple of fresh restores are worth it.
+# Deliberately small: each attempt re-runs the whole Phase 3 restore.
+_DIGEST_RESTORE_RETRIES = 2
+
 
 async def _clear_stale_restore_applications(lockdown) -> None:
     """Delete a leftover app-reinstall instruction from the device.
@@ -650,6 +658,17 @@ async def _restore_protective_backup(lc: LockdownClient, backup_root: str,
     await _clear_stale_restore_applications(lc)
 
     max_retries = 18
+    digest_retries_left = _DIGEST_RESTORE_RETRIES
+
+    def _retryable(error: Exception) -> bool:
+        """Retry transient failures, plus a bounded budget for digest mismatches."""
+        nonlocal digest_retries_left
+        if is_transient_restore_error(error):
+            return True
+        if is_digest_mismatch_error(error) and digest_retries_left > 0:
+            digest_retries_left -= 1
+            return True
+        return False
 
     from src.restore.find_my_wait import ApplyCancelledError, current_find_my_wait
     wait_control = current_find_my_wait.get()
@@ -753,6 +772,11 @@ async def _restore_protective_backup(lc: LockdownClient, backup_root: str,
                 await wait_control.wait_for_retry()
 
     def _on_retry(attempt: int, total: int, e: Exception, delay: float) -> None:
+        if is_digest_mismatch_error(e):
+            progress_callback(QCoreApplication.tr(
+                "The device rejected some restored files (digest mismatch), "
+                "retrying the restore..."))
+            return
         progress_callback(
             f"Device not ready, retrying ({attempt}/{max_retries})..."
         )
@@ -784,6 +808,20 @@ async def _restore_protective_backup(lc: LockdownClient, backup_root: str,
                               f"lack payloads (e.g. {missing[:5]})")
             except Exception:
                 pass
+        if is_digest_mismatch_error(e):
+            raise NuggetException(
+                QCoreApplication.tr(
+                    "The iPhone rejected the restored data because some files "
+                    "did not match the backup's checksums."),
+                detailed_text=QCoreApplication.tr(
+                    "The protective backup on this computer contains files that do "
+                    "not match the digests recorded in its manifest, and retrying "
+                    "the restore did not help.\n\n"
+                    "Your data is not lost - the protective backup taken before "
+                    "the wipe is kept on this computer.\n\n"
+                    "Do not erase the phone or set it up as new - the protective "
+                    "backup on this computer is the only copy of your data."),
+            ) from e
         if isinstance(e, InvalidServiceError):
             raise NuggetException(
                 "The iPhone would not start the restore service "
@@ -826,7 +864,7 @@ async def _restore_protective_backup(lc: LockdownClient, backup_root: str,
     await async_retry(
         _restore_once,
         max_retries,
-        retry_if=is_transient_restore_error,
+        retry_if=_retryable,
         fixed_delay=3,
         on_retry=_on_retry,
         on_failure=_on_failure,

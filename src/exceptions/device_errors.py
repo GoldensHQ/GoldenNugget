@@ -153,6 +153,41 @@ def is_device_lock_required_error(exc: BaseException | None) -> bool:
     return "PasswordProtected" in msg or "PasscodeRequired" in msg
 
 
+#: The device's verdict when a payload it received does not hash to the digest
+#: recorded in the backup manifest. Mobilebackup2 words it as
+#: "Digest didn't match for some files" under error 205.
+_DIGEST_MISMATCH_TEXT = (
+    "digest didn't match",
+    "digest mismatch",
+    "digest does not match",
+)
+
+
+def is_digest_mismatch_error(exc: BaseException | None) -> bool:
+    """True when the device rejected restored files because a digest mismatched.
+
+    ``MBErrorDomain/205`` alone is NOT enough: the same code covers a manifest
+    row whose payload is missing, which a retry cannot fix. Only the explicit
+    digest verdict counts, and it is looked for in chained causes too because
+    the engine wraps the device's message before it reaches the retry boundary.
+    """
+    if not isinstance(exc, BaseException):
+        return False
+    pending = [exc]
+    seen = set()
+    while pending:
+        current = pending.pop()
+        if not isinstance(current, BaseException) or id(current) in seen:
+            continue
+        seen.add(id(current))
+        text = str(current).casefold()
+        if any(marker in text for marker in _DIGEST_MISMATCH_TEXT):
+            return True
+        pending.extend(error for error in (current.__cause__, current.__context__, *current.args)
+                       if isinstance(error, BaseException))
+    return False
+
+
 def is_transient_restore_error(error: BaseException | None) -> bool:
     """True for Phase 3 errors that mean 'device still booting, try again'."""
     if not isinstance(error, BaseException):

@@ -161,7 +161,6 @@ class LiquidExperience(QObject):
         except (RuntimeError, TypeError):
             pass
         home.apply_btn.clicked.connect(self.restore.activate)
-        self.window.call_on_page("ios_apply", "set_status_only", True)
         self.restore_button=home.restore_btn
         from src.gui.liquid.restore_changes_panel import RestoreChangesPanel
         self.restore_changes_panel=RestoreChangesPanel(self.window)
