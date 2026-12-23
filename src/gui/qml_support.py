@@ -311,26 +311,51 @@ class QmlPage(QObject):
 
     # ---------- page lifecycle (driven by PageStack) ----------
 
+    def _live_item(self):
+        """The QML root item, or None once Qt has deleted it during teardown."""
+        try:
+            return self.item
+        except RuntimeError:
+            return None
+
     def on_shown(self) -> None:
-        self.item.setVisible(True)
+        item = self._live_item()
+        if item is not None:
+            item.setVisible(True)
 
     def on_hidden(self) -> None:
-        self.item.setVisible(False)
+        item = self._live_item()
+        if item is not None:
+            item.setVisible(False)
 
     def show(self) -> None:
-        self.item.setVisible(True)
+        item = self._live_item()
+        if item is not None:
+            item.setVisible(True)
 
     def hide(self) -> None:
-        self.item.setVisible(False)
+        item = self._live_item()
+        if item is not None:
+            item.setVisible(False)
 
     def isVisible(self) -> bool:
-        return bool(self.item.isVisible())
+        item = self._live_item()
+        if item is None:
+            return False
+        try:
+            return bool(item.isVisible())
+        except RuntimeError:
+            return False
 
     def setVisible(self, visible: bool) -> None:
-        self.item.setVisible(bool(visible))
+        item = self._live_item()
+        if item is not None:
+            item.setVisible(bool(visible))
 
     def setEnabled(self, enabled: bool) -> None:
-        self.item.setEnabled(bool(enabled))
+        item = self._live_item()
+        if item is not None:
+            item.setEnabled(bool(enabled))
 
     def update(self) -> None:
         return None
@@ -357,20 +382,26 @@ class QmlPage(QObject):
         return None
 
     def setMinimumHeight(self, height: int) -> None:
-        self.item.setProperty("implicitHeight", int(height))
+        item = self._live_item()
+        if item is not None:
+            item.setProperty("implicitHeight", int(height))
 
     def setFixedSize(self, width, height=None) -> None:
         if hasattr(width, "width"):
             width, height = width.width(), width.height()
         self._fixed_size = (int(width), int(height))
-        self.item.setWidth(self._fixed_size[0])
-        self.item.setHeight(self._fixed_size[1])
+        item = self._live_item()
+        if item is not None:
+            item.setWidth(self._fixed_size[0])
+            item.setHeight(self._fixed_size[1])
 
     def setAttribute(self, *args, **kwargs) -> None:
         return None
 
     def setFocus(self, reason=None) -> None:
-        self.item.forceActiveFocus()
+        item = self._live_item()
+        if item is not None:
+            item.forceActiveFocus()
 
     def setFocusPolicy(self, policy) -> None:
         return None

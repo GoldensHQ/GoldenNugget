@@ -1,7 +1,7 @@
 """Floating dock controller (QML port of the old ``LiquidDock`` widget).
 
 The dock is drawn by ``dock.qml`` as an overlay of the page stack scene. This
-object owns the persisted order, hidden-feature gating, popups and navigation,
+object owns the fixed entry order, hidden-feature gating, popups and navigation,
 and keeps the small method surface the window and experience call.
 """
 
@@ -35,7 +35,6 @@ ENTRIES = {
     'apply': ('Apply Changes', 'check-circle', 6),
 }
 DEFAULT = ['tweaks', 'daemons', 'status', 'presets']
-MAX_DOCK_ITEMS = 5
 
 
 class _PopupProxy:
@@ -64,22 +63,8 @@ class DockController(QmlPage):
         self._expanded = True
         self._device_label = "Connect device"
         self._device_connected = False
-        self.edge = window.settings.value('liquid/dock_edge', 'bottom')
-        if self.edge not in ('top', 'bottom', 'left', 'right'):
-            self.edge = 'bottom'
-        try:
-            saved = json.loads(window.settings.value(
-                'liquid/dock_items', json.dumps(DEFAULT)))
-        except (ValueError, TypeError):
-            saved = DEFAULT
-        self.order = list(dict.fromkeys(
-            key for key in saved if key in ENTRIES))[:MAX_DOCK_ITEMS]
-        if not window.settings.value('liquid/presets_movable', False, type=bool):
-            if 'presets' not in self.order and len(self.order) < MAX_DOCK_ITEMS:
-                self.order.append('presets')
-            self.save_order()
-            window.settings.setValue('liquid/presets_movable', True)
-        self.save_order()
+        self.edge = 'bottom'
+        self.order = list(DEFAULT)
         super().__init__(
             window.ios_pages.qml_engine(), "dock.qml", parent=window)
         self.popup = _PopupProxy(self)
@@ -243,7 +228,7 @@ class DockController(QmlPage):
                 "label": name,
                 "icon": self._entry_icon(key),
                 "prefix": "",
-                "action": ("pin", key),
+                "action": ("navigate", key),
             })
         self._show_popup('More', items)
 
@@ -289,8 +274,12 @@ class DockController(QmlPage):
             from PySide6.QtCore import QUrl
             from PySide6.QtGui import QDesktopServices
             QDesktopServices.openUrl(QUrl(payload))
-        elif kind == "pin":
-            self._move_item(payload, True)
+        elif kind == "navigate":
+            self.hide_popup()
+            if payload == 'presets':
+                self.open_presets()
+            else:
+                self.navigate(ENTRIES[payload][2])
             return
         elif kind == "preset":
             self.hide_popup()
@@ -301,38 +290,11 @@ class DockController(QmlPage):
             return
         self.hide_popup()
 
-    # ---------- order ----------
-
-    def save_order(self) -> None:
-        self.window.settings.setValue('liquid/dock_items', json.dumps(self.order))
-
-    def _move_item(self, key, pinned: bool) -> None:
-        if key not in ENTRIES:
-            return
-        if pinned and key not in self.order and len(self.order) >= MAX_DOCK_ITEMS:
-            return
-        if pinned and key not in self.order:
-            self.order.append(key)
-        elif not pinned and len(self.order) > 1:
-            self.order.remove(key)
-        self.save_order()
-        self.hide_popup()
-        self._sync()
-
-    # ---------- features / edge / operation ----------
+    # ---------- features / operation ----------
 
     def set_hidden_features(self, features) -> None:
         self._hidden_features = set(features or ())
         self._sync()
-
-    def set_edge(self, edge) -> None:
-        self.hide_popup()
-        self.edge = edge
-        self.window.settings.setValue('liquid/dock_edge', edge)
-        self._sync()
-        if hasattr(self.window, 'liquid'):
-            self.window.liquid.reserve_dock_space()
-            self.window.liquid.position_device()
 
     def operation_active(self) -> bool:
         return (self.window.apply_in_progress

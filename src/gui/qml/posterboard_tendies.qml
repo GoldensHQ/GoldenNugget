@@ -14,7 +14,8 @@ Item {
         id: list
         objectName: "tendieList"
         anchors.fill: parent
-        anchors.rightMargin: 8
+        anchors.leftMargin: 16
+        anchors.rightMargin: 16
         clip: true
         model: tendieModel
         spacing: 0
@@ -35,9 +36,9 @@ Item {
 
             Rectangle {
                 id: downloadCard
-                x: 8
+                x: 0
                 y: 8
-                width: parent.width - 16
+                width: parent.width
                 height: 88
                 radius: 14
                 color: downloadHover.hovered ? themePalette.surfaceHover
@@ -110,13 +111,13 @@ Item {
 
         footer: Item {
             width: list.width
-            height: importCard.height + 16
+            height: importCard.height + 16 + bottomInset
 
             Rectangle {
                 id: importCard
-                x: 8
+                x: 0
                 y: 8
-                width: parent.width - 16
+                width: parent.width
                 height: 88
                 radius: 14
                 color: importHover.hovered ? themePalette.surfaceHover
@@ -196,8 +197,8 @@ Item {
 
             Rectangle {
                 id: card
-                x: 8
-                width: parent.width - 16
+                x: 0
+                width: parent.width
                 height: Math.max(72, cardRow.implicitHeight + 16)
                 radius: 14
                 color: hover.hovered ? themePalette.surfaceHover : themePalette.card

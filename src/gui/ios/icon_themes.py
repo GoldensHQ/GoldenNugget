@@ -12,6 +12,7 @@ import os
 from PySide6.QtCore import Property, QCoreApplication, QObject, Signal, Slot
 from PySide6.QtWidgets import QFileDialog, QMessageBox
 
+from awesomeui.liquid.controls import PAGE_BOTTOM_INSET
 from src.gui.dialogs.app_list_dialog import AppListExportDialog
 from src.gui.dialogs.confirmation import ask_confirmation
 from src.gui.dialogs.icon_pack_downloader import IconPackDownloaderDialog
@@ -57,6 +58,7 @@ class IOSIconThemesPage(QmlPage):
                 "addIconText": _tr("Add Icon"),
                 "downloadPacksText": _tr("Download Icon Packs"),
                 "appsOnIphoneText": _tr("Apps on iPhone"),
+                "bottomInset": PAGE_BOTTOM_INSET,
             },
             parent=parent,
             clear_color="bg_primary",

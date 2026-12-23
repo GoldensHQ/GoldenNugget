@@ -25,7 +25,6 @@ from src.controllers.video_handler import set_ignore_frame_limit
 from src.exceptions.nugget_exception import NuggetException
 from src.gui.dialogs.confirmation import ask_confirmation
 from src.gui.ios.settings_model import (
-    ACCENT,
     ACTION,
     BUTTONS,
     COLLAPSE,
@@ -41,9 +40,6 @@ from src.gui.ios.settings_model import (
 )
 from src.gui.ios.settings_qml import SettingsController, SettingsListView
 from src.gui.pages.main.settings import available_languages
-from src.gui.theme import ColorThemeManager
-from src.gui.theme.accent_picker import _ACCENT_NAMES
-from src.gui.theme.colors import ACCENT_PRESETS
 from src.gui.thread_workers.apply_worker import ResetPairingThread
 from src.tweaks.tweaks import TweakID, tweaks
 
@@ -78,8 +74,6 @@ class IOSSettingsPage(SettingsListView):
         self._first_show = True
         self.lang_indexes: list[str] = []
         self.preset_manager = PresetManager()
-        self._tm = ColorThemeManager.instance()
-        self._applied_theme_revision = self._tm.revision
         self._hotload = HotLoad(self.window.settings)
 
         self._all_rows: list[SettingsRow] = []
@@ -114,9 +108,8 @@ class IOSSettingsPage(SettingsListView):
 
         self._build_rows()
         self.model.set_rows(self._all_rows)
-        self.set_whole_card_toggle(bool(
-            self.window.settings.value("tweak_click_anywhere", False, type=bool)))
-        self._retheme()
+        self.set_whole_card_toggle(False)
+        self.apply_theme()
 
     # ------------------------------------------------------------------
     # rows
@@ -153,8 +146,6 @@ class IOSSettingsPage(SettingsListView):
         settings = self.window.settings
 
         self._switch_handlers = {
-            "simple_glass": self._on_simple_glass_toggled,
-            "click_anywhere": self._on_tweak_click_anywhere_toggled,
             "hotload": self._hotload.set_enabled,
             "incompatible_tweaks": self._on_incompatible_tweaks_toggled,
             "auto_reboot": self._setting_handler("auto_reboot"),
@@ -190,30 +181,7 @@ class IOSSettingsPage(SettingsListView):
 
         self._option_handlers = {
             "language": self._on_lang_selected,
-            "accent": self._on_accent_selected,
         }
-
-        # --- Appearance ---
-        self._add_section(_tr("Appearance"))
-        accent_names = list(ACCENT_PRESETS)
-        accent_labels = [
-            _tr(_ACCENT_NAMES.get(name, name.capitalize())) for name in accent_names]
-        current = self._tm.accent_name
-        self._add(SettingsRow(
-            ACCENT, key="accent", title=_tr("Accent Color"),
-            value=accent_labels[accent_names.index(current)]
-            if current in accent_names else "",
-            items=accent_labels,
-            colors=[ACCENT_PRESETS[name][0] for name in accent_names]))
-
-        # --- Interface ---
-        self._add_section(_tr("Interface"))
-        self._add_switch(
-            "simple_glass", _tr("Simple Glass (Experimental)"),
-            settings.value("liquid/simple_glass", False, type=bool))
-        self._add_switch(
-            "click_anywhere", _tr("Tap anywhere on cards to toggle switches"),
-            settings.value("tweak_click_anywhere", False, type=bool))
 
         # --- Safety ---
         self._add_section(_tr("Safety"))
@@ -385,23 +353,10 @@ class IOSSettingsPage(SettingsListView):
                 return
 
     def _retheme(self) -> None:
-        self._sync_accent_row()
         self.apply_theme()
-        self._applied_theme_revision = self._tm.revision
-
-    def _sync_accent_row(self) -> None:
-        row = self._rows.get("accent")
-        if row is None:
-            return
-        names = list(ACCENT_PRESETS)
-        current = self._tm.accent_name
-        row.value = row.items[names.index(current)] if current in names else ""
-        self.model.refresh_row(row)
 
     def on_shown(self):
         super().on_shown()
-        if self._tm.revision != self._applied_theme_revision:
-            self._retheme()
         row = self._rows.get("incompatible_tweaks")
         if row is not None:
             checked = self.window.settings.value(
@@ -486,34 +441,6 @@ class IOSSettingsPage(SettingsListView):
 
         return handler
 
-    def _on_simple_glass_toggled(self, checked):
-        from PySide6.QtWidgets import QApplication
-
-        self.window.settings.setValue("liquid/simple_glass", checked)
-        QApplication.instance().setProperty("liquid_simple_glass", checked)
-        from awesomeui.liquid.controls import refresh_card_highlights
-
-        refresh_card_highlights()
-        built_page = getattr(self.window, "built_page", None)
-        home = built_page("ios_home") if callable(built_page) else None
-        if home is not None:
-            home.refresh_glass_mode()
-
-    def _on_tweak_click_anywhere_toggled(self, checked):
-        self.window.settings.setValue("tweak_click_anywhere", checked)
-        self.window._sync_settings()
-        self.set_whole_card_toggle(checked)
-        built_page = getattr(self.window, "built_page", None)
-        if built_page is None:
-            return
-        for name in ("ios_tweaks", "ios_daemons", "ios_statusbar"):
-            page = built_page(name)
-            if page is None:
-                continue
-            content = getattr(page, "content", None)
-            if content is not None and hasattr(content, "set_whole_card_toggle"):
-                content.set_whole_card_toggle(checked)
-
     def _on_incompatible_tweaks_toggled(self, checked):
         from src.gui.ios.tweaks import IOSSectionContent
 
@@ -564,7 +491,7 @@ class IOSSettingsPage(SettingsListView):
         self.window._sync_settings()
 
     # ------------------------------------------------------------------
-    # language / accent
+    # language
     # ------------------------------------------------------------------
 
     def _on_lang_selected(self, index: int) -> None:
@@ -580,16 +507,6 @@ class IOSSettingsPage(SettingsListView):
             self.window.translator.set_new_language(new_lang)
             # QML strings are translated when the rows are built.
             self._rebuild_rows()
-
-    def _on_accent_selected(self, index: int) -> None:
-        names = list(ACCENT_PRESETS)
-        if not 0 <= index < len(names):
-            return
-        self._tm.set_accent(names[index])
-        row = self._rows.get("accent")
-        if row is not None:
-            row.value = row.items[index]
-            self.model.refresh_row(row)
 
     # ------------------------------------------------------------------
     # device rows

@@ -20,7 +20,6 @@ SWITCH = 1      # title/subtitle + switch
 ACTION = 2      # tappable row (opens a page or runs an action)
 VALUE = 3       # title + value, optional mini buttons
 COMBO = 4       # title + option picker
-ACCENT = 5      # title + accent colour circles
 BUTTONS = 6     # title/subtitle + mini buttons
 LIST = 7        # title + selectable items + mini buttons
 COLLAPSE = 8    # expandable section header (Advanced)
@@ -38,7 +37,6 @@ ROW_ENABLED = Qt.ItemDataRole.UserRole + 7
 ROW_OPTIONS = Qt.ItemDataRole.UserRole + 8
 ROW_ITEMS = Qt.ItemDataRole.UserRole + 9
 ROW_BUTTONS = Qt.ItemDataRole.UserRole + 10
-ROW_COLORS = Qt.ItemDataRole.UserRole + 11
 ROW_EXPANDED = Qt.ItemDataRole.UserRole + 12
 ROW_OWNER = Qt.ItemDataRole.UserRole + 13
 ROW_SELECTED = Qt.ItemDataRole.UserRole + 14
@@ -54,7 +52,6 @@ _ROLE_NAMES = {
     int(ROW_OPTIONS): b"rowOptions",
     int(ROW_ITEMS): b"rowItems",
     int(ROW_BUTTONS): b"rowButtons",
-    int(ROW_COLORS): b"rowColors",
     int(ROW_EXPANDED): b"rowExpanded",
     int(ROW_OWNER): b"rowOwner",
     int(ROW_SELECTED): b"rowSelected",
@@ -65,12 +62,12 @@ class SettingsRow:
     """One row of the Settings list."""
 
     __slots__ = ("kind", "key", "title", "subtitle", "value", "checked",
-                 "enabled", "options", "items", "buttons", "colors",
+                 "enabled", "options", "items", "buttons",
                  "expanded", "owner", "search", "selected", "payload")
 
     def __init__(self, kind, key="", title="", subtitle="", value="",
                  checked=False, enabled=True, options=None, items=None,
-                 buttons=None, colors=None, expanded=False, owner="",
+                 buttons=None, expanded=False, owner="",
                  search="", selected=-1, payload=None):
         self.kind = kind
         self.key = key
@@ -82,7 +79,6 @@ class SettingsRow:
         self.options = list(options or [])
         self.items = list(items or [])
         self.buttons = list(buttons or [])
-        self.colors = list(colors or [])
         self.expanded = expanded
         self.owner = owner
         self.selected = selected
@@ -113,8 +109,6 @@ class SettingsRow:
             return self.items
         if role == ROW_BUTTONS:
             return self.buttons
-        if role == ROW_COLORS:
-            return self.colors
         if role == ROW_EXPANDED:
             return self.expanded
         if role == ROW_OWNER:

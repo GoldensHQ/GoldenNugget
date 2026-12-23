@@ -14,6 +14,7 @@ from __future__ import annotations
 from PySide6.QtCore import Property, QCoreApplication, QObject, QTimer, Signal, Slot
 from PySide6.QtQuick import QQuickItem
 
+from awesomeui.liquid.controls import PAGE_BOTTOM_INSET
 from src.controllers.favorites import TweakFavorites
 from src.controllers.hotload import HotLoad
 from src.gui.ios.control_model import ControlIconProvider, ControlListModel
@@ -147,6 +148,7 @@ class QmlDaemonsContent(QmlPage):
                 "guideCautions": _tr("Compatibility and cautions"),
                 "guideEnabled": "",
                 "guideDisabled": "",
+                "bottomInset": PAGE_BOTTOM_INSET,
                 "themePalette": _palette(),
             },
             parent,
@@ -171,13 +173,7 @@ class QmlDaemonsContent(QmlPage):
         self.refresh_from_tweaks()
 
     def _sync_whole_card_toggle(self):
-        enabled = False
-        try:
-            enabled = bool(
-                self.window.settings.value("tweak_click_anywhere", False, type=bool))
-        except Exception:
-            enabled = False
-        self.set_whole_card_toggle(enabled)
+        self.set_whole_card_toggle(False)
 
     def set_whole_card_toggle(self, enabled: bool) -> None:
         self.model._set_whole_card_toggle(bool(enabled))

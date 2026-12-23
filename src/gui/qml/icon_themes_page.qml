@@ -83,13 +83,19 @@ Item {
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.topMargin: 10
-        anchors.rightMargin: 8
+        anchors.leftMargin: 16
+        anchors.rightMargin: 16
         clip: true
         model: iconThemeModel
         spacing: 0
         reuseItems: true
         boundsBehavior: Flickable.StopAtBounds
         cacheBuffer: 400
+
+        footer: Item {
+            width: list.width
+            height: bottomInset
+        }
 
         // One wheel notch scrolls further than the stock Flickable step.
         SmoothWheel {
@@ -103,8 +109,8 @@ Item {
             // ----- theme card -----
             Rectangle {
                 id: card
-                x: 8
-                width: parent.width - 16
+                x: 0
+                width: parent.width
                 height: Math.max(76, cardRow.implicitHeight + 20)
                 radius: 14
                 color: themePalette.card

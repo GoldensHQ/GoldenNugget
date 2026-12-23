@@ -49,7 +49,7 @@ class ThemeColors:
 
 
 # ---------------------------------------------------------------------------
-# The application palette (named slots; the accent is swapped per user choice)
+# The application palette (named slots)
 # ---------------------------------------------------------------------------
 DARK = ThemeColors(
     bg_primary="#1e1e1e",
@@ -83,18 +83,3 @@ DARK = ThemeColors(
     surface_hover="#2C2C2E",
     danger_text="#FF453A",
 )
-
-
-# ---------------------------------------------------------------------------
-# Accent presets: (normal, hover, pressed)
-# ---------------------------------------------------------------------------
-ACCENT_PRESETS = {
-    "blue":     ("#007AFF", "#0066CC", "#0055AA"),
-    "purple":   ("#AF52DE", "#9B47C4", "#893DAB"),
-    "pink":     ("#FF2D55", "#E6284D", "#CC2244"),
-    "red":      ("#FF3B30", "#E6352B", "#CC2F26"),
-    "orange":   ("#FF9500", "#E68600", "#CC7700"),
-    "yellow":   ("#FFCC00", "#E6B800", "#CCA300"),
-    "green":    ("#34C759", "#2EAF4E", "#289944"),
-    "teal":     ("#5AC8FA", "#50B4E6", "#46A0D2"),
-}

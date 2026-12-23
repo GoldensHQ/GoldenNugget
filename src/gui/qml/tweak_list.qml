@@ -80,7 +80,8 @@ Item {
         anchors.right: parent.right
         anchors.top: toolbar.bottom
         anchors.bottom: parent.bottom
-        anchors.rightMargin: 8
+        anchors.leftMargin: 16
+        anchors.rightMargin: 16
         clip: true
         model: tweakModel
         spacing: 0
@@ -93,6 +94,11 @@ Item {
             flickable: list
         }
 
+        footer: Item {
+            width: list.width
+            height: bottomInset
+        }
+
         // "Tweaks Information": part of the list, so it scrolls away with the
         // rows instead of staying pinned above them.
         header: Item {
@@ -102,9 +108,9 @@ Item {
 
             Rectangle {
                 id: guideCard
-                x: 8
+                x: 0
                 y: 8
-                width: parent.width - 16
+                width: parent.width
                 height: guideRow.implicitHeight + 32
                 radius: 14
                 color: themePalette.card
@@ -222,9 +228,8 @@ Item {
 
                 Text {
                     anchors.left: parent.left
-                    anchors.leftMargin: 14
                     anchors.verticalCenter: parent.verticalCenter
-                    width: parent.width - 160
+                    width: parent.width - 140
                     text: rowTitle
                     color: themePalette.muted
                     font.pixelSize: 12
@@ -235,7 +240,6 @@ Item {
                 }
                 Text {
                     anchors.right: parent.right
-                    anchors.rightMargin: 14
                     anchors.verticalCenter: parent.verticalCenter
                     text: rowSubtitle
                     color: themePalette.muted
@@ -254,8 +258,8 @@ Item {
             Rectangle {
                 id: card
                 visible: rowType === 1
-                x: 8
-                width: parent.width - 16
+                x: 0
+                width: parent.width
                 height: cardRow.implicitHeight + 20
                 radius: 14
                 color: themePalette.card

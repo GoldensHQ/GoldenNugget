@@ -1,7 +1,7 @@
 // Settings page, drawn from SettingsListModel.
 // themePalette / emptyHint / searchPlaceholder are context properties set by
 // src/gui/ios/settings_qml.py; settingsController answers the row actions.
-// Row kinds: 0 section, 1 switch, 2 action, 3 value, 4 combo, 5 accent,
+// Row kinds: 0 section, 1 switch, 2 action, 3 value, 4 combo,
 // 6 buttons, 7 list, 8 collapse, 9 note, 10 text field.
 
 import QtQuick
@@ -160,7 +160,7 @@ Item {
                 height: cardColumn.implicitHeight + 24
                 radius: 14
                 color: themePalette.card
-                border.width: (rowType === 1 || rowType === 4 || rowType === 5)
+                border.width: (rowType === 1 || rowType === 4)
                               && rowChecked ? 1 : 0
                 border.color: themePalette.accent
                 opacity: rowEnabled ? 1.0 : 0.55
@@ -378,28 +378,6 @@ Item {
                         color: themePalette.muted
                         font.pixelSize: 12
                         wrapMode: Text.WordWrap
-                    }
-
-                    // accent colour circles
-                    Row {
-                        visible: rowType === 5
-                        spacing: 10
-                        Repeater {
-                            model: rowColors
-                            delegate: Rectangle {
-                                width: 30
-                                height: 30
-                                radius: 15
-                                color: modelData
-                                border.width: rowItems[index] === rowValue ? 3 : 0
-                                border.color: themePalette.text
-                                MouseArea {
-                                    anchors.fill: parent
-                                    cursorShape: Qt.PointingHandCursor
-                                    onClicked: settingsController.selectOption(rowKey, index)
-                                }
-                            }
-                        }
                     }
 
                     // list items (saved ids)

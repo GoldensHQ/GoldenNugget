@@ -26,6 +26,7 @@ from PySide6.QtCore import (
 )
 from PySide6.QtWidgets import QDialog
 
+from awesomeui.liquid.controls import PAGE_BOTTOM_INSET
 from src.gui.ios.compat import device_family, is_tweak_compatible
 from src.gui.ios.components import NumberInputDialog, TextInputDialog
 from src.gui.ios.tweak_categories import (
@@ -134,6 +135,7 @@ class QmlTweaksContent(QmlPage):
                 "guideCautions": _tr("Compatibility and cautions"),
                 "guideEnabled": "",
                 "guideDisabled": "",
+                "bottomInset": PAGE_BOTTOM_INSET,
             },
             parent,
             clear_color="bg_primary",
@@ -536,13 +538,7 @@ class QmlTweaksContent(QmlPage):
             pass
 
     def _sync_whole_card_toggle(self):
-        enabled = False
-        try:
-            enabled = bool(
-                self.window.settings.value("tweak_click_anywhere", False, type=bool))
-        except Exception:
-            enabled = False
-        self.set_whole_card_toggle(enabled)
+        self.set_whole_card_toggle(False)
 
     def set_whole_card_toggle(self, enabled: bool) -> None:
         self.model._set_whole_card_toggle(bool(enabled))

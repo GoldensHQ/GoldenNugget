@@ -63,14 +63,13 @@ Rectangle {
         ColumnLayout {
             width: scroll.availableWidth
             spacing: 12
-            anchors.margins: 18
 
-            Item { Layout.preferredHeight: 6 }
+            Item { Layout.preferredHeight: 16 }
 
             Text {
                 Layout.fillWidth: true
-                Layout.leftMargin: 18
-                Layout.rightMargin: 18
+                Layout.leftMargin: 16
+                Layout.rightMargin: 16
                 text: texts.hint
                 color: themePalette.muted
                 font.pixelSize: 13
@@ -79,15 +78,15 @@ Rectangle {
 
             // ---- Theme -------------------------------------------------
             SectionTitle {
-                Layout.leftMargin: 18
-                Layout.rightMargin: 18
+                Layout.leftMargin: 16
+                Layout.rightMargin: 16
                 text: texts.themeSection
             }
 
             Rectangle {
                 Layout.fillWidth: true
-                Layout.leftMargin: 18
-                Layout.rightMargin: 18
+                Layout.leftMargin: 16
+                Layout.rightMargin: 16
                 implicitHeight: themeColumn.implicitHeight + 28
                 radius: 14
                 color: themePalette.card
@@ -126,8 +125,8 @@ Rectangle {
 
             RowLayout {
                 Layout.fillWidth: true
-                Layout.leftMargin: 18
-                Layout.rightMargin: 18
+                Layout.leftMargin: 16
+                Layout.rightMargin: 16
                 spacing: 10
 
                 ActionButton {
@@ -147,16 +146,16 @@ Rectangle {
 
             // ---- Options ----------------------------------------------
             SectionTitle {
-                Layout.leftMargin: 18
-                Layout.rightMargin: 18
+                Layout.leftMargin: 16
+                Layout.rightMargin: 16
                 Layout.topMargin: 8
                 text: texts.optionsSection
             }
 
             ColumnLayout {
                 Layout.fillWidth: true
-                Layout.leftMargin: 18
-                Layout.rightMargin: 18
+                Layout.leftMargin: 16
+                Layout.rightMargin: 16
                 spacing: 10
 
                 FieldLabel { text: texts.languageLabel }
@@ -186,16 +185,16 @@ Rectangle {
 
             // ---- Write -------------------------------------------------
             SectionTitle {
-                Layout.leftMargin: 18
-                Layout.rightMargin: 18
+                Layout.leftMargin: 16
+                Layout.rightMargin: 16
                 Layout.topMargin: 8
                 text: texts.writeSection
             }
 
             Text {
                 Layout.fillWidth: true
-                Layout.leftMargin: 18
-                Layout.rightMargin: 18
+                Layout.leftMargin: 16
+                Layout.rightMargin: 16
                 text: passcodeController.deviceText
                 color: passcodeController.deviceIsError
                        ? themePalette.error : themePalette.muted
@@ -205,8 +204,8 @@ Rectangle {
 
             ActionButton {
                 Layout.fillWidth: true
-                Layout.leftMargin: 18
-                Layout.rightMargin: 18
+                Layout.leftMargin: 16
+                Layout.rightMargin: 16
                 label: texts.writeButton
                 primary: true
                 enabled: passcodeController.writeEnabled
@@ -215,8 +214,8 @@ Rectangle {
 
             Rectangle {
                 Layout.fillWidth: true
-                Layout.leftMargin: 18
-                Layout.rightMargin: 18
+                Layout.leftMargin: 16
+                Layout.rightMargin: 16
                 visible: passcodeController.statusVisible
                 implicitHeight: statusText.implicitHeight + 24
                 radius: 12
@@ -245,7 +244,7 @@ Rectangle {
                 }
             }
 
-            Item { Layout.preferredHeight: 30 }
+            Item { Layout.preferredHeight: 16 + bottomInset }
         }
     }
 }

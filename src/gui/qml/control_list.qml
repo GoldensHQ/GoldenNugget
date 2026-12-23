@@ -22,7 +22,8 @@ Item {
         id: list
         objectName: "controlList"
         anchors.fill: parent
-        anchors.rightMargin: 8
+        anchors.leftMargin: 16
+        anchors.rightMargin: 16
         clip: true
         model: controlModel
         spacing: 0
@@ -35,6 +36,11 @@ Item {
             flickable: list
         }
 
+        footer: Item {
+            width: list.width
+            height: bottomInset
+        }
+
         // The information card is part of the list, so it scrolls away with
         // the rows instead of staying pinned above them.
         header: Item {
@@ -45,9 +51,9 @@ Item {
             Rectangle {
                 id: guideCard
                 visible: guideTitle.length > 0
-                x: 8
+                x: 0
                 y: 8
-                width: parent.width - 16
+                width: parent.width
                 height: guideRow.implicitHeight + 32
                 radius: 14
                 color: themePalette.card
@@ -169,9 +175,8 @@ Item {
 
                 Text {
                     anchors.left: parent.left
-                    anchors.leftMargin: 14
                     anchors.verticalCenter: parent.verticalCenter
-                    width: parent.width - 160
+                    width: parent.width - 140
                     text: rowTitle
                     color: themePalette.muted
                     font.pixelSize: 12
@@ -182,7 +187,6 @@ Item {
                 }
                 Text {
                     anchors.right: parent.right
-                    anchors.rightMargin: 14
                     anchors.verticalCenter: parent.verticalCenter
                     text: rowSubtitle
                     color: themePalette.muted
@@ -201,8 +205,8 @@ Item {
             Text {
                 id: noteBlock
                 visible: rowType === 2
-                x: 14
-                width: parent.width - 28
+                x: 0
+                width: parent.width
                 text: rowTitle
                 color: themePalette.muted
                 font.pixelSize: 13
@@ -213,8 +217,8 @@ Item {
             Rectangle {
                 id: card
                 visible: rowType === 1
-                x: 8
-                width: parent.width - 16
+                x: 0
+                width: parent.width
                 height: cardRow.implicitHeight + 20
                 radius: 14
                 color: themePalette.card

@@ -290,9 +290,6 @@ class MainWindow(QtWidgets.QMainWindow, DeviceBarMixin, SettingsMixin,
         # header are positioned against the window, not a centred column.
         self.ios_pages.set_content_max_width(self.IOS_CONTENT_MAX_WIDTH)
         ios_root_layout.addWidget(self.ios_pages, 1)
-        # The dock's default layout is ours: the four main tweak pages.
-        from src.gui.dock_layout import seed_default_dock_layout
-        seed_default_dock_layout(self.settings)
         from src.gui.dock import DockController
         self.bottom_navigation = DockController(self)
         self.ios_pages.mount_overlay(self.bottom_navigation.item)

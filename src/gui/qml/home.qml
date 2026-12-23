@@ -12,6 +12,7 @@ Rectangle {
     color: themePalette.bg
 
     property int topInset: 0
+    property int bottomInset: 96
     property string applyText: "Apply Changes"
     property string restoreText: "Restore Changes"
     property bool restoreVisible: false
@@ -54,7 +55,7 @@ Rectangle {
             rightPadding: 16
             readonly property real contentWidth: width - leftPadding - rightPadding
             topPadding: 6 + root.topInset
-            bottomPadding: 96
+            bottomPadding: root.bottomInset
             spacing: 12
 
             Item {

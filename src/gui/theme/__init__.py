@@ -4,8 +4,7 @@ from pathlib import Path
 from PySide6.QtCore import QRect, QRectF, QSize, Qt
 from PySide6.QtGui import QBitmap, QColor, QIcon, QImage, QPainter, QPixmap, QRegion
 
-from src.gui.theme.accent_picker import AccentPicker
-from src.gui.theme.colors import ACCENT_PRESETS, DARK
+from src.gui.theme.colors import DARK
 from src.gui.theme.styles import STYLES
 from src.gui.theme.theme_manager import ColorThemeManager
 
@@ -105,6 +104,6 @@ def theme_pixmap(resource_path: str, color_hex: str, size: int,
 
 
 __all__ = [
-    "ColorThemeManager", "DARK", "ACCENT_PRESETS", "STYLES",
-    "AccentPicker", "t", "themed_stylesheet", "theme_icon", "theme_pixmap",
+    "ColorThemeManager", "DARK", "STYLES",
+    "t", "themed_stylesheet", "theme_icon", "theme_pixmap",
 ]

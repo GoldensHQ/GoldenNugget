@@ -13,6 +13,7 @@ from __future__ import annotations
 from PySide6.QtCore import QTimer
 from PySide6.QtQuick import QQuickItem
 
+from awesomeui.liquid.controls import PAGE_BOTTOM_INSET
 from src.gui.ios.control_model import ControlIconProvider, ControlListModel
 from src.gui.qml_support import QmlView, theme_palette
 
@@ -36,6 +37,7 @@ class ControlListView(QmlView):
                 "guideCautions": "",
                 "guideEnabled": "",
                 "guideDisabled": "",
+                "bottomInset": PAGE_BOTTOM_INSET,
             },
             parent=parent,
             clear_color="bg_primary",

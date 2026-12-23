@@ -8,7 +8,7 @@ import QtQuick.Layouts
 Flickable {
     id: root
     contentWidth: width
-    contentHeight: column.implicitHeight + 32
+    contentHeight: column.implicitHeight + 32 + bottomInset
     clip: true
     boundsBehavior: Flickable.StopAtBounds
 

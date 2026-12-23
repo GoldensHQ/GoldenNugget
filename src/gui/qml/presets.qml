@@ -15,7 +15,7 @@ Rectangle {
         id: flick
         anchors.fill: parent
         contentWidth: width
-        contentHeight: content.implicitHeight + 32
+        contentHeight: content.implicitHeight + 32 + bottomInset
         boundsBehavior: Flickable.StopAtBounds
         clip: true
 

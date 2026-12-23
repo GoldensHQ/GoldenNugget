@@ -1,17 +1,15 @@
 from PySide6.QtCore import QEvent, QObject, Qt, Signal
 from PySide6.QtGui import QColor, QGuiApplication, QPalette
 
-from src.gui.theme.colors import ACCENT_PRESETS, DARK, ThemeColors
+from src.gui.theme.colors import DARK, ThemeColors
 from src.gui.theme.styles import STYLES
-from src.utils.settings import Settings
 
 
 class ColorThemeManager(QObject):
-    """Manages the persisted accent color for the single application palette.
+    """Holds the single fixed application palette.
 
-    Singleton accessed via ``ColorThemeManager.instance()``.
-    Emits ``theme_changed`` whenever the accent (or the resulting palette)
-    changes so connected widgets can re-render their stylesheets.
+    Singleton accessed via ``ColorThemeManager.instance()``. The palette is not
+    user-customizable; ``theme_changed`` is kept for widgets that connect to it.
     """
 
     theme_changed = Signal()
@@ -20,14 +18,7 @@ class ColorThemeManager(QObject):
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        # Same keys the old QSettings store used, but persisted in the app's
-        # own data folder (src.utils.settings reads the legacy plist once).
-        self._settings = Settings("GoldenNugget")
-        self._accent_name = self._settings.value("accent_color", "blue")
-        self._custom_accent = self._settings.value('liquid/custom_accent', '#cfa55d')
-        if self._accent_name not in ACCENT_PRESETS and self._accent_name != 'custom':
-            self._accent_name = 'blue'
-        self._colors = self._build_colors()
+        self._colors = DARK
         self._revision = 0
         self._pinned_app = None
 
@@ -47,43 +38,9 @@ class ColorThemeManager(QObject):
     def revision(self) -> int:
         return self._revision
 
-    @property
-    def accent_name(self) -> str:
-        return self._accent_name
-
     def c(self, slot: str) -> str:
         """Shortcut: return the hex value for *slot* from the palette."""
         return getattr(self._colors, slot)
-
-    # ---- switching -------------------------------------------------------
-
-    def set_accent(self, name: str):
-        if name not in ACCENT_PRESETS:
-            return
-        if name == self._accent_name:
-            return
-        self._accent_name = name
-        self._settings.setValue("accent_color", name)
-        self._publish_colors()
-
-    def set_custom_accent(self, value: str):
-        color = QColor(value)
-        if not color.isValid():
-            return
-        if self._accent_name == 'custom' and self._custom_accent == color.name():
-            return
-        self._custom_accent = color.name()
-        self._accent_name = 'custom'
-        self._settings.set_many({'liquid/custom_accent': self._custom_accent,
-                                 'accent_color': 'custom'})
-        self._publish_colors()
-
-    def _publish_colors(self):
-        self._settings.sync()
-        self._colors = self._build_colors()
-        self._revision += 1
-        self.apply_to_app()
-        self.theme_changed.emit()
 
     # ---- keeping the OS out ----------------------------------------------
 
@@ -167,14 +124,6 @@ class ColorThemeManager(QObject):
         return pal
 
     # ---- helpers ---------------------------------------------------------
-
-    def _build_colors(self) -> ThemeColors:
-        if self._accent_name == 'custom':
-            color = QColor(self._custom_accent)
-            accent, hover, pressed = color.name(), color.lighter(115).name(), color.darker(115).name()
-        else:
-            accent, hover, pressed = ACCENT_PRESETS[self._accent_name]
-        return DARK.with_accent(accent, hover, pressed)
 
     def accent_hex(self) -> str:
         """Return the current accent as a ``"#rrggbb"`` string."""

@@ -330,24 +330,19 @@ used to cost 0.3-0.5 s on its own:
 
 ## Color Theme System (src/gui/theme/)
 
-**The app has one dark palette; only the accent is a user choice.**
+**The app has one fixed dark palette; there are no app-customization options.**
 
 - `colors.py` — frozen dataclass `ThemeColors` and the single palette
   **`DARK`** (named slots: `bg_primary`, `bg_secondary`, `bg_tertiary`,
   `bg_input`, `bg_elevated`, `text_primary`, `text_secondary`, `accent`,
   `divider`, `error`, `success`, `warning`, `border`, `scrollbar`,
-  `surface_hover`, `danger_text`, ...). `ACCENT_PRESETS` holds the 8 accent
-  choices (blue/purple/pink/red/orange/yellow/green/teal). There is no light
-  palette and no `color_mode` setting any more.
+  `surface_hover`, `danger_text`, ...). There is no light palette, no accent
+  preset/custom accent system and no `color_mode` setting.
 - `theme_manager.py` — `ColorThemeManager` singleton (`instance()`):
-  `colors` (the `ThemeColors`), `set_accent(name)`, `set_custom_accent(value)`,
-  `c(slot)` (color accessor), `build_palette()` (QPalette for native widgets),
-  `accent_hex()`, `accent_rgb()`. Persisted via QSettings (`accent_color`,
-  `liquid/custom_accent`). Emits `theme_changed` (no payload) on any color
-  change.
-- `accent_name` is the stable user choice; `accent_hex()` / `accent_rgb()`
-  return its actual color. Native QPalette roles are applied for active,
-  inactive and disabled widgets on every change.
+  `colors` (the fixed `DARK` palette), `c(slot)` (color accessor),
+  `build_palette()` (QPalette for native widgets), `accent_hex()`,
+  `accent_rgb()`. `theme_changed` is kept for connected widgets. Native
+  QPalette roles are applied for active, inactive and disabled widgets.
 - The app does not follow the OS theme. `set_system_theme()` and
   `apply_system_theme()` do not exist. `apply_to_app()` instead PINS Qt's
   colour scheme to dark (`QStyleHints.setColorScheme`, Qt 6.8+) so native title
@@ -357,8 +352,6 @@ used to cost 0.3-0.5 s on its own:
   `app.setPalette(...)`.
 - `styles.py` — `STYLES` dict of Qt stylesheet templates using `{slot}` named
   placeholders (literal braces are doubled `{{`/`}}`).
-- `accent_picker.py` — `AccentPicker` widget: row of circular preset buttons,
-  self-connects to `theme_changed` to repaint its selection border.
 - `__init__.py` — exports the above plus `t(style_key) -> str`.
 
 ### Styling contract (IMPORTANT)
@@ -498,12 +491,11 @@ used to cost 0.3-0.5 s on its own:
   Keep the first-run sidebar choice separate from the legacy chrome mode.
 - Old `src/gui/ios/theme_manager.py` (`CLASSIC`/`IOS`) is layout-only
   (Classic vs iOS-style chrome) and stays untouched side-by-side.
-- Theme UI lives in Settings → **Appearance** (`src/gui/ios/settings.py`):
-  "Accent Color" selects the accent via `set_accent(...)`. There is no
-  light/dark selector and no light palette at all.
+- There is no Appearance/Accent UI or other app-customization setting in
+  `src/gui/ios/settings.py`; the app always uses the fixed `DARK` palette.
 - The app does **not** follow the OS colour scheme: `main_app.py` calls
   `ColorThemeManager.apply_to_app(app)`, which applies the dark palette and
-  pins the Qt colour scheme to dark; accent changes re-run it.
+  pins the Qt colour scheme to dark.
 
 ## HotLoad Safety Rules (src/controllers/hotload.py)
 

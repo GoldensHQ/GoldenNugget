@@ -23,6 +23,7 @@ from PySide6.QtCore import (
 from PySide6.QtQuick import QQuickItem
 from PySide6.QtWidgets import QApplication
 
+from awesomeui.liquid.controls import PAGE_BOTTOM_INSET
 from src.devicemanagement.constants import normalize_udid
 from src.devicemanagement.device_capabilities import device_os_name
 from src.devicemanagement.passcode_support import current_passcode_theme_reason
@@ -210,9 +211,8 @@ class HomeCardsController(QObject):
 
     @Property(bool, notify=glassChanged)
     def simpleGlass(self):
-        """Simple Glass mode: the card highlight stays static and centred."""
-        app = QApplication.instance()
-        return bool(app and app.property("liquid_simple_glass"))
+        """Simple Glass mode is fixed off (not user-configurable)."""
+        return False
 
     @Property(bool, notify=glassChanged)
     def reduceMotion(self):
@@ -502,6 +502,7 @@ class IOSHomePage(QmlPage):
         # home_cards.qml logged "Cannot read property ... of null".
         self._cards_controller = HomeCardsController(self)
         self.setObjectName("iosContainer")
+        self.item.setProperty("bottomInset", PAGE_BOTTOM_INSET)
         self._applied_theme_revision = ColorThemeManager.instance().revision
 
         # Buttons: the QML ones emit through these handles, so the shell can

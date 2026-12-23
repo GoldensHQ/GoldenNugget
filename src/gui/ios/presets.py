@@ -13,6 +13,7 @@ from PySide6.QtCore import (
 )
 from PySide6.QtWidgets import QMessageBox
 
+from awesomeui.liquid.controls import PAGE_BOTTOM_INSET
 from src.controllers.preset_manager import PresetManager
 from src.gui.ios.preset_menu import (
     delete_preset_flow,
@@ -196,6 +197,7 @@ class IOSPresetsPage(QmlPage):
                 "texts": self._texts,
                 "presetController": self._controller,
                 "presetModel": self._model,
+                "bottomInset": PAGE_BOTTOM_INSET,
             },
             parent=parent,
             clear_color="bg_primary",

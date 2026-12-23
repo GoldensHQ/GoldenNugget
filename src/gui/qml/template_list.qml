@@ -17,6 +17,7 @@ Item {
         anchors.fill: parent
         anchors.leftMargin: 12
         anchors.rightMargin: 12
+        anchors.topMargin: 16
         clip: true
         model: templateModel
         spacing: 0
@@ -345,8 +346,8 @@ Item {
             Text {
                 id: noteText
                 visible: rowType === 5
-                x: 14
-                width: parent.width - 28
+                x: 4
+                width: parent.width - 8
                 text: rowTitle
                 color: themePalette.muted
                 font.pixelSize: 12
@@ -361,7 +362,7 @@ Item {
                 height: 40
                 Text {
                     anchors.left: parent.left
-                    anchors.leftMargin: 14
+                    anchors.leftMargin: 4
                     anchors.verticalCenter: parent.verticalCenter
                     text: rowTitle
                     color: themePalette.muted

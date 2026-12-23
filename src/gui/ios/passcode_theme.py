@@ -30,6 +30,7 @@ from simpleidevice.exceptions import (
     PasswordRequiredError,
     UserDeniedPairingError,
 )
+from awesomeui.liquid.controls import PAGE_BOTTOM_INSET
 from src.devicemanagement.passcode_support import (
     current_passcode_theme_reason,
     passcode_theme_unavailable_reason,
@@ -332,7 +333,11 @@ class IOSPasscodeThemePage(QmlPage):
         super().__init__(
             window.ios_pages.qml_engine(),
             "passcode_theme.qml",
-            {"passcodeController": self._controller, "texts": self._texts()},
+            {
+                "passcodeController": self._controller,
+                "texts": self._texts(),
+                "bottomInset": PAGE_BOTTOM_INSET,
+            },
             parent=parent,
             clear_color="bg_primary",
         )

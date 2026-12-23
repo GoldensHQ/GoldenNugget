@@ -121,7 +121,6 @@ inherits `ConfirmationDialog`, so it migrates together with `confirmation.py`.
 
 | Module | Status | Notes |
 |---|---|---|
-| `src/gui/theme/accent_picker.py` | `QML` | `AccentPicker` around `accent_picker.qml`. |
 | `src/gui/widgets.py` | adapter | No QtWidgets import; binds the vendored awesomeUI widgets to the theme. Follows awesomeUI. |
 | `src/gui/theme/styles.py` | `GLUE` | QSS templates for QtWidgets; retires with the migration. |
 | `src/gui/theme/theme_manager.py` | `GLUE` | Builds the native `QPalette`; retires with the migration. |
@@ -135,7 +134,6 @@ inherits `ConfirmationDialog`, so it migrates together with `confirmation.py`.
 | `SmoothWheel.qml` | shared QML component |
 | `SupportAvatar.qml` | shared QML component |
 | `about_dialog.qml` | `dialogs/dialogs.py` |
-| `accent_picker.qml` | `theme/accent_picker.py` |
 | `app_list_dialog.qml` | `dialogs/app_list_dialog.py` |
 | `apply_page.qml` | `ios/apply.py` |
 | `apply_preview.qml` | `dialogs/apply_preview.py` |
