@@ -23,7 +23,9 @@ Library/ControlCenter (Control Center module layout), Library/Shortcuts
 Library/WebApp + Library/WebKit/WebsiteData (installed-PWA data on iOS
 releases that keep it outside the web clip), Library/TCC +
 Library/UserNotifications + Library/BulletinBoard (the per-app
-authorization and notification state), MessagesDomain
+authorization and notification state), Library/Application Support/
+CloudDocs + FileProvider (the iCloud Drive and Files-app provider state
+that Files app Favorites reference), MessagesDomain
 (iMessage/SMS/MMS), and, optionally, CameraRollDomain + MediaDomain (photos).
 KeychainDomain (captured keychain material) is
 included only when backup encryption is enabled — keychain payloads are
@@ -310,6 +312,31 @@ PERMISSION_STATE_PATH_PREFIXES = (
     "Library/BulletinBoard",
 )
 
+# Path prefixes within HomeDomain holding the Files app / cloud-file state:
+# the FileProvider domain databases and the iCloud Drive sync database
+# (CloudDocs).
+#
+# A Files app Favorite is a rank on a provider item (``favoriteRank``, also
+# mirrored in the ``com.apple.metadata:kMDItemFavoriteRank`` xattr), and the
+# provider that owns it keeps that rank in its own database. Both databases
+# used to be dropped from the protective backup, so after the iOS 27
+# safe-state recovery the Files app still listed the (re-synced or restored)
+# favorites while the provider items they referenced were gone: the entries
+# opened at the provider root and could not be removed again (issue #106).
+#
+# Apple's own HomeDomain backup allow-list (``RelativePathsToBackupAndRestore``)
+# carries both trees, so a Finder/iTunes backup always restores them and the
+# restore system accepts writes there. ``Library/Mobile Documents`` (the
+# iCloud Drive payloads) is deliberately NOT carried: CloudDocs keeps the
+# item-id mapping, so the content itself re-downloads from iCloud.
+#
+# Nothing Nugget writes lives under these trees, so restoring the captured
+# copy cannot hand a stale tweak value back to the device.
+FILES_PROVIDER_PATH_PREFIXES = (
+    "Library/Application Support/CloudDocs",
+    "Library/Application Support/FileProvider",
+)
+
 # Files/dirs inside the protective HomeDomain scope that tweaks write
 # themselves — restoring the stale copies would undo the applied tweaks.
 # NOTE the archive keeps a capital "S" (StatusBarOverrides.archive): the
@@ -372,6 +399,8 @@ def _is_protective_file(domain: str, relative_path: str, include_photos: bool = 
                 or relative_path.startswith(WEB_APP_PATH_PREFIXES)
                 or relative_path.startswith(WEBKIT_WEBSITE_DATA_PATH_PREFIXES)
                 or relative_path.startswith(ADDRESS_BOOK_PATH_PREFIXES)
+                or any(relative_path == root or relative_path.startswith(root + '/')
+                       for root in FILES_PROVIDER_PATH_PREFIXES)
                 or (include_permission_state
                     and relative_path.startswith(PERMISSION_STATE_PATH_PREFIXES)))
     if include_photos and domain in PROTECTIVE_DOMAINS:
@@ -587,6 +616,7 @@ def is_protective_device_file(device_name: str, include_photos: bool = True,
                + WEB_CLIPS_PATH_PREFIXES + WEB_APP_PATH_PREFIXES
                + WEBKIT_WEBSITE_DATA_PATH_PREFIXES
                + ADDRESS_BOOK_PATH_PREFIXES
+               + FILES_PROVIDER_PATH_PREFIXES
                + (PERMISSION_STATE_PATH_PREFIXES if include_permission_state else ())):
         if _path_match(device_name, prefix):
             return True
