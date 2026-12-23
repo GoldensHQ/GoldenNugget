@@ -2,6 +2,25 @@
 
 > Full codebase documentation: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
 
+## One App, Every Platform (hard rule)
+
+**No platform-specific UI or behavior, without exceptions.** GoldenNugget
+looks and works the same on macOS, Windows and Linux: same pages, layout,
+colors, wording, shortcuts and features. Never branch on `sys.platform`,
+`QGuiApplication.platformName()` or an OS name to change what the app draws
+or does, and never add a per-OS widget, style, setting or workaround. If
+something is broken on one platform, fix the shared code so every platform
+takes the same path. OS plumbing that cannot be shared (data-folder
+locations, native window handles) stays behind a single abstraction and must
+never change what the user sees or can do.
+
+**No themes and no UI customization.** One fixed dark palette
+(`src/gui/theme/`) and one fixed layout. Do not add theme or accent pickers,
+appearance/interface options, per-user UI preferences, reorderable or
+hideable chrome, or any other feature that lets the user customize the app's
+look. Settings carry functional configuration only (device, backup,
+language, safety).
+
 ## Tests (agent-written, never in the repo)
 
 **This repository ships no test suite.** `tools/test_*.py`,
