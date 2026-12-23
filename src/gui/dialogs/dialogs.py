@@ -66,7 +66,7 @@ class _AboutController(QObject):
             "Customize your iOS device with animated wallpapers, system tweaks, "
             "and more. Built for iOS 26.2+.")
         self._credits_title = _about_tr("Credits")
-        from src.gui.credits import CREDITS
+        from src.gui.credits import CREDITS, TELEGRAM_LABEL, TELEGRAM_URL
         self._credits = [
             {
                 "title": QCoreApplication.translate("SupportPanel", title),
@@ -79,6 +79,7 @@ class _AboutController(QObject):
             {"label": "GitHub", "url": "https://github.com/GoldensHQ/GoldenNugget"},
             {"label": _about_tr("Wallpapers"), "url": "https://cowabun.ga/wallpapers"},
             {"label": "Discord", "url": "https://discord.gg/Rm6r4zeE3y"},
+            {"label": TELEGRAM_LABEL, "url": TELEGRAM_URL},
         ]
         self._ok_text = QCoreApplication.translate("Nugget", "OK")
 

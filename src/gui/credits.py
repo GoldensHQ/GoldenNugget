@@ -3,6 +3,9 @@ from pathlib import Path
 
 from PySide6.QtCore import QT_TRANSLATE_NOOP
 
+TELEGRAM_LABEL = "GoldensHQ Telegram"
+TELEGRAM_URL = "https://t.me/goldenshq"
+
 CREDITS = [
     (QT_TRANSLATE_NOOP("SupportPanel", "Owner / Main Developer"), "awesomenull", "https://github.com/awesomenull-dev"),
     (QT_TRANSLATE_NOOP("SupportPanel", "Co-Developer"), "Windows11Aero", "https://github.com/Wind0ws11Aero"),

@@ -26,7 +26,13 @@ from PySide6.QtQuick import QQuickImageProvider
 from PySide6.QtWidgets import QSizePolicy
 from shiboken6 import isValid
 
-from src.gui.credits import CREDIT_AVATAR_SOURCES, CREDIT_AVATARS, CREDITS
+from src.gui.credits import (
+    CREDIT_AVATAR_SOURCES,
+    CREDIT_AVATARS,
+    CREDITS,
+    TELEGRAM_LABEL,
+    TELEGRAM_URL,
+)
 from src.gui.ios.contributor_media import (
     TRANSLATIONS_REPOSITORY,
     ContributorMedia,
@@ -405,10 +411,11 @@ class _LinksController(QObject):
             })
         self._links = []
         for title, icon, url in (
-            ('Golden Nugget Support', ':/icon/discord.svg',
+            ('Discord', ':/icon/discord.svg',
              'https://discord.gg/F7ssrHjdgK'),
             ('Source Code', ':/icon/github.svg',
              'https://github.com/GoldensHQ/GoldenNugget'),
+            (TELEGRAM_LABEL, ':/icon/chat.svg', TELEGRAM_URL),
         ):
             self._links.append({
                 "title": _tr(title),

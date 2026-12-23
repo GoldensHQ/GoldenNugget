@@ -369,6 +369,14 @@ def is_ios_beta_build(version: str, build: str) -> bool:
 class DeviceBarMixin(_WindowBase):
     """Device refresh, selection and per-device interface updates."""
 
+    _browsing_without_phone = False
+
+    def continue_without_phone(self):
+        if self.content_stack.currentWidget() is not self.connect_placeholder:
+            return
+        self._browsing_without_phone = not self.device_manager.devices
+        self.show_ios_page(0)
+
     def _expect_device_reboot(self):
         self._reconnecting_udid = self.device_manager.get_current_device_udid()
         self._device_reconnect_until = time.monotonic() + 90
@@ -382,7 +390,7 @@ class DeviceBarMixin(_WindowBase):
 
         The placeholder lives on its own in ``content_stack`` (index 1), so it
         replaces the whole iOS shell — no nav bar, no feature cards — until a
-        supported device shows up. It auto-dismisses back to the iOS home.
+        supported device shows up or the user chooses to browse without one.
 
         Only routed to once the first device scan has finished
         (``device_scan_completed``): the scan runs on a worker thread and the
@@ -398,14 +406,17 @@ class DeviceBarMixin(_WindowBase):
         if apply_page is not None:
             apply_page.set_busy(self.apply_in_progress or getattr(self, '_cache_restore_in_progress', False))
         no_device = len(self.device_manager.devices) == 0
+        if not no_device:
+            self._browsing_without_phone = False
         keep_operation_visible = (self.apply_in_progress or getattr(self, '_cache_restore_in_progress', False)
                                   or getattr(self, "_operation_result_visible", False))
-        if no_device and not keep_operation_visible and getattr(self, "device_scan_completed", False):
+        if (no_device and not self._browsing_without_phone and not keep_operation_visible
+                and getattr(self, "device_scan_completed", False)):
             if stack.currentWidget() is not placeholder:
                 self._device_gate_return_page = self.ios_pages.currentIndex()
             stack.setCurrentWidget(placeholder)
         elif stack.currentWidget() is placeholder:
-            stack.setCurrentIndex(1)
+            stack.setCurrentIndex(0)
             page = getattr(self, '_device_gate_return_page', 0)
             self.set_ios_page(page, animate=False)
             self._update_shared_nav(page)

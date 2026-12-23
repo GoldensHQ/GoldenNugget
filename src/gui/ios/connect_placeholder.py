@@ -1,6 +1,6 @@
 # QML-MIGRATION (host to be rewritten): content is QML; the QtWidgets host/chrome -> QtQuick/QML. See docs/QML_MIGRATION.md.
 
-from PySide6.QtCore import Property, QCoreApplication, QObject, Signal, Slot
+from PySide6.QtCore import Property, QCoreApplication, QLocale, QObject, Signal, Slot
 
 from src.gui.qml_support import QmlView
 
@@ -29,6 +29,16 @@ class _ConnectController(QObject):
     def refreshLabel(self):
         return self._refresh_label
 
+    @Property(str, constant=True)
+    def continueLabel(self):
+        if QLocale().language() == QLocale.Language.Russian:
+            return "Продолжить без телефона"
+        return QCoreApplication.translate("Nugget", "Continue without a phone")
+
+    @Slot()
+    def continueWithoutPhone(self) -> None:
+        self._window.continue_without_phone()
+
     @Property(bool, notify=changed)
     def busy(self):
         return self._busy
@@ -48,7 +58,7 @@ class _ConnectController(QObject):
 class ConnectDevicePlaceholder(QmlView):
     """Full-screen placeholder shown while no supported iPhone is connected.
 
-    Deliberately minimal: one icon, a title, a subtitle and a refresh button.
+    Users can refresh the device list or browse without a connected phone.
     Occupies the iOS content stack on its own (outside the nav-bar root), so it
     renders edge-to-edge with no back button.
     """

@@ -13,6 +13,7 @@ from pathlib import Path
 from PySide6.QtCore import QPointF, QRect, Slot
 from PySide6.QtQuick import QQuickItem
 
+from src.gui.credits import TELEGRAM_LABEL, TELEGRAM_URL
 from src.gui.ios.feature_icons import FEATURE_ICONS
 from src.gui.qml_support import QmlPage
 from src.gui.theme import ColorThemeManager
@@ -224,6 +225,7 @@ class DockController(QmlPage):
         items = []
         for name, icon, url in (
                 ('Discord', 'discord', 'https://discord.gg/F7ssrHjdgK'),
+                (TELEGRAM_LABEL, 'chat', TELEGRAM_URL),
                 ('GitHub', 'github', 'https://github.com/GoldensHQ/GoldenNugget')):
             items.append({
                 "label": name,

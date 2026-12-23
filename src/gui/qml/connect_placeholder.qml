@@ -2,6 +2,7 @@
 // connectController comes from src/gui/ios/connect_placeholder.py.
 
 import QtQuick
+import QtQuick.Controls.Basic as Basic
 import QtQuick.Layouts
 
 Rectangle {
@@ -72,6 +73,32 @@ Rectangle {
                 cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
                 onClicked: connectController.refresh()
             }
+        }
+
+        Basic.Button {
+            id: browseButton
+            Layout.alignment: Qt.AlignHCenter
+            Layout.preferredWidth: Math.max(200, implicitContentWidth + 32)
+            Layout.preferredHeight: 44
+            text: connectController.continueLabel
+            hoverEnabled: true
+            onClicked: connectController.continueWithoutPhone()
+
+            background: Rectangle {
+                radius: 14
+                color: browseButton.down || browseButton.hovered
+                       ? themePalette.surfaceHover : themePalette.card
+                border.color: browseButton.visualFocus ? themePalette.accent : themePalette.border
+            }
+            contentItem: Text {
+                text: browseButton.text
+                color: themePalette.text
+                font.pixelSize: 15
+                font.weight: Font.Medium
+                horizontalAlignment: Text.AlignHCenter
+                verticalAlignment: Text.AlignVCenter
+            }
+            HoverHandler { cursorShape: Qt.PointingHandCursor }
         }
     }
 }
