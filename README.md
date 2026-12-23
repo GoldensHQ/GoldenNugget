@@ -201,8 +201,8 @@ Want to see your name here? Open a [Pull Request](https://github.com/GoldensHQ/G
 <details>
 <summary>For Running Python</summary>
   - [PySide6][PySide6Doc] (PySide6-Essentials on non-Linux, selected automatically)
-  - [ffmpeg-python](https://pypi.org/project/ffmpeg-python/) (video wallpapers)
-  - [opencv-python](https://pypi.org/project/opencv-python/) (video wallpapers)
+  - [PyAV](https://pypi.org/project/av/) (video wallpapers)
+  - [Pillow](https://pypi.org/project/Pillow/) (image processing)
   - Python 3.15 or newer
 </details>
 
@@ -241,8 +241,8 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for contributions and [FORKING.md](FORKIN
 - [MiniVoidyy][MiniVoidyyGitHub] for the additional system and analytics daemon lists.
 - [libimobiledevice][libimobiledevice] for backup/restore library
 - [Qt Company][QtGitHub] for the PySide6 GUI library.
-- [FFmpeg contributors][FFmpegGitHub] and [Karl Kroening][kkroeningGitHub] for video processing and the ffmpeg-python bindings.
-- [OpenCV contributors][OpenCVGitHub] for image and video decoding.
+- [FFmpeg contributors][FFmpegGitHub] for video processing.
+- [PyAV contributors][PyAVGitHub] for the FFmpeg bindings.
 - [pillow-heif contributors][pillowHeifGitHub] for HEIF image decoding on Linux.
 - [mattisklein][mattiskleinGitHub] for the Siri AI eligibility archives from Project Linwood.
 
@@ -281,8 +281,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for contributions and [FORKING.md](FORKIN
 [rsmsGitHub]: https://github.com/rsms
 [SerStarsGitHub]: https://github.com/SerStars
 [FFmpegGitHub]: https://github.com/FFmpeg
-[kkroeningGitHub]: https://github.com/kkroening
-[OpenCVGitHub]: https://github.com/opencv
+[PyAVGitHub]: https://github.com/PyAV-Org/PyAV
 [pillowHeifGitHub]: https://github.com/bigcat88
 [SnoolieGitHub]: https://github.com/0xilis
 [lrdsnowGitHub]: https://github.com/Lrdsnow

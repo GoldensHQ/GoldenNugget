@@ -1,8 +1,8 @@
-// Import a GoldenNugget share code or QR image.
+// Import a GoldenNugget share code.
 // Context properties set by src/gui/dialogs/share_preset.py:
 //   themePalette, importController (statusText/statusVisible/hasData/nameText/
 //   riskTitle/riskColor/riskFactors), headingText, hintText, codePlaceholder,
-//   codeAccessible, pasteText, openImageText, namePlaceholder, cancelText,
+//   codeAccessible, pasteText, namePlaceholder, cancelText,
 //   previewText, importText.
 
 import QtQuick
@@ -91,32 +91,6 @@ Rectangle {
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
                     onClicked: importController.paste()
-                }
-            }
-
-            Rectangle {
-                Layout.preferredWidth: openLabel.implicitWidth + 32
-                Layout.preferredHeight: 42
-                radius: 12
-                color: openHover.containsMouse
-                       ? themePalette.surfaceHover : themePalette.card
-                border.width: 1
-                border.color: themePalette.border
-
-                Text {
-                    id: openLabel
-                    anchors.centerIn: parent
-                    text: openImageText
-                    color: themePalette.text
-                    font.pixelSize: 14
-                    font.weight: Font.DemiBold
-                }
-                MouseArea {
-                    id: openHover
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: importController.openImage()
                 }
             }
 

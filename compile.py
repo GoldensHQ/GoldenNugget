@@ -250,11 +250,6 @@ elif os.name == 'nt':
         print("[!] pytun_pmd3 not installed; skipping (remote tunnels use "
               "simpleidevice now).")
 
-    if os.path.isdir("ffmpeg/bin"):
-        args.append('--add-data=ffmpeg/bin;ffmpeg/bin')
-    else:
-        print("[!] ffmpeg not bundled: folder not found")
-
 # --- simpleidevice native engine (every platform) ---
 # The fork's shared library (and the shared libplist that hands plist handles
 # to the Python layer) is prebuilt into ./idevice by

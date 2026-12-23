@@ -1,7 +1,7 @@
-// Share a preset as a QR code and a text code.
+// Share a preset as a text code.
 // Context properties set by src/gui/dialogs/share_preset.py:
-//   themePalette, shareController (qrSource/codeText/copyText), headingText,
-//   hintText, qrAccessible, codeAccessible, saveText, doneText.
+//   themePalette, shareController (codeText/copyText), headingText,
+//   hintText, codeAccessible, doneText.
 
 import QtQuick
 import QtQuick.Controls
@@ -31,31 +31,6 @@ Rectangle {
             color: themePalette.muted
             font.pixelSize: 13
             wrapMode: Text.WordWrap
-        }
-
-        Item {
-            Layout.fillWidth: true
-            Layout.preferredHeight: 316
-
-            Rectangle {
-                anchors.centerIn: parent
-                width: 316
-                height: 316
-                radius: 12
-                color: "#FFFFFF"
-
-                Image {
-                    anchors.centerIn: parent
-                    width: 300
-                    height: 300
-                    source: shareController.qrSource
-                    fillMode: Image.PreserveAspectFit
-                    cache: false
-                    sourceSize.width: 300
-                    sourceSize.height: 300
-                    Accessible.name: qrAccessible
-                }
-            }
         }
 
         TextField {
@@ -101,31 +76,6 @@ Rectangle {
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
                     onClicked: shareController.copyCode()
-                }
-            }
-
-            Rectangle {
-                Layout.fillWidth: true
-                Layout.preferredHeight: 44
-                radius: 12
-                color: saveHover.containsMouse
-                       ? themePalette.surfaceHover : themePalette.card
-                border.width: 1
-                border.color: themePalette.border
-
-                Text {
-                    anchors.centerIn: parent
-                    text: saveText
-                    color: themePalette.text
-                    font.pixelSize: 14
-                    font.weight: Font.DemiBold
-                }
-                MouseArea {
-                    id: saveHover
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: shareController.saveQr()
                 }
             }
 

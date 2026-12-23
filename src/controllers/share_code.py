@@ -1,4 +1,4 @@
-"""Share a preset as one line of text or a QR code, with no server involved.
+"""Share a preset as one line of text, with no server involved.
 
 A share code is ``GN1.`` followed by base64url(zlib(JSON)). It carries only
 the selections that change something; local files (templates, icon themes,
@@ -8,18 +8,14 @@ loading it reproduces the sender's setup instead of merging into the
 receiver's.
 
 Decoded data is untrusted: the code is size-capped before and after
-decompression and the result goes through the same validation as an
-imported preset file. Importing stores a preset; it never applies anything.
+decompression and the result goes through the same validation as an imported
+preset file. Importing stores a preset; it never applies anything.
 """
 from __future__ import annotations
 
 import binascii
 import json
 import zlib
-from typing import TYPE_CHECKING
-
-if TYPE_CHECKING:
-    import numpy as np
 
 from src.utils.i18n import QT_TRANSLATE_NOOP
 
@@ -133,52 +129,3 @@ def decode(text: str, validate=None) -> dict:
     data["shared_count"] = len(shared)
     return data
 
-
-# --- QR -------------------------------------------------------------------
-
-def qr_matrix(code: str) -> np.ndarray:
-    """QR modules as a uint8 array (0 = dark, 255 = light), without margin."""
-    import cv2
-    params = cv2.QRCodeEncoder_Params()
-    params.correction_level = cv2.QRCodeEncoder_CORRECT_LEVEL_M
-    matrix = cv2.QRCodeEncoder.create(params).encode(code)
-    if matrix is None or not matrix.size:
-        raise ShareCodeError(QT_TRANSLATE_NOOP("ShareCode", "This preset is too large for a QR code."))
-    return matrix
-
-
-def qr_image(code: str, module: int = 8, margin: int = 4) -> np.ndarray:
-    """Black-on-white QR bitmap with the standard 4-module quiet zone."""
-    import cv2
-    matrix = qr_matrix(code)
-    size = matrix.shape[0] * module
-    image = cv2.resize(matrix, (size, size), interpolation=cv2.INTER_NEAREST)
-    pad = margin * module
-    return cv2.copyMakeBorder(image, pad, pad, pad, pad, cv2.BORDER_CONSTANT, value=255)
-
-
-def read_qr(path: str) -> str:
-    """Return the share code found in a QR image file (a screenshot or photo)."""
-    import cv2
-    import numpy as np  # deferred: QR support must not load numpy at startup
-    data = np.fromfile(path, dtype=np.uint8)   # cv2.imread breaks on non-ASCII paths on Windows
-    image = cv2.imdecode(data, cv2.IMREAD_GRAYSCALE) if data.size else None
-    if image is None:
-        raise ShareCodeError(QT_TRANSLATE_NOOP("ShareCode", "The image could not be opened."))
-    return read_qr_array(image)
-
-
-def read_qr_array(image: np.ndarray) -> str:
-    import cv2
-    detector = cv2.QRCodeDetector()
-    candidates = [image]
-    # Small screenshots decode better when scaled up.
-    if max(image.shape[:2]) < 600:
-        candidates.append(cv2.resize(image, None, fx=3, fy=3, interpolation=cv2.INTER_NEAREST))
-    for candidate in candidates:
-        text, _points, _ = detector.detectAndDecode(candidate)
-        if text:
-            if PREFIX not in text:
-                raise ShareCodeError(QT_TRANSLATE_NOOP("ShareCode", "This QR code is not a GoldenNugget share code."))
-            return text
-    raise ShareCodeError(QT_TRANSLATE_NOOP("ShareCode", "No QR code was found in the image."))

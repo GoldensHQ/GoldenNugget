@@ -13,8 +13,8 @@ when asked for a preview:
   wallpapers, e.g. Nugget video-loop exports with ``assets/0.jpg``).
 
 The chosen asset is decoded with Qt (HEIC decodes natively via ImageIO on
-macOS and the bundled HEIF plugin on Windows; PNG/JPG anywhere) with an
-OpenCV fallback for formats Qt does not ship. Only decodable assets are
+macOS and the bundled HEIF plugin on Windows; PNG/JPG anywhere) with a
+Pillow fallback for formats Qt does not ship. Only decodable assets are
 returned, so a Linux box that cannot decode HEIC gracefully falls through to
 a PNG/JPG frame instead of failing. Decoded previews are cached on disk next
 to the wallpaper preview cache so repeat opens are instant.
@@ -157,7 +157,7 @@ def _decode_heif_via_pillow(data: bytes):
 
 
 def decode_image_bytes(data: bytes):
-    """Decode image bytes into a QImage via Qt, falling back to OpenCV."""
+    """Decode image bytes into a QImage via Qt, falling back to Pillow."""
     from PySide6.QtCore import QBuffer, QByteArray
     from PySide6.QtGui import QImage, QImageReader
 
@@ -175,15 +175,12 @@ def decode_image_bytes(data: bytes):
         return img
 
     try:
-        import cv2
-        import numpy as np
-        arr = np.frombuffer(data, dtype=np.uint8)
-        cv_img = cv2.imdecode(arr, cv2.IMREAD_COLOR)
-        if cv_img is None:
-            return None
-        rgb = cv2.cvtColor(cv_img, cv2.COLOR_BGR2RGB)
-        h, w = rgb.shape[:2]
-        return QImage(rgb.data, w, h, 3 * w, QImage.Format.Format_RGB888).copy()
+        import io
+        from PIL import Image
+        with Image.open(io.BytesIO(data)) as pil_img:
+            rgb = pil_img.convert("RGB")
+            w, h = rgb.size
+            return QImage(rgb.tobytes(), w, h, 3 * w, QImage.Format.Format_RGB888).copy()
     except Exception:
         return None
 

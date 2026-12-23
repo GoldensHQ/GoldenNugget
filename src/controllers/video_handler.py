@@ -1,37 +1,61 @@
+import math
 import os
+import struct
+from itertools import chain
 from shutil import rmtree
 from tempfile import mkdtemp
 
-from src.controllers.files_handler import get_bundle_files
 from src.exceptions.nugget_exception import NuggetException
 from src.exceptions.posterboard_exceptions import VideoLengthException
 from src.utils.i18n import QCoreApplication
 
-# OpenCV (which drags in numpy) and ffmpeg together cost ~160 ms to import and
-# are only needed when a video wallpaper is actually converted. This module is
-# imported at startup through the tweak registry, so the imports are deferred to
-# the first video operation via _ensure_video_libs().
-cv2 = None
-ffmpeg = None
-# None = not resolved yet, True/False mirror the historical module flag once
-# _ensure_video_libs() has run.
-cv2_successful = None
+# PyAV (FFmpeg bindings, which drag in their own FFmpeg libraries) and Pillow
+# cost time to import and are only needed when a video wallpaper is actually
+# converted. This module is imported at startup through the tweak registry, so
+# the imports are deferred to the first video operation via
+# _ensure_video_libs(). Everything, including the container remux, happens in
+# code -- no ffmpeg executable is called.
+av = None
+Image = None
+# None = not resolved yet, True/False once _ensure_video_libs() has run.
+video_libs_ready = None
 
 
 def _ensure_video_libs() -> bool:
-    """Import cv2/ffmpeg on first use. Raises when they are unavailable."""
-    global cv2, ffmpeg, cv2_successful
-    if cv2_successful is None:
+    """Import av/Pillow on first use. Raises when they are unavailable."""
+    global av, Image, video_libs_ready
+    if video_libs_ready is None:
         try:
-            import cv2 as _cv2
-            import ffmpeg as _ffmpeg
-            cv2, ffmpeg = _cv2, _ffmpeg
-            cv2_successful = True
+            import av as _av
+            from PIL import Image as _Image
+            av, Image = _av, _Image
+            video_libs_ready = True
         except Exception as error:
-            cv2_successful = False
+            video_libs_ready = False
             raise NuggetException(QCoreApplication.tr(
-                "The video tools (OpenCV/FFmpeg) could not be loaded: {0}").format(error)) from error
-    return cv2_successful
+                "The video tools (PyAV/Pillow) could not be loaded: {0}").format(error)) from error
+    return video_libs_ready
+
+
+def _display_rotation(stream, frame) -> int:
+    """Rotation in degrees (Pillow convention) the player applies to frames.
+
+    Cameras store portrait video as landscape pixels plus a display matrix;
+    OpenCV used to apply it automatically, so it has to be applied here too.
+    The matrix is 16.16 fixed point and the angle it encodes is the opposite
+    sign of what ``PIL.Image.rotate`` expects (verified pixel-exact against
+    the old OpenCV export).
+    """
+    matrix = frame.side_data.get(av.sidedata.sidedata.Type.DISPLAYMATRIX)
+    if matrix is not None:
+        a, b = (value / 65536 for value in struct.unpack("<9i", bytes(matrix))[:2])
+        return round(-math.degrees(math.atan2(b, a)))
+    # Legacy QuickTime "rotate" tag: clockwise degrees, so a negative Pillow
+    # (counter-clockwise) angle.
+    try:
+        return -int(stream.metadata.get("rotate", 0))
+    except (TypeError, ValueError):
+        return 0
 
 
 ignore_pb_frame_limit = False
@@ -65,22 +89,41 @@ JPEG_QUALITY = 85
 DEVICE_SCALE = 3
 
 def convert_to_mov(input_file: str, output_file: str = None):
+    """Remux ``input_file`` into a .mov container, stream-copying video/audio."""
     _ensure_video_libs()
     # if there is no output file specified, create a temp file then return contents
-    if output_file == None:
+    if output_file is None:
         tmpdir = mkdtemp()
-        tmp = os.path.join(tmpdir, "vid.mov")
-        convert_to_mov(input_file, tmp)
-        with open(tmp, "rb") as tmpfile:
-            contents = tmpfile.read()
-        rmtree(tmpdir)
-        return contents
-    inp = ffmpeg.input(input_file)
-    out = ffmpeg.output(inp, output_file, f='mov', vcodec='copy', acodec='copy')
-    ffmpeg_bin = get_bundle_files("ffmpeg/bin")
-    if os.name == 'nt' and os.path.exists(ffmpeg_bin) and ffmpeg_bin not in os.environ['PATH']:
-        os.environ['PATH'] += os.pathsep + ffmpeg_bin
-    ffmpeg.run(out)
+        try:
+            tmp = os.path.join(tmpdir, "vid.mov")
+            convert_to_mov(input_file, tmp)
+            with open(tmp, "rb") as tmpfile:
+                return tmpfile.read()
+        finally:
+            rmtree(tmpdir, ignore_errors=True)
+    try:
+        with av.open(input_file) as source, av.open(output_file, "w", format="mov") as target:
+            streams = {}
+            for stream in source.streams:
+                if stream.type in ("video", "audio"):
+                    streams[stream.index] = target.add_stream_from_template(stream, opaque=True)
+            if not streams:
+                raise NuggetException(QCoreApplication.tr(
+                    "The video has no video or audio track: {0}").format(
+                        os.path.basename(input_file)))
+            for packet in source.demux():
+                # Flush packets at EOF carry no timestamp and no payload; the
+                # first B-frames of a Matroska file have data but no dts, so
+                # only packets with neither timestamp are dropped.
+                if packet.stream.index not in streams or (packet.dts is None and packet.pts is None):
+                    continue
+                packet.stream = streams[packet.stream.index]
+                target.mux(packet)
+    except NuggetException:
+        raise
+    except Exception as error:
+        raise NuggetException(QCoreApplication.tr(
+            "The video could not be converted: {0}").format(error)) from error
 
 def create_caml(video_path: str, output_file: str, auto_reverses: bool, calculationMode: str, update_label=lambda x: None,
                 bounds_scale: float = 1.0, offset_x: float = 0, offset_y: float = 0,
@@ -96,30 +139,52 @@ def create_caml(video_path: str, output_file: str, auto_reverses: bool, calculat
     offset.
     """
     _ensure_video_libs()
-    cam = cv2.VideoCapture(video_path)
-    # A file that cannot open (or reports no frame timing) would otherwise
-    # export an empty or zero-duration CAML package that only shows its damage
-    # on the device, after a full wipe-and-restore cycle.
-    if not cam.isOpened():
+    try:
+        container = av.open(video_path)
+    except Exception as error:
+        # A file that cannot open (or reports no frame timing) would otherwise
+        # export an empty or zero-duration CAML package that only shows its
+        # damage on the device, after a full wipe-and-restore cycle.
+        raise NuggetException(QCoreApplication.tr(
+            "The video could not be opened: {0}").format(os.path.basename(video_path))) from error
+    if not container.streams.video:
+        container.close()
         raise NuggetException(QCoreApplication.tr(
             "The video could not be opened: {0}").format(os.path.basename(video_path)))
+    stream = container.streams.video[0]
+    first_frame = next(container.decode(stream), None)
+    if first_frame is None:
+        container.close()
+        raise NuggetException(QCoreApplication.tr(
+            "The video could not be opened: {0}").format(os.path.basename(video_path)))
+    # Cameras store portrait video as landscape pixels plus a display matrix;
+    # OpenCV applied it automatically, so it is applied here too.
+    rotation = _display_rotation(stream, first_frame)
+    source_width = stream.codec_context.width
+    source_height = stream.codec_context.height
+    if rotation % 180:
+        source_width, source_height = source_height, source_width
     assets_path = os.path.join(output_file, "assets")
-    frame_count = int(cam.get(cv2.CAP_PROP_FRAME_COUNT))
+    fps = float(stream.average_rate or stream.guessed_rate or stream.base_rate or 0)
+    if fps <= 0:
+        container.close()
+        # duration would be 0 -> an animation that completes instantly
+        raise NuggetException(QCoreApplication.tr(
+            "The video has no readable frame timing: {0}").format(os.path.basename(video_path)))
+    frame_count = int(stream.frames or 0)
+    if frame_count <= 0:
+        # Matroska and friends carry no frame count; estimate from duration.
+        seconds = float(stream.duration * stream.time_base) if stream.duration else (
+            container.duration / av.time_base if container.duration else 0.0)
+        frame_count = int(round(seconds * fps))
     reverse = 0
     if auto_reverses:
         reverse = 1
     if not ignore_pb_frame_limit and frame_count > FRAME_LIMIT:
+        container.close()
         raise VideoLengthException(FRAME_LIMIT)
     os.makedirs(assets_path, exist_ok=True)
-    
-    # frame
-    source_width = int(cam.get(cv2.CAP_PROP_FRAME_WIDTH))
-    source_height = int(cam.get(cv2.CAP_PROP_FRAME_HEIGHT))
-    fps = cam.get(cv2.CAP_PROP_FPS)
-    if fps <= 0:
-        # duration would be 0 -> an animation that completes instantly
-        raise NuggetException(QCoreApplication.tr(
-            "The video has no readable frame timing: {0}").format(os.path.basename(video_path)))
+
     # The whole loop keeps its playback duration: sampling every Nth frame
     # keeps N times the per-frame display time (linear calculation mode then
     # cross-fades between the sampled frames).
@@ -196,36 +261,27 @@ def create_caml(video_path: str, output_file: str, auto_reverses: bool, calculat
 		<animations>
 		  <animation type="CAKeyframeAnimation" calculationMode="{calculationMode}" keyPath="contents" beginTime="1e-100" duration="{duration}" removedOnCompletion="0" repeatCount="inf" repeatDuration="0" speed="1" timeOffset="0" autoreverses="{reverse}">
 		    <values>\n""")
-        source_index = 0
-        while True:
+        for source_index, frame in enumerate(chain([first_frame], container.decode(stream))):
             if source_index % stride:
-                # Skipped frame: grab() advances the stream without paying
-                # the JPEG/HEVC decode that read() does.
-                if not cam.grab():
-                    break
-                source_index += 1
+                # Skipped frame: it was decoded, but costs no JPEG encode and
+                # no disk write.
                 continue
-            # reading from frame 
-            ret,frame = cam.read() 
-            if not ret:
-                break
-        
-            # if video is still left continue creating images 
+
+            # if video is still left continue creating images
             name = 'assets/' + str(source_index) + '.jpg'
             if update_label:
                 update_label(QCoreApplication.tr('Creating {0}...').format(name))
             print('Creating...' + name)
-    
+
             # writing the extracted images
-            if downscale < 1.0:
-                frame = cv2.resize(frame, (width, height), interpolation=cv2.INTER_AREA)
-            cv2.imwrite(os.path.join(output_file.removeprefix(u"\\\\?\\"), name), frame,
-                        [cv2.IMWRITE_JPEG_QUALITY, JPEG_QUALITY])
+            image = frame.to_image()
+            if rotation:
+                image = image.rotate(rotation, expand=True)
+            if image.size != (width, height):
+                image = image.resize((width, height), Image.Resampling.BOX)
+            image.save(os.path.join(output_file.removeprefix("\\\\?\\"), name),
+                       quality=JPEG_QUALITY)
             caml.write(f"\t\t\t<CGImage src=\"{name}\"/>\n")
-        
-            # increasing counter so that it will
-            # show how many frames are created
-            source_index += 1
         caml.write("""		    </values>
 		  </animation>
 		</animations>
@@ -271,8 +327,7 @@ def create_caml(video_path: str, output_file: str, auto_reverses: bool, calculat
 """)
     
     # Release all space and windows once done
-    cam.release()
-    cv2.destroyAllWindows()
+    container.close()
 
     # Write the other caml
     with open(os.path.join(output_file, "index.xml"), "w") as index:

@@ -315,7 +315,7 @@ Rectangle {
                         { label: texts.export, action: "export" },
                         { label: texts.partialExport, action: "partialExport" },
                         { label: texts.importPreset, action: "import" },
-                        { label: texts.shareQr, action: "share" },
+                        { label: texts.shareCode, action: "share" },
                         { label: texts.importCode, action: "importCode" },
                         { label: texts.submitCatalog, action: "submitToCatalog" }
                     ]

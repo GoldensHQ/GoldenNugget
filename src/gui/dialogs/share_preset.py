@@ -1,22 +1,16 @@
-"""Share a preset as a QR code / text code, and import one back."""
+"""Share a preset as a text code, and import one back."""
 
-
-import hashlib
-import os
-import tempfile
 
 from PySide6.QtCore import (
     Property,
     QCoreApplication,
     QObject,
-    Qt,
     QTimer,
-    QUrl,
     Signal,
     Slot,
 )
-from PySide6.QtGui import QGuiApplication, QImage, QPixmap
-from PySide6.QtWidgets import QFileDialog, QMessageBox
+from PySide6.QtGui import QGuiApplication
+from PySide6.QtWidgets import QMessageBox
 
 from src.controllers import share_code
 from src.gui.qml_support import QmlWindow
@@ -32,32 +26,8 @@ def _error_text(error):
     return QCoreApplication.translate("ShareCode", str(error))
 
 
-def _qr_pixmap(code, size=300):
-    image = share_code.qr_image(code, module=8)
-    height, width = image.shape
-    qimage = QImage(image.data, width, height, width, QImage.Format.Format_Grayscale8).copy()
-    return QPixmap.fromImage(qimage).scaled(
-        size, size, Qt.AspectRatioMode.KeepAspectRatio,
-        Qt.TransformationMode.FastTransformation)
-
-
-def _qr_temp_path(code) -> str:
-    """Write the QR image to a temp PNG (QML cannot read a QPixmap)."""
-    try:
-        base = os.path.join(tempfile.gettempdir(), "goldennugget_share")
-        os.makedirs(base, exist_ok=True)
-        digest = hashlib.sha256(str(code).encode("utf-8")).hexdigest()[:16]
-        path = os.path.join(base, f"qr_{digest}.png")
-        if not os.path.exists(path):
-            if not _qr_pixmap(code, 640).save(path, "PNG"):
-                return ""
-        return path
-    except Exception:
-        return ""
-
-
 class _ShareCodeController(QObject):
-    """QML-facing QR code, text code and copy/save actions."""
+    """QML-facing text code and copy action."""
 
     changed = Signal()
 
@@ -65,11 +35,6 @@ class _ShareCodeController(QObject):
         super().__init__()
         self._dialog = dialog
         self._copy_text = _tr("Copy Code")
-
-    @Property(str, notify=changed)
-    def qrSource(self):
-        path = getattr(self._dialog, "_qr_path", "")
-        return QUrl.fromLocalFile(path).toString() if path else ""
 
     @Property(str, notify=changed)
     def codeText(self):
@@ -88,21 +53,16 @@ class _ShareCodeController(QObject):
         self._dialog._copy()
 
     @Slot()
-    def saveQr(self) -> None:
-        self._dialog._save()
-
-    @Slot()
     def closeDialog(self) -> None:
         self._dialog.accept()
 
 
 class ShareCodeDialog(QmlWindow):
-    """QR code plus the same code as text, with copy and save actions."""
+    """The share code as text, with copy and done actions."""
 
     def __init__(self, name, code, parent=None):
         self.code = code
         self.name = name
-        self._qr_path = _qr_temp_path(code)
         self._controller = _ShareCodeController(self)
         title = _tr("Share “{0}”").format(name)
         super().__init__(
@@ -111,17 +71,15 @@ class ShareCodeDialog(QmlWindow):
                 "shareController": self._controller,
                 "headingText": title,
                 "hintText": _tr(
-                    "Scan the QR code or send the text code. Anyone with GoldenNugget can "
-                    "import it with Import Code. Templates, icon themes and wallpapers are "
-                    "not included, since they are files on this computer."),
-                "qrAccessible": _tr("QR code"),
+                    "Send the text code. Anyone with GoldenNugget can import it with "
+                    "Import Code. Templates, icon themes and wallpapers are not "
+                    "included, since they are files on this computer."),
                 "codeAccessible": _tr("Share code"),
-                "saveText": _tr("Save QR Image…"),
                 "doneText": _tr("Done"),
             },
             parent=parent,
             title=title,
-            size=(600, 640),
+            size=(600, 400),
             clear_color="bg_primary",
         )
         self.setMinimumWidth(560)
@@ -142,16 +100,6 @@ class ShareCodeDialog(QmlWindow):
 
     def _reset_copy_text(self):
         self._controller.set_copy_text(_tr("Copy Code"))
-
-    def _save(self):
-        path, _ = QFileDialog.getSaveFileName(
-            self._widget_parent, _tr("Save QR Image…"), f"{self.name}.png", _tr("PNG Images (*.png)"))
-        if not path:
-            return
-        if not path.lower().endswith(".png"):
-            path += ".png"
-        if not _qr_pixmap(self.code, 640).save(path, "PNG"):
-            QMessageBox.warning(self._widget_parent, self.windowTitle(), _tr("The image could not be saved."))
 
 
 class _ImportCodeController(QObject):
@@ -234,10 +182,6 @@ class _ImportCodeController(QObject):
         self._dialog._paste()
 
     @Slot()
-    def openImage(self) -> None:
-        self._dialog._open_image()
-
-    @Slot()
     def preview(self) -> None:
         self._dialog._preview()
 
@@ -251,7 +195,7 @@ class _ImportCodeController(QObject):
 
 
 class ImportCodeDialog(QmlWindow):
-    """Paste a code or open a QR image, review the risk, then store it as a preset."""
+    """Paste a code, review the risk, then store it as a preset."""
 
     def __init__(self, preset_manager, device_version="", device_model="", hotload=None, parent=None):
         self.pm = preset_manager
@@ -269,12 +213,11 @@ class ImportCodeDialog(QmlWindow):
                 "importController": self._controller,
                 "headingText": _tr("Import Code"),
                 "hintText": _tr(
-                    "Paste a GoldenNugget share code, or open a screenshot or photo of its QR code. "
-                    "The setup is saved as a new preset; nothing is applied until you load it."),
+                    "Paste a GoldenNugget share code. The setup is saved as a new preset; "
+                    "nothing is applied until you load it."),
                 "codePlaceholder": "GN1.…",
                 "codeAccessible": _tr("Share code"),
                 "pasteText": _tr("Paste"),
-                "openImageText": _tr("Open QR Image…"),
                 "namePlaceholder": _tr("Preset name"),
                 "cancelText": _tr("Cancel"),
                 "previewText": QCoreApplication.translate("DeviceTwin", "Preview on iPhone"),
@@ -294,12 +237,7 @@ class ImportCodeDialog(QmlWindow):
         self.apply_theme()
 
     def _paste(self):
-        clipboard = QGuiApplication.clipboard()
-        image = clipboard.image()
-        if not image.isNull() and not clipboard.text().strip():
-            self._decode_qimage(image)
-        else:
-            self._set_code(clipboard.text())
+        self._set_code(QGuiApplication.clipboard().text())
 
     def _set_code(self, text: str) -> None:
         self._code_text = text or ""
@@ -308,27 +246,6 @@ class ImportCodeDialog(QmlWindow):
     def _set_name(self, text: str) -> None:
         self._name_text = text or ""
         self._controller.emit_name(self._name_text)
-
-    def _open_image(self):
-        path, _ = QFileDialog.getOpenFileName(
-            self._widget_parent, _tr("Open QR Image…"), "", _tr("Images (*.png *.jpg *.jpeg *.bmp *.webp)"))
-        if not path:
-            return
-        try:
-            self._set_code(share_code.read_qr(path))
-        except share_code.ShareCodeError as error:
-            self._show(None, _error_text(error))
-
-    def _decode_qimage(self, image):
-        import numpy as np
-        gray = image.convertToFormat(QImage.Format.Format_Grayscale8)
-        width, height, stride = gray.width(), gray.height(), gray.bytesPerLine()
-        array = np.frombuffer(gray.constBits(), dtype=np.uint8, count=stride * height)
-        array = array.reshape(height, stride)[:, :width].copy()
-        try:
-            self._set_code(share_code.read_qr_array(array))
-        except share_code.ShareCodeError as error:
-            self._show(None, _error_text(error))
 
     def _decode_text(self):
         text = self._code_text

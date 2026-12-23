@@ -185,7 +185,7 @@ class IOSPresetsPage(QmlPage):
             "export": _tr("Export"),
             "partialExport": _tr("Partial Export"),
             "importPreset": _tr("Import"),
-            "shareQr": _tr("Share as QR"),
+            "shareCode": _tr("Share Code"),
             "importCode": _tr("Import Code"),
             "submitCatalog": _tr("Submit to Catalog"),
             "empty": _tr("No saved presets yet. Save the current tweaks above or import a preset."),

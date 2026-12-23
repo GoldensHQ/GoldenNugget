@@ -4,7 +4,7 @@
 Released builds once stopped starting on Ubuntu 22.04 / Debian 12 because
 setup-python's runner-native CPython (libpython + lib-dynload + libraries
 PyInstaller picked from the host) demanded GLIBC_2.38 while every shipping
-wheel (PySide6 manylinux_2_34, numpy 2_27, opencv 2_27...) sat far below it.
+wheel (PySide6 manylinux_2_34, numpy 2_27, av 2_28...) sat far below it.
 Building inside a manylinux_2_34 container fixes it; this script makes the
 guarantee explicit so a future dependency or toolchain bump cannot silently
 exivle past it again.

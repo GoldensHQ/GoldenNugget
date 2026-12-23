@@ -79,8 +79,9 @@ def install_macos_icon_stack():
 
 
 def main():
-    # OpenCV can flatten ARM-only SSL/zstd codecs into the bundle root.
-    # Python's own universal libraries must serve Python's extensions there.
+    # Binary wheels (FFmpeg/PyAV and friends) can flatten ARM-only SSL/zstd
+    # codecs into the bundle root. Python's own universal libraries must serve
+    # Python's extensions there.
     frameworks = APP / 'Contents/Frameworks'
     for name in ['libssl.3.dylib', 'libcrypto.3.dylib', 'libzstd.1.dylib']:
         source = Path(sys.base_prefix) / 'lib' / name

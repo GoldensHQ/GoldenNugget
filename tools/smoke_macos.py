@@ -17,8 +17,9 @@ import hashlib
 import ssl
 from compression import zstd
 
-import cv2
+import av
 import numpy
+import PIL
 
 # The control-list pages (Daemons, Tweaks, Status Bar, PosterBoard, Icon
 # Themes) render through QQuickWidget. A shared Qt wheel built without
@@ -32,7 +33,7 @@ from PySide6.QtWidgets import QApplication
 assert zstd.decompress(zstd.compress(b'GoldenNugget'))==b'GoldenNugget'
 assert len(hashlib.sha256(b'GoldenNugget').digest())==32
 ssl.create_default_context()
-assert cv2.cvtColor(numpy.zeros((2,2,3),dtype=numpy.uint8),cv2.COLOR_BGR2GRAY).shape==(2,2)
+assert av.VideoFrame(2,2,'bgr24').to_image().size==(2,2)
 from types import SimpleNamespace
 
 from src.gui.ios.daemons import IOSDaemonsContent
@@ -61,6 +62,6 @@ widget.resize(800,800)
 widget.show()
 app.processEvents()
 widget.close()
-print(json.dumps({'frozen':getattr(sys,'frozen',False),'numpy':numpy.__version__,'opencv':cv2.__version__,'gui':'ok','crypto':'ok','simpleidevice':os.path.basename(sid_detail)}))
+print(json.dumps({'frozen':getattr(sys,'frozen',False),'numpy':numpy.__version__,'av':av.__version__,'pillow':PIL.__version__,'gui':'ok','crypto':'ok','simpleidevice':os.path.basename(sid_detail)}))
 
 print("MACOS_SMOKE_OK")
