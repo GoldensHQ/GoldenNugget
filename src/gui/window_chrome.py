@@ -52,6 +52,7 @@ from PySide6.QtCore import (
 )
 from PySide6.QtGui import QCursor, QGuiApplication, QPainter, QPolygon, QRegion
 from PySide6.QtQuickWidgets import QQuickWidget
+from shiboken6 import isValid as _qt_is_valid
 from PySide6.QtWidgets import (
     QAbstractButton,
     QAbstractItemView,
@@ -470,6 +471,7 @@ class WindowChrome(QObject):
     def __init__(self, window, header=None, pages=()):
         super().__init__(window)
         self._window = window
+        self._torn_down = False
         self._header = header
         self._resize_grab = None
         self._move_grab = None
@@ -539,9 +541,12 @@ class WindowChrome(QObject):
                 page.set_top_inset(CONTENT_TOP_INSET)
 
         window.installEventFilter(self)
+        window.destroyed.connect(self._on_window_destroyed)
         app = QApplication.instance()
         if app is not None:
             app.installEventFilter(self)
+            if hasattr(app, "aboutToQuit"):
+                app.aboutToQuit.connect(self.teardown)
 
         # The edge cursor follows the pointer over every page without turning
         # on mouse tracking across the widget tree.
@@ -552,6 +557,60 @@ class WindowChrome(QObject):
 
         self._retheme_bug_icon()
         self._relayout()
+
+    # ---- lifetime --------------------------------------------------------
+
+    def _window_alive(self) -> bool:
+        """False once the window's C++ object is gone (app teardown).
+
+        Qt deletes the window while the QML scene is still being torn down,
+        and the QML ``visibleChanged`` signal then calls back into
+        ``_sync_title``. Touching the dead wrapper raises
+        ``RuntimeError: Internal C++ object (MainWindow) already deleted``.
+        """
+        if self._torn_down or self._window is None:
+            return False
+        return _qt_is_valid(self._window)
+
+    def _on_window_destroyed(self, *_args) -> None:
+        # Runs inside ~QObject: only mark the chrome dead, never touch the
+        # window or the app from here.
+        self._torn_down = True
+        timer = getattr(self, "_cursor_timer", None)
+        if timer is not None:
+            try:
+                timer.stop()
+            except RuntimeError:
+                pass
+
+    def teardown(self) -> None:
+        """Detach from the app and the window before Qt tears them down."""
+        if self._torn_down:
+            return
+        self._torn_down = True
+        timer = getattr(self, "_cursor_timer", None)
+        if timer is not None:
+            timer.stop()
+        app = QApplication.instance()
+        if app is not None:
+            try:
+                app.removeEventFilter(self)
+            except RuntimeError:
+                pass
+        try:
+            self._window.removeEventFilter(self)
+        except RuntimeError:
+            pass
+        header_item = getattr(self._header, "item", None)
+        if header_item is not None:
+            try:
+                header_item.visibleChanged.disconnect(self._sync_title)
+            except (RuntimeError, TypeError):
+                pass
+        try:
+            ColorThemeManager.instance().theme_changed.disconnect(self._retheme)
+        except (RuntimeError, TypeError):
+            pass
 
     # ---- QML chrome ------------------------------------------------------
 
@@ -574,6 +633,8 @@ class WindowChrome(QObject):
         window's decorations on some desktops. Filling the available geometry
         is the same thing on every OS.
         """
+        if not self._window_alive():
+            return
         window = self._window
         if self._zoomed:
             self._zoomed = False
@@ -620,7 +681,11 @@ class WindowChrome(QObject):
                 overlay.invalidate_backdrop()
 
     def eventFilter(self, watched, event):
+        if self._torn_down:
+            return False
         if watched is self._window:
+            if not self._window_alive():
+                return False
             etype = event.type()
             if etype == QEvent.Type.WindowTitleChange:
                 self._controller.set_window_title(self._window.windowTitle())
@@ -651,6 +716,8 @@ class WindowChrome(QObject):
                          QEvent.Type.ShowToParent, QEvent.Type.HideToParent):
             return False
         if _top_level(watched) is not self._window:
+            return False
+        if not self._window_alive():
             return False
         # A child widget gets ShowToParent/HideToParent, not Show/Hide — the
         # header is hidden and shown by the page switch, so both kinds count.
@@ -697,6 +764,10 @@ class WindowChrome(QObject):
 
     def _relayout(self):
         """Re-place the QML chrome and re-cut the window's rounded corners."""
+        if not self._window_alive():
+            return
+        if not _qt_is_valid(self._overlay) or not _qt_is_valid(self._strip_widget):
+            return
         window = self._window
         header = self._header
         header_names_page = header is not None and header.isVisible()
@@ -729,6 +800,8 @@ class WindowChrome(QObject):
         self._relayout()
 
     def _retheme(self):
+        if not self._window_alive() or not _qt_is_valid(self._overlay):
+            return
         context = self._overlay.engine().rootContext()
         context.setContextProperty("themePalette", theme_palette())
         self._retheme_bug_icon()
@@ -827,6 +900,8 @@ class WindowChrome(QObject):
 
     def press_strip(self, point: QPoint):
         """A press on the QML drag strip (window coordinates)."""
+        if not self._window_alive():
+            return
         # A press always begins a new gesture. A release outside the window
         # never reaches this filter, so a stale grab has to be dropped here or
         # the next move would keep dragging from the old anchor.
@@ -858,7 +933,8 @@ class WindowChrome(QObject):
         self._move_dragging = False
 
     def double_click_strip(self):
-        window_controls_zoom(self._window)
+        if self._window_alive():
+            window_controls_zoom(self._window)
 
     def _press(self, watched, event):
         # A press always begins a new gesture. A release outside the window
@@ -1012,6 +1088,8 @@ class WindowChrome(QObject):
     # ---- edge cursor -----------------------------------------------------
 
     def _poll_cursor(self):
+        if not self._window_alive():
+            return
         window = self._window
         if not window.isVisible() or not window.isActiveWindow() or \
                 self._zoomed or window.isMaximized() or window.isFullScreen() or \
