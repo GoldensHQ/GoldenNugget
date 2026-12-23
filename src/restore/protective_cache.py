@@ -42,7 +42,10 @@ _logger = logging.getLogger("GoldenNugget.cache")
 # 8 — carries the per-app authorization state (Library/TCC,
 #     Library/UserNotifications, Library/BulletinBoard); without it a restore
 #     reset every app's camera/photos/notification permission.
-CACHE_FILTER_REVISION = 8
+# 9 — carries the Files app / FileProvider state (Library/Application
+#     Support/CloudDocs, Library/Application Support/FileProvider); without it
+#     restored Files app Favorites came back as unremovable ghosts (issue #106).
+CACHE_FILTER_REVISION = 9
 
 
 def _non_empty_file(path: Path) -> bool:

@@ -73,6 +73,8 @@ DAEMON_RISKS = {
         "RiskAssessment", "Turns off thermal monitoring: the iPhone can overheat or shut down under load.")),
     "Location": (RiskLevel.MEDIUM, QT_TRANSLATE_NOOP(
         "RiskAssessment", "Turns off location services: Find My, Maps and emergency location stop working.")),
+    "fileproviderd": (RiskLevel.MEDIUM, QT_TRANSLATE_NOOP(
+        "RiskAssessment", "Turns off cloud file access: Files app locations and Favorites can stop opening or updating until it is re-enabled and the device reboots.")),
     "OTA": (RiskLevel.LOW, QT_TRANSLATE_NOOP(
         "RiskAssessment", "Blocks iOS updates, including security fixes.")),
 }

@@ -452,7 +452,10 @@ the `ProtectiveBackupCache` to `protective_cache.py` (both re-exported from
   `.webclip/Storage` PWA data) / WebApp / WebKit/WebsiteData / TCC /
   UserNotifications / BulletinBoard (the per-app authorization state, without
   which a restore resets every app's camera, photos, notification and
-  local-network permission), optionally the PosterBoard DB.
+  local-network permission) / Application Support/CloudDocs + FileProvider (the
+  iCloud Drive and Files-app provider state that Files app Favorites reference,
+  without which the restored favorites become unremovable ghosts), optionally
+  the PosterBoard DB.
   (Note: the module's own doc-comment at `protective.py:212-220` claims
   ConfigurationProfiles was reverted, but the code still keeps it.)
   - **Progress labels** come from `backup_category_for()` (module level, so
