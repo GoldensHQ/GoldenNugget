@@ -198,6 +198,22 @@ if target_arch:
     args.append(target_arch)
 
 
+if platform == "win32":
+    # simpleidevice passes UTF-8 filenames to the UCRT narrow file APIs.
+    # Retain PyInstaller's long-path, common controls and execution settings.
+    from xml.dom import minidom
+
+    from PyInstaller.utils.win32.winmanifest import create_application_manifest
+
+    manifest = minidom.parseString(create_application_manifest())
+    settings = manifest.getElementsByTagName("windowsSettings")[0]
+    code_page = manifest.createElement("activeCodePage")
+    code_page.setAttribute("xmlns", "http://schemas.microsoft.com/SMI/2019/WindowsSettings")
+    code_page.appendChild(manifest.createTextNode("UTF-8"))
+    settings.appendChild(code_page)
+    args.append("--manifest=" + manifest.toxml())
+
+
 # macOS-specific flags
 if platform == "darwin":
     libusb_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".macos-libusb")
