@@ -10,7 +10,9 @@ Rectangle {
     color: themePalette.card
     border.width: 1
     border.color: themePalette.border
-    implicitHeight: content.implicitHeight
+    readonly property int verticalPadding:
+        restoreController.state.compact ? 14 : 18
+    implicitHeight: content.implicitHeight + verticalPadding * 2
 
     ColumnLayout {
         id: content
@@ -19,7 +21,7 @@ Rectangle {
         anchors.top: parent.top
         anchors.leftMargin: restoreController.state.compact ? 16 : 20
         anchors.rightMargin: restoreController.state.compact ? 16 : 20
-        anchors.topMargin: restoreController.state.compact ? 14 : 18
+        anchors.topMargin: root.verticalPadding
         spacing: restoreController.state.compact ? 10 : 16
 
         RowLayout {

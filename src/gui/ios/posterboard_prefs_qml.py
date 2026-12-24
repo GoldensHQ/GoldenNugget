@@ -6,9 +6,7 @@ many editable cards: the PosterKit archive exposes one row per field in
 color, and each wallpaper dictionary exposes its eight keys. The rows are fed
 to the shared QML control list (``src/gui/qml/control_list.qml``) by
 ``src/gui/qml/posterboard_prefs.qml``, so only the rows on screen exist, and
-the choice/number/text/color editors are QML dialogs on
-:class:`~src.gui.qml_support.QmlWindow` (see
-``posterboard_input_dialog.qml`` / ``posterboard_color_dialog.qml``).
+the choice/number/text/color editors use the shared bottom card.
 """
 
 
@@ -20,7 +18,6 @@ from PySide6.QtCore import Property, QCoreApplication, QObject, Signal, Slot
 from PySide6.QtGui import QColor
 
 from src.gui.ios.control_model import CONTROL, HEADER, ControlListModel, ControlRow
-from src.gui.qml_support import QmlWindow
 from src.gui.theme import ColorThemeManager
 from src.tweaks.posterboard.device_overrides import OPTIONS, option_key
 from src.tweaks.posterboard.preference_controls import (
@@ -275,16 +272,22 @@ class PosterPrefsContent(QObject):
         elif kind == "field":
             self._edit_field(payload)
 
+    def _bottom_card(self):
+        dock = getattr(self.window, "bottom_navigation", None)
+        return getattr(dock, "bottom_card", None)
+
     def _choose_preset(self, spec) -> None:
         if not tweaks[spec.id].enabled:
             return
-        names = list(POSTER_PRESETS)
-        dialog = _InputDialog(
-            _tr("Wallpaper presets"), "choice", self.window, options=names)
-        if dialog.exec() != 1:  # QDialog.Accepted
+        card = self._bottom_card()
+        if card is None:
             return
-        index = dialog.get_value()
-        if not isinstance(index, int) or not 0 <= index < len(names):
+        names = list(POSTER_PRESETS)
+        index, ok = card.choose(
+            _tr("Wallpaper presets"), "",
+            [(name, position) for position, name in enumerate(names)], 0,
+            confirm_text=_tr("OK"), cancel_text=_tr("Cancel"))
+        if not ok or not isinstance(index, int) or not 0 <= index < len(names):
             return
         name = names[index]
         for key, value in POSTER_PRESETS[name].items():
@@ -301,10 +304,14 @@ class PosterPrefsContent(QObject):
     def _pick_color(self, spec) -> None:
         if not tweaks[spec.id].enabled:
             return
-        dialog = _ColorDialog(self._tint_color(spec), self.window)
-        if dialog.exec() != 1:  # QDialog.Accepted
+        card = self._bottom_card()
+        if card is None:
             return
-        color = dialog.get_value()
+        color, ok = card.pick_color(
+            _tr("Icon tint color"), "", self._tint_color(spec),
+            clearable=True, confirm_text=_tr("OK"), cancel_text=_tr("Cancel"))
+        if not ok:
+            return
         if color is None:
             self._set_color_used(spec, False)
         else:
@@ -324,287 +331,50 @@ class PosterPrefsContent(QObject):
         if not self._selected(spec, key, default):
             return
         value = self._current(spec, key, default)
+        card = self._bottom_card()
+        if card is None:
+            return
         if type(default) is bool:
-            dialog = _InputDialog(
-                title, "choice", self.window,
-                options=[_tr("Off"), _tr("On")], current=1 if value else 0)
-            if dialog.exec() != 1:
+            selected, ok = card.choose(
+                title, "", [(_tr("Off"), 0), (_tr("On"), 1)],
+                1 if value else 0,
+                confirm_text=_tr("OK"), cancel_text=_tr("Cancel"))
+            if not ok:
                 return
-            self._store(spec, key, bool(dialog.get_value()))
+            self._store(spec, key, bool(selected))
         elif key == "Clock:timeFontConfiguration.timeFontIdentifier":
-            dialog = _InputDialog(
-                title, "choice", self.window,
-                options=[font.removeprefix("PRTimeFontIdentifier")
-                         for font in CLOCK_FONT_IDENTIFIERS],
-                current=(CLOCK_FONT_IDENTIFIERS.index(value)
-                         if value in CLOCK_FONT_IDENTIFIERS else 0))
-            if dialog.exec() != 1:
+            options = [
+                (font.removeprefix("PRTimeFontIdentifier"), position)
+                for position, font in enumerate(CLOCK_FONT_IDENTIFIERS)]
+            current = (CLOCK_FONT_IDENTIFIERS.index(value)
+                       if value in CLOCK_FONT_IDENTIFIERS else 0)
+            selected, ok = card.choose(
+                title, "", options, current,
+                confirm_text=_tr("OK"), cancel_text=_tr("Cancel"))
+            if not ok:
                 return
-            index = dialog.get_value()
-            self._store(spec, key, CLOCK_FONT_IDENTIFIERS[int(index)])
+            self._store(spec, key, CLOCK_FONT_IDENTIFIERS[int(selected)])
         elif type(default) in (int, float):
             lower, upper, step = (payload["limits"]
                                   or number_limits(key.split(":", 1)[-1], default))
-            dialog = _InputDialog(
-                title, "number", self.window, text=f"{value:g}",
-                minimum=lower, maximum=upper, step=step)
-            if dialog.exec() != 1:
+            new_value, ok = card.prompt(
+                title, "", initial=f"{value:g}",
+                number=(lower, upper), step=step,
+                hint=_tr("Range: {0} – {1} · Step: {2}").format(
+                    f"{lower:g}", f"{upper:g}", f"{step:g}"),
+                confirm_text=_tr("OK"), cancel_text=_tr("Cancel"))
+            if not ok:
                 return
-            new_value = dialog.get_value()
             if type(default) is float:
                 new_value = float(new_value)
             else:
                 new_value = int(round(float(new_value)))
             self._store(spec, key, new_value)
         else:
-            dialog = _InputDialog(title, "text", self.window, text=str(value))
-            if dialog.exec() != 1:
+            text_value, ok = card.prompt(
+                title, "", initial=str(value),
+                confirm_text=_tr("OK"), cancel_text=_tr("Cancel"))
+            if not ok:
                 return
-            self._store(spec, key, dialog.get_value())
+            self._store(spec, key, text_value)
         self.rebuild()
-
-
-# ---------------------------------------------------------------------------
-# QML dialogs
-# ---------------------------------------------------------------------------
-
-
-class _InputDialogController(QObject):
-    """State and validation of the generic choice / number / text dialog."""
-
-    changed = Signal()
-
-    def __init__(self, *, mode: str, options=None, current: int = 0,
-                 text: str = "", minimum: float = 0.0, maximum: float = 100.0,
-                 step: float = 1.0):
-        super().__init__()
-        self._dialog = None
-        self._mode = mode
-        self._options = [str(option) for option in (options or [])]
-        self._index = (max(0, min(int(current), len(self._options) - 1))
-                       if self._options else 0)
-        self._text = text
-        self._minimum = float(minimum)
-        self._maximum = float(maximum)
-        self._step = float(step)
-        self._error = ""
-        self._value = None
-
-    # ---------- properties ----------
-
-    @Property(str, notify=changed)
-    def mode(self):
-        return self._mode
-
-    @Property("QVariantList", notify=changed)
-    def options(self):
-        return self._options
-
-    @Property(int, notify=changed)
-    def currentIndex(self):
-        return self._index
-
-    @Property(str, notify=changed)
-    def text(self):
-        return self._text
-
-    @Property(str, notify=changed)
-    def errorText(self):
-        return self._error
-
-    @Property(float, notify=changed)
-    def minimum(self):
-        return self._minimum
-
-    @Property(float, notify=changed)
-    def maximum(self):
-        return self._maximum
-
-    @Property(float, notify=changed)
-    def stepSize(self):
-        return self._step
-
-    @Property(bool, notify=changed)
-    def isChoice(self):
-        return self._mode == "choice"
-
-    @Property(bool, notify=changed)
-    def isNumber(self):
-        return self._mode == "number"
-
-    # ---------- actions from QML ----------
-
-    @Slot(int)
-    def select(self, index: int) -> None:
-        if 0 <= index < len(self._options):
-            self._index = index
-            self.changed.emit()
-
-    @Slot(str)
-    def setText(self, text: str) -> None:
-        self._text = text or ""
-        self._error = ""
-        self.changed.emit()
-
-    @Slot()
-    def accept(self) -> None:
-        if self._mode == "choice":
-            if not self._options:
-                return
-            self._value = self._index
-        elif self._mode == "number":
-            try:
-                number = float(self._text)
-            except (TypeError, ValueError):
-                self._error = _tr("Enter a number.")
-                self.changed.emit()
-                return
-            self._value = max(self._minimum, min(self._maximum, number))
-        else:
-            self._value = self._text
-        if self._dialog is not None:
-            self._dialog.done(1)
-
-    @Slot()
-    def cancel(self) -> None:
-        if self._dialog is not None:
-            self._dialog.done(0)
-
-    def value(self):
-        return self._value
-
-
-class _InputDialog(QmlWindow):
-    """Choice / number / text editor used by the preferences tab."""
-
-    def __init__(self, title: str, mode: str, parent=None, *, options=None,
-                 current: int = 0, text: str = "", minimum: float = 0.0,
-                 maximum: float = 100.0, step: float = 1.0):
-        self._controller = _InputDialogController(
-            mode=mode, options=options, current=current, text=text,
-            minimum=minimum, maximum=maximum, step=step)
-        self._controller._dialog = self
-        super().__init__(
-            "posterboard_input_dialog.qml",
-            {"dialogController": self._controller, "dialogTitle": title},
-            parent=parent,
-            title=title,
-            size=(460, 460),
-            clear_color="bg_elevated",
-        )
-
-    def get_value(self):
-        return self._controller.value()
-
-
-class _ColorDialogController(QObject):
-    """HSV color state of the icon tint editor."""
-
-    changed = Signal()
-
-    def __init__(self, color: QColor):
-        super().__init__()
-        self._dialog = None
-        hue = color.hsvHueF()
-        self._hue = 0.0 if hue < 0 else max(0.0, min(1.0, hue))
-        self._saturation = max(0.0, min(1.0, color.hsvSaturationF()))
-        self._alpha = max(0.0, min(1.0, color.alphaF()))
-        self._value = QColor.fromHsvF(
-            self._hue, self._saturation, 1.0, self._alpha)
-        self._error = ""
-
-    def _sync(self) -> None:
-        self._value = QColor.fromHsvF(
-            self._hue, self._saturation, 1.0, self._alpha)
-        self._error = ""
-        self.changed.emit()
-
-    @Property(float, notify=changed)
-    def hue(self):
-        return self._hue
-
-    @Property(float, notify=changed)
-    def saturation(self):
-        return self._saturation
-
-    @Property(float, notify=changed)
-    def alpha(self):
-        return self._alpha
-
-    @Property(str, notify=changed)
-    def hexText(self):
-        return self._value.name()
-
-    @Property(str, notify=changed)
-    def previewColor(self):
-        return self._value.name(QColor.NameFormat.HexArgb)
-
-    @Property(str, notify=changed)
-    def errorText(self):
-        return self._error
-
-    @Slot(float)
-    def setHue(self, value: float) -> None:
-        self._hue = max(0.0, min(1.0, float(value)))
-        self._sync()
-
-    @Slot(float)
-    def setSaturation(self, value: float) -> None:
-        self._saturation = max(0.0, min(1.0, float(value)))
-        self._sync()
-
-    @Slot(float)
-    def setAlpha(self, value: float) -> None:
-        self._alpha = max(0.0, min(1.0, float(value)))
-        self._sync()
-
-    @Slot(str)
-    def setHex(self, text: str) -> None:
-        color = QColor((text or "").strip())
-        if not color.isValid():
-            self._error = _tr("Enter a color like #RRGGBB.")
-            self.changed.emit()
-            return
-        hue = color.hsvHueF()
-        self._hue = 0.0 if hue < 0 else hue
-        self._saturation = color.hsvSaturationF()
-        self._alpha = color.alphaF()
-        self._sync()
-
-    @Slot()
-    def accept(self) -> None:
-        if self._dialog is not None:
-            self._dialog.done(1)
-
-    @Slot()
-    def cancel(self) -> None:
-        if self._dialog is not None:
-            self._dialog.done(0)
-
-    @Slot()
-    def clear(self) -> None:
-        self._value = None
-        if self._dialog is not None:
-            self._dialog.done(1)
-
-    def value(self):
-        return QColor(self._value) if self._value is not None else None
-
-
-class _ColorDialog(QmlWindow):
-    """Icon tint color editor (HSV sliders plus a hex field)."""
-
-    def __init__(self, color: QColor, parent=None):
-        self._controller = _ColorDialogController(color)
-        self._controller._dialog = self
-        super().__init__(
-            "posterboard_color_dialog.qml",
-            {"dialogController": self._controller},
-            parent=parent,
-            title=_tr("Icon tint color"),
-            size=(460, 520),
-            clear_color="bg_elevated",
-        )
-
-    def get_value(self):
-        return self._controller.value()

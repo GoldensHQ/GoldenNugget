@@ -151,10 +151,63 @@ class CaPlaygroundSource(WallpaperSource):
         return wallpapers
 
 
+class CustomRepoSource(WallpaperSource):
+    """A user-added repository; the downloader writes its normalized catalog
+    cache in the CaPlayground-like JSON shape (absolute URLs/paths)."""
+
+    def __init__(self, source_id: str, label: str):
+        self.id = source_id
+        self.label = label or "Custom"
+
+    def _parse_items(self, items):
+        entries = items.get("wallpapers", []) if isinstance(items, dict) else items
+        wallpapers = []
+        for item in entries:
+            if not isinstance(item, dict):
+                continue
+            wallpapers.append(Wallpaper(
+                name=str(item.get("name") or "Untitled"),
+                preview_url=str(item.get("preview", "")),
+                download_url=str(item.get("file", "")),
+                author=str(item.get("creator", "")),
+                description=str(item.get("description", "")),
+                source=self.label,
+            ))
+        return wallpapers
+
+
 SOURCES = {
     CowabungaSource.id: CowabungaSource(),
     CaPlaygroundSource.id: CaPlaygroundSource(),
 }
+
+
+def register_source(source: WallpaperSource) -> WallpaperSource:
+    """Make a dynamically created source visible to catalog cache parsing."""
+    SOURCES[source.id] = source
+    return source
+
+
+def custom_source_lookup(source_id: str) -> WallpaperSource | None:
+    """Find (or create) the source object for a stored custom source id."""
+    existing = SOURCES.get(source_id)
+    if existing is not None:
+        return existing
+    if not source_id.startswith("custom_"):
+        return None
+    try:
+        from src.controllers.wallpaper_repo import (
+            custom_source_id,
+            load_custom_sources,
+            source_label,
+        )
+        for source in load_custom_sources():
+            if custom_source_id(source["url"]) == source_id:
+                return register_source(
+                    CustomRepoSource(source_id, source_label(source)))
+    except Exception:
+        return None
+    return None
 
 
 # --- shared on-disk cache (cache_dir()/wallpaper_cache) ---
@@ -237,8 +290,14 @@ def all_cached_wallpapers() -> list[Wallpaper]:
     files.sort(key=lambda f: (order.get(f.split("_", 1)[0], 2), f))
     result = []
     for fname in files:
-        sid = fname.split("_", 1)[0]
-        src = SOURCES.get(sid)
+        stem = fname[:-len(".json")] if fname.endswith(".json") else fname
+        if fname.startswith("custom_"):
+            # custom_<10hex>_<categoryhash>.json
+            parts = stem.split("_")
+            sid = "_".join(parts[:2]) if len(parts) >= 2 else stem
+        else:
+            sid = fname.split("_", 1)[0]
+        src = SOURCES.get(sid) or custom_source_lookup(sid)
         if not src:
             continue
         try:

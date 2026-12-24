@@ -291,6 +291,10 @@ class _PasscodeThemeController(QObject):
         self._page.choose_theme_dialog()
 
     @Slot()
+    def browseThemes(self):
+        self._page.browse_themes()
+
+    @Slot()
     def removeTheme(self):
         self._page._remove_theme()
 
@@ -310,6 +314,7 @@ class IOSPasscodeThemePage(QmlPage):
         self._theme_path: Optional[str] = None
         self._key_digits = 0
         self._worker: Optional[PasscodeThemeWriteThread] = None
+        self._downloader = None
         self._lang_values = [self.LANG_DEVICE, self.LANG_ALL, *KEYPAD_LOCALES_ALL]
         self._bold_values = ["both", "regular", "bold"]
         self._target_values = ["10", "9", "8", "all"]
@@ -358,6 +363,7 @@ class IOSPasscodeThemePage(QmlPage):
             "noTheme": QCoreApplication.translate("Nugget", "No theme selected yet."),
             "removeTheme": QCoreApplication.translate("Nugget", "Remove"),
             "chooseTheme": QCoreApplication.translate("Nugget", "Choose .passthm…"),
+            "browseThemes": QCoreApplication.translate("Nugget", "Browse Themes…"),
             "optionsSection": QCoreApplication.translate("Nugget", "Options"),
             "languageLabel": QCoreApplication.translate("Nugget", "Keypad Language"),
             "boldLabel": QCoreApplication.translate("Nugget", "Bold Keys"),
@@ -445,6 +451,21 @@ class IOSPasscodeThemePage(QmlPage):
         except PasscodeThemeError as error:
             QMessageBox.warning(self.window, QCoreApplication.translate("Nugget", "Invalid Theme"),
                                 f"{type(error).__name__}: {error}")
+            return
+        self._apply_theme(path, keys)
+        self.window.settings.setValue("passcode_theme_path", path)
+        self.window._sync_settings()
+
+    def browse_themes(self):
+        from src.gui.dialogs.passcode_downloader import PasscodeDownloaderDialog
+        self._downloader = PasscodeDownloaderDialog(
+            self.window, self._on_downloaded_theme, None)
+        self._downloader.open()
+
+    def _on_downloaded_theme(self, path: str):
+        try:
+            keys = parse_passthm(path)
+        except (PasscodeThemeError, OSError):
             return
         self._apply_theme(path, keys)
         self.window.settings.setValue("passcode_theme_path", path)

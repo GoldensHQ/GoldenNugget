@@ -1403,7 +1403,7 @@ async def _restore_ios27(back: backup.Backup, reboot: bool,
                         merge_fallback_done = True
                 log_info("Phase 2: Protective backup restored successfully")
                 mark_restore_ok(udid)
-                mark_phase("3 protective restore")
+                mark_phase("2 protective restore")
 
             # === Phase 2: reconnect (if the restore rebooted) + push media +
             # skip setup (95-98%) ===

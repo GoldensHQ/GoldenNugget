@@ -25,6 +25,8 @@ Rectangle {
 
     implicitHeight: (categories.length > 1 ? 84 : 50) + topMargin
 
+    onCategoriesChanged: categoryFlick.contentX = 0
+
     Rectangle {
         anchors.left: parent.left
         anchors.right: parent.right
@@ -35,14 +37,16 @@ Rectangle {
 
     ColumnLayout {
         anchors.fill: parent
-        anchors.leftMargin: 14 + root.leadingInset
-        anchors.rightMargin: 14 + root.trailingInset
+        anchors.leftMargin: 14
+        anchors.rightMargin: 14
         anchors.topMargin: root.topMargin
         anchors.bottomMargin: 4
         spacing: 2
 
         RowLayout {
             Layout.fillWidth: true
+            Layout.leftMargin: root.leadingInset
+            Layout.rightMargin: root.trailingInset
             spacing: 12
 
             Rectangle {
@@ -167,6 +171,7 @@ Rectangle {
         }
 
         Flickable {
+            id: categoryFlick
             visible: root.categories.length > 1
             Layout.fillWidth: true
             Layout.preferredHeight: 32
@@ -174,6 +179,24 @@ Rectangle {
             contentHeight: 32
             clip: true
             boundsBehavior: Flickable.StopAtBounds
+
+            // Vertical wheel scrolls the pill row sideways; horizontal wheel
+            // and trackpad pans use their own delta.
+            WheelHandler {
+                onWheel: (event) => {
+                    const pixel = event.pixelDelta
+                    const angle = event.angleDelta
+                    const delta = pixel.x !== 0 || pixel.y !== 0
+                                ? (pixel.x !== 0 ? pixel.x : pixel.y)
+                                : (angle.x !== 0 ? angle.x : angle.y) * 2
+                    const limit = Math.max(0, categoryFlick.contentWidth
+                                              - categoryFlick.width)
+                    const target = Math.max(0, Math.min(limit,
+                                             categoryFlick.contentX - delta))
+                    categoryFlick.contentX = target
+                    event.accepted = true
+                }
+            }
 
             Row {
                 id: categoryRow

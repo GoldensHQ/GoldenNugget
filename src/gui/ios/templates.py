@@ -40,9 +40,7 @@ from src.gui.ios.templates_model import (
     TemplateRow,
 )
 from src.gui.ios.templates_qml import TemplateListView, TemplatesController
-from src.gui.qml_support import QmlWindow
 from src.gui.theme import ColorThemeManager
-from src.gui.theme.theme_manager import connect_visible_theme
 from src.tweaks.posterboard.community_tweaks import CommunityTweak
 from src.tweaks.posterboard.template_file import TemplateFile
 from src.tweaks.posterboard.template_options import (
@@ -72,127 +70,6 @@ def _from_qcolor(color: QColor) -> RgbColor:
 
 def _at(item, index: int):
     return item[index] if isinstance(item, list) else item
-
-
-class _ColorController(QObject):
-    """RGBA state of the colour picker dialog."""
-
-    changed = Signal()
-
-    def __init__(self, color: QColor, dialog: "_ColorPickerDialog",
-                 parent=None):
-        super().__init__(parent)
-        self._dialog = dialog
-        self._color = QColor(color)
-
-    def color(self) -> QColor:
-        return QColor(self._color)
-
-    @Property(int, notify=changed)
-    def red(self) -> int:
-        return self._color.red()
-
-    @Property(int, notify=changed)
-    def green(self) -> int:
-        return self._color.green()
-
-    @Property(int, notify=changed)
-    def blue(self) -> int:
-        return self._color.blue()
-
-    @Property(int, notify=changed)
-    def alpha(self) -> int:
-        return self._color.alpha()
-
-    @Property(str, notify=changed)
-    def hex(self) -> str:
-        return self._color.name(QColor.NameFormat.HexArgb).upper()
-
-    @Property(str, notify=changed)
-    def preview(self) -> str:
-        return self._color.name(QColor.NameFormat.HexArgb)
-
-    def _set_channel(self, name: str, value: int) -> None:
-        value = max(0, min(255, int(value)))
-        if getattr(self._color, name)() == value:
-            return
-        getattr(self._color, "set" + name.capitalize())(value)
-        self.changed.emit()
-
-    @Slot(int)
-    def setRed(self, value: int) -> None:
-        self._set_channel("red", value)
-
-    @Slot(int)
-    def setGreen(self, value: int) -> None:
-        self._set_channel("green", value)
-
-    @Slot(int)
-    def setBlue(self, value: int) -> None:
-        self._set_channel("blue", value)
-
-    @Slot(int)
-    def setAlpha(self, value: int) -> None:
-        self._set_channel("alpha", value)
-
-    @Slot(str)
-    def setHex(self, text: str) -> None:
-        value = (text or "").strip()
-        if not value:
-            return
-        if not value.startswith("#"):
-            value = "#" + value
-        candidate = QColor(value)
-        if not candidate.isValid():
-            return
-        if len(value) == 7:  # no alpha typed: keep the current one
-            candidate.setAlpha(self._color.alpha())
-        if candidate == self._color:
-            return
-        self._color = candidate
-        self.changed.emit()
-
-    @Slot()
-    def accept(self) -> None:
-        self._dialog.accept()
-
-    @Slot()
-    def cancel(self) -> None:
-        self._dialog.reject()
-
-
-class _ColorPickerDialog(QmlWindow):
-    """RGBA colour picker (the QML replacement of ``QColorDialog``)."""
-
-    def __init__(self, color: QColor, parent=None, title: str = ""):
-        title = title or _tr("Select Colour")
-        self._controller = _ColorController(color, self)
-        super().__init__(
-            "templates_color_picker.qml",
-            {
-                "dialogController": self._controller,
-                "headingText": title,
-                "hexLabel": _tr("Hex"),
-                "redLabel": _tr("Red"),
-                "greenLabel": _tr("Green"),
-                "blueLabel": _tr("Blue"),
-                "alphaLabel": _tr("Alpha"),
-                "cancelText": _tr("Cancel"),
-                "confirmText": _tr("Select"),
-            },
-            parent=parent,
-            title=title,
-            size=(480, 400),
-            clear_color="bg_primary",
-        )
-        self.setMinimumWidth(440)
-        connect_visible_theme(self)
-
-    def color(self) -> QColor:
-        return self._controller.color()
-
-    def _retheme(self) -> None:
-        self.apply_theme()
 
 
 class IOSTemplatesPage(TemplateListView):
@@ -597,12 +474,14 @@ class IOSTemplatesPage(TemplateListView):
         if row is None or not isinstance(row.payload, SetOption):
             return
         option = row.payload
-        dialog = _ColorPickerDialog(
-            _to_qcolor(option.value), self.window, _tr("Select Colour"))
-        accepted = dialog.exec() == 1
-        color = dialog.color()
-        dialog.deleteLater()
-        if not accepted or not color.isValid():
+        dock = getattr(self.window, "bottom_navigation", None)
+        card = getattr(dock, "bottom_card", None)
+        if card is None:
+            return
+        color, accepted = card.pick_color(
+            _tr("Select Colour"), "", _to_qcolor(option.value),
+            confirm_text=_tr("Select"), cancel_text=_tr("Cancel"))
+        if not accepted or color is None or not color.isValid():
             return
         option.update_color(_from_qcolor(color))
         row.value = option.value.name()

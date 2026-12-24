@@ -1,15 +1,25 @@
-import QtQuick 2.15
-import QtQuick.Controls 2.15
-import QtQuick.Layouts 1.15
+// Wallpaper downloader content, embedded in the shared bottom card.
+// Context: controller, wallpaperModel, themePalette.
 
-Rectangle {
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+
+Item {
     id: root
-    color: themeBgElevated
+
+    function localFileUrl(path) {
+        if (!path)
+            return ""
+        var p = path.replace(/\\/g, "/")
+        if (/^[A-Za-z]:\//.test(p))
+            return "file:///" + p
+        return "file://" + p
+    }
 
     ColumnLayout {
         anchors.fill: parent
-        anchors.margins: 16
-        spacing: 12
+        spacing: 10
 
         // Top row: source / category / search
         RowLayout {
@@ -18,35 +28,233 @@ Rectangle {
 
             ComboBox {
                 id: sourceCombo
-                model: [qsTr("All"), qsTr("Cowabunga"), qsTr("CaPlayground")]
-                currentIndex: 0
-                onCurrentIndexChanged: controller.onSourceChanged(currentIndex)
-                Layout.preferredWidth: 150
+                objectName: "wallpaperSourceCombo"
+                model: controller.sourceLabels
+                currentIndex: controller.sourceIndex
+                onActivated: (index) => controller.onSourceChanged(index)
+                Layout.preferredWidth: 170
+                Layout.preferredHeight: 36
+                background: Rectangle {
+                    color: themePalette.input
+                    radius: 10
+                    border.width: 1
+                    border.color: sourceCombo.activeFocus
+                                  ? themePalette.accent : themePalette.border
+                }
+                contentItem: Text {
+                    leftPadding: 12
+                    rightPadding: sourceCombo.indicator.width + 6
+                    text: sourceCombo.displayText
+                    color: themePalette.text
+                    font.pixelSize: 13
+                    verticalAlignment: Text.AlignVCenter
+                    elide: Text.ElideRight
+                }
             }
 
             ComboBox {
                 id: categoryCombo
-                enabled: sourceCombo.currentIndex === 1
+                enabled: controller.categoryVisible
                 model: [qsTr("Custom"), qsTr("Apple")]
                 currentIndex: 0
                 onCurrentTextChanged: controller.onCategoryChanged(currentText)
                 Layout.preferredWidth: 130
-                visible: sourceCombo.currentIndex === 1
+                Layout.preferredHeight: 36
+                visible: controller.categoryVisible
+                background: Rectangle {
+                    color: themePalette.input
+                    radius: 10
+                    border.width: 1
+                    border.color: categoryCombo.activeFocus
+                                  ? themePalette.accent : themePalette.border
+                }
+                contentItem: Text {
+                    leftPadding: 12
+                    rightPadding: categoryCombo.indicator.width + 6
+                    text: categoryCombo.displayText
+                    color: categoryCombo.enabled
+                           ? themePalette.text : themePalette.muted
+                    font.pixelSize: 13
+                    verticalAlignment: Text.AlignVCenter
+                    elide: Text.ElideRight
+                }
+            }
+
+            // Add / remove custom sources.
+            Rectangle {
+                id: addSourceButton
+                objectName: "wallpaperAddSourceButton"
+                Layout.preferredWidth: 36
+                Layout.preferredHeight: 36
+                radius: 10
+                color: addSourceArea.containsMouse
+                       ? themePalette.surfaceHover : themePalette.chip
+                border.width: 1
+                border.color: themePalette.border
+
+                Text {
+                    anchors.centerIn: parent
+                    text: "+"
+                    color: themePalette.accent
+                    font.pixelSize: 20
+                    font.weight: Font.DemiBold
+                }
+                MouseArea {
+                    id: addSourceArea
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: controller.showAddSource()
+                }
+            }
+
+            Rectangle {
+                id: removeSourceButton
+                visible: controller.canRemoveSource
+                Layout.preferredWidth: 36
+                Layout.preferredHeight: 36
+                radius: 10
+                color: removeSourceArea.containsMouse
+                       ? themePalette.error : themePalette.chip
+                border.width: 1
+                border.color: themePalette.border
+
+                Text {
+                    anchors.centerIn: parent
+                    text: "\u2212"
+                    color: themePalette.text
+                    font.pixelSize: 20
+                    font.weight: Font.DemiBold
+                }
+                MouseArea {
+                    id: removeSourceArea
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: controller.removeCurrentSource()
+                }
             }
 
             TextField {
                 id: searchField
                 placeholderText: qsTr("Search wallpapers...")
+                placeholderTextColor: themePalette.muted
+                color: themePalette.text
+                font.pixelSize: 13
                 Layout.fillWidth: true
+                Layout.preferredHeight: 36
+                selectByMouse: true
                 onTextChanged: controller.applySearch(text)
+                background: Rectangle {
+                    color: themePalette.input
+                    radius: 10
+                    border.width: 1
+                    border.color: searchField.activeFocus
+                                  ? themePalette.accent : themePalette.border
+                }
+            }
+        }
+
+        // Inline "add source" row
+        ColumnLayout {
+            Layout.fillWidth: true
+            spacing: 6
+            visible: controller.addSourceVisible
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 10
+
+                TextField {
+                    id: sourceInput
+                    objectName: "wallpaperSourceInput"
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 36
+                    placeholderText: qsTr("GitHub repo URL, raw YAML URL, or folder path")
+                    placeholderTextColor: themePalette.muted
+                    color: themePalette.text
+                    font.pixelSize: 13
+                    selectByMouse: true
+                    onVisibleChanged: {
+                        if (visible) {
+                            text = ""
+                            forceActiveFocus()
+                        }
+                    }
+                    onAccepted: controller.addSource(text)
+                    background: Rectangle {
+                        color: themePalette.input
+                        radius: 10
+                        border.width: 1
+                        border.color: sourceInput.activeFocus
+                                      ? themePalette.accent : themePalette.border
+                    }
+                }
+
+                Rectangle {
+                    Layout.preferredWidth: 80
+                    Layout.preferredHeight: 36
+                    radius: 10
+                    color: addConfirmArea.containsMouse
+                           ? themePalette.accentHover : themePalette.accent
+
+                    Text {
+                        anchors.centerIn: parent
+                        text: qsTr("Add")
+                        color: themePalette.onAccent
+                        font.pixelSize: 13
+                        font.weight: Font.DemiBold
+                    }
+                    MouseArea {
+                        id: addConfirmArea
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: controller.addSource(sourceInput.text)
+                    }
+                }
+
+                Rectangle {
+                    Layout.preferredWidth: 80
+                    Layout.preferredHeight: 36
+                    radius: 10
+                    color: addCancelArea.containsMouse
+                           ? themePalette.surfaceHover : themePalette.card
+                    border.width: 1
+                    border.color: themePalette.border
+
+                    Text {
+                        anchors.centerIn: parent
+                        text: qsTr("Cancel")
+                        color: themePalette.text
+                        font.pixelSize: 13
+                    }
+                    MouseArea {
+                        id: addCancelArea
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: controller.hideAddSource()
+                    }
+                }
+            }
+
+            Text {
+                Layout.fillWidth: true
+                visible: text.length > 0
+                text: controller.addSourceError
+                color: themePalette.error
+                font.pixelSize: 12
+                wrapMode: Text.WordWrap
             }
         }
 
         // Status + progress
-        Label {
+        Text {
             text: controller.statusText
-            color: themeTextSecondary
+            color: themePalette.muted
             font.pixelSize: 13
+            wrapMode: Text.WordWrap
             Layout.fillWidth: true
         }
 
@@ -56,6 +264,20 @@ Rectangle {
             indeterminate: controller.progress < 0
             value: controller.progress >= 0 ? controller.progress : 0
             Layout.fillWidth: true
+            Layout.preferredHeight: 6
+            background: Rectangle {
+                color: themePalette.chip
+                radius: 3
+            }
+            contentItem: Item {
+                Rectangle {
+                    visible: !progressBar.indeterminate
+                    width: Math.max(0, progressBar.visualPosition * parent.width)
+                    height: parent.height
+                    radius: 3
+                    color: themePalette.accent
+                }
+            }
         }
 
         // Grid
@@ -82,7 +304,9 @@ Rectangle {
                 width: 150
                 height: 300
                 radius: 12
-                color: themeBgSecondary
+                color: themePalette.chip
+                border.width: 1
+                border.color: themePalette.border
 
                 MouseArea {
                     anchors.fill: parent
@@ -100,19 +324,14 @@ Rectangle {
                         Layout.fillWidth: true
                         Layout.preferredHeight: 200
                         fillMode: Image.PreserveAspectFit
-                        source: previewPath !== "" ? ("file://" + previewPath) : ""
+                        source: root.localFileUrl(previewPath)
                         playing: visible && !controller.busy
-                        onStatusChanged: {
-                            if (status === Image.Ready || status === Image.Error) {
-                                // trigger load if not yet
-                            }
-                        }
                         Component.onCompleted: controller.requestPreview(index)
                     }
 
                     Text {
                         text: name
-                        color: themeTextPrimary
+                        color: themePalette.text
                         font.pixelSize: 13
                         font.bold: true
                         wrapMode: Text.WordWrap
@@ -124,7 +343,7 @@ Rectangle {
 
                     Text {
                         text: author
-                        color: themeTextSecondary
+                        color: themePalette.muted
                         font.pixelSize: 11
                         wrapMode: Text.WordWrap
                         maximumLineCount: 2
@@ -136,14 +355,5 @@ Rectangle {
                 }
             }
         }
-
-        // Close
-        Button {
-            text: qsTr("Close")
-            Layout.alignment: Qt.AlignHCenter
-            onClicked: controller.closeDialog()
-        }
     }
-
-    Component.onCompleted: controller.fetch()
 }

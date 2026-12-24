@@ -28,7 +28,6 @@ from PySide6.QtWidgets import QDialog
 
 from awesomeui.liquid.controls import PAGE_BOTTOM_INSET
 from src.gui.ios.compat import device_family, is_tweak_compatible
-from src.gui.ios.components import NumberInputDialog, TextInputDialog
 from src.gui.ios.tweak_categories import (
     BOTTOM_TWEAK_CATEGORIES,
     SPRINGBOARD_GROUPS,
@@ -414,6 +413,10 @@ class QmlTweaksContent(QmlPage):
         dialog.finished.connect(lambda: setattr(self, "_tweak_info_dialog", None))
         dialog.show()
 
+    def _bottom_card(self):
+        dock = getattr(self.window, "bottom_navigation", None)
+        return getattr(dock, "bottom_card", None)
+
     def on_row_edit(self, row: TweakRow) -> None:
         from src.gui.dialogs.confirmation import ask_confirmation
         from src.tweaks.tweak_classes import TriStateBooleanPlistTweak
@@ -422,23 +425,37 @@ class QmlTweaksContent(QmlPage):
         tweak = tweaks.get(row.tweak_id)
         if spec is None or tweak is None or spec.unavailable_reason:
             return
+        card = self._bottom_card()
+        if card is None:
+            return
         if isinstance(tweak, TriStateBooleanPlistTweak):
-            from awesomeui.liquid.choice_editor import ChoiceDialog
-            dialog = ChoiceDialog(
-                [("Disabled", False, True, None), ("Enabled", True, True, None)],
-                tweak.state, self)
-            if dialog.exec() != QDialog.DialogCode.Accepted:
+            state, ok = card.choose(
+                row.title, "",
+                [(_tr("Disabled"), False), (_tr("Enabled"), True)],
+                tweak.state,
+                confirm_text=_tr("OK"), cancel_text=_tr("Cancel"))
+            if not ok:
                 return
-            tweak.set_state(dialog.get_value())
+            tweak.set_state(state)
         elif spec.kind == Kind.TEXT:
             saved = tweak.value
             current = "" if saved is None else str(saved)
-            dialog = TextInputDialog(
-                row.title, current, self,
-                bundle_identifier=bool(spec.bundle_identifier))
-            if dialog.exec() != QDialog.DialogCode.Accepted:
+            options = {}
+            hint = ""
+            if spec.bundle_identifier:
+                from src.tweaks.preference_validation import BUNDLE_IDENTIFIER_PATTERN
+                options = {
+                    "pattern": BUNDLE_IDENTIFIER_PATTERN,
+                    "max_length": 255,
+                    "placeholder": "com.example.app",
+                }
+                hint = _tr("Leave empty to remove this app override.")
+            value, ok = card.prompt(
+                row.title, "", initial=current, hint=hint,
+                confirm_text=_tr("OK"), cancel_text=_tr("Cancel"),
+                **options)
+            if not ok:
                 return
-            value = dialog.get_value()
             if value and spec.warning and not ask_confirmation(
                     self, row.title, _tr(spec.warning),
                     self.tr("Save experimental value"), destructive=True):
@@ -447,12 +464,15 @@ class QmlTweaksContent(QmlPage):
         elif spec.kind == Kind.NUMBER:
             saved = tweak.value
             current = 0 if saved is None else saved
-            dialog = NumberInputDialog(
-                row.title, current, spec.min_value, spec.max_value, self,
-                step=spec.step)
-            if dialog.exec() != QDialog.DialogCode.Accepted:
+            value, ok = card.prompt(
+                row.title, "", initial=f"{current:g}",
+                number=(spec.min_value, spec.max_value), step=spec.step,
+                hint=_tr("Range: {0} – {1} · Step: {2}").format(
+                    f"{spec.min_value:g}", f"{spec.max_value:g}",
+                    f"{spec.step:g}"),
+                confirm_text=_tr("OK"), cancel_text=_tr("Cancel"))
+            if not ok:
                 return
-            value = dialog.get_value()
             if spec.warning and not ask_confirmation(
                     self, row.title, _tr(spec.warning),
                     self.tr("Save experimental value"), destructive=True):

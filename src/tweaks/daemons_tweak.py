@@ -157,6 +157,103 @@ class Daemon(Enum):
     safetycheckd = ['com.apple.safetycheckd']
     hearingaid_heard = ['com.apple.accessibility.heard']
     cmfsyncagent = ['com.apple.cmfsyncagent']
+    agxgpu_raw_counter = ['com.apple.AGXGPURawCounter']
+    ak_diagnostic_extension = ['com.apple.AKDiagnosticExtension']
+    biomeagent = ['com.apple.BiomeAgent']
+    classkit_diagnostic_extension = ['com.apple.ClassKitDiagnosticExtension']
+    core_location_agent = ['com.apple.CoreLocationAgent']
+    crash_housekeeping = ['com.apple.CrashHousekeeping']
+    duet_expert_center = ['com.apple.DuetExpertCenter']
+    dumppanic_accessory = ['com.apple.DumpPanic.Accessory']
+    dumppanic_recoveryos = ['com.apple.DumpPanic.RecoveryOS']
+    gpu_raw_counter = ['com.apple.GPURawCounter']
+    maps_map_push_agent = ['com.apple.Maps.MapsMapPushAgent']
+    problem_reporter = ['com.apple.ProblemReporter']
+    reportcrash_root = ['com.apple.ReportCrash.Root']
+    reportcrash_self = ['com.apple.ReportCrash.Self']
+    screentimeagent = ['com.apple.ScreenTimeAgent']
+    spotlight_diagnostic = ['com.apple.SpotlightDiagnostic']
+    submit_diag_info = ['com.apple.SubmitDiagInfo']
+    tv_provider_signin_helper = ['com.apple.TVProviderSignInHelper']
+    taptoradar = ['com.apple.TapToRadar']
+    trace_harvest = ['com.apple.TraceHarvest']
+    adtrackingd = ['com.apple.adtrackingd']
+    aggregated = ['com.apple.aggregated']
+    aggregated_addaily = ['com.apple.aggregated.addaily']
+    analyticsagent = ['com.apple.analyticsagent']
+    analyticsd_report = ['com.apple.analyticsd.report']
+    analyticsd_upload = ['com.apple.analyticsd.upload']
+    and_daemon = ['com.apple.and']
+    ap_adprivacyd = ['com.apple.ap.adprivacyd']
+    ap_adservicesd = ['com.apple.ap.adservicesd']
+    ap_promotedcontentd = ['com.apple.ap.promotedcontentd']
+    applessdstatistics = ['com.apple.applessdstatistics']
+    appstored = ['com.apple.appstored']
+    asp_carry_log = ['com.apple.aspCarryLog']
+    awdd = ['com.apple.awdd']
+    backupd = ['com.apple.backupd']
+    bosreporter = ['com.apple.bosreporter']
+    boswatcher = ['com.apple.boswatcher']
+    contactsdonationagent_direct = ['com.apple.contactsdonationagent']
+    contentlinkingd_direct = ['com.apple.contentlinkingd']
+    cplogd = ['com.apple.cplogd']
+    cr4shedd = ['com.apple.cr4shedd']
+    crashd = ['com.apple.crashd']
+    daily = ['com.apple.daily']
+    devicecheckd = ['com.apple.devicecheckd']
+    dprivacyd = ['com.apple.dprivacyd']
+    dt_fetchsymbolsd = ['com.apple.dt.fetchsymbolsd']
+    familynotification = ['com.apple.familynotification']
+    hangdetectiond = ['com.apple.hangdetectiond']
+    helpd = ['com.apple.helpd']
+    homed = ['com.apple.homed']
+    homehubd = ['com.apple.homehubd']
+    ios_diagnostics_d = ['com.apple.iosdiagnosticsd']
+    locationmenu = ['com.apple.locationmenu']
+    maps_destinationd_legacy = ['com.apple.maps_destinationd']
+    marco_agent = ['com.apple.marcoagent']
+    milod = ['com.apple.milod']
+    mobile_obliteration = ['com.apple.mobile.obliteration']
+    mobile_storage_mounter = ['com.apple.mobile.storage_mounter']
+    mobile_storage_mounter_proxy = ['com.apple.mobile.storage_mounter_proxy']
+    nand_aspcarry = ['com.apple.nand.aspcarry']
+    navd = ['com.apple.navd']
+    nearby_d = ['com.apple.nearbyd']
+    newsyslog = ['com.apple.newsyslog']
+    osanalytics_agent = ['com.apple.osanalytics.OsAnalyticsAgent']
+    osanalytics_osanalyticshelper = ['com.apple.osanalytics.osanalyticshelper']
+    osanalytics_osanalyticshelper_agent = ['com.apple.osanalytics.osanalyticshelper.agent']
+    osanalyticshelper = ['com.apple.osanalyticshelper']
+    perfdiags_selfenabled = ['com.apple.perfdiagsselfenabled']
+    pfd = ['com.apple.pfd']
+    photosfaced_direct = ['com.apple.photosfaced']
+    powerlog = ['com.apple.powerlog']
+    powerlog_helper_d = ['com.apple.powerlogHelperd']
+    powerlogd = ['com.apple.powerlogd']
+    problem_reporter_d = ['com.apple.problemreporterd']
+    rapportd = ['com.apple.rapportd']
+    reportd = ['com.apple.reportd']
+    routine_d = ['com.apple.routined']
+    screentimed = ['com.apple.screentimed']
+    sharingd = ['com.apple.sharingd']
+    sharktrace = ['com.apple.sharktrace']
+    siri_actions_d = ['com.apple.siriactionsd']
+    spindump_agent = ['com.apple.spindump_agent']
+    symptomsd_diag_agent = ['com.apple.symptomsd-diag.agent']
+    symptomsd_distributed = ['com.apple.symptomsd.distributed']
+    symptomsd_distributed_agent = ['com.apple.symptomsd.distributed-agent']
+    symptomsd_helper = ['com.apple.symptomsd.helper']
+    sysdiagnose_agent = ['com.apple.sysdiagnose_agent']
+    tailspin = ['com.apple.tailspin']
+    terminusd = ['com.apple.terminusd']
+    triald_system = ['com.apple.triald.system']
+    usbc_telemetry_d = ['com.apple.usbctelemetryd']
+    userreportd = ['com.apple.userreportd']
+    uwbd = ['com.apple.uwbd']
+    vibrationmanagerd = ['com.apple.vibrationmanagerd']
+    webprivacyd = ['com.apple.webprivacyd']
+    wifi_p2p_d = ['com.apple.wifip2pd']
+    wifi_report_d = ['com.apple.wifireportd']
 
     thermalmonitord = ["com.apple.thermalmonitord"]
     OTA = [
@@ -494,6 +591,103 @@ ADDITIONAL_DAEMONS = (
     Daemon.safetycheckd,
     Daemon.hearingaid_heard,
     Daemon.cmfsyncagent,
+    Daemon.agxgpu_raw_counter,
+    Daemon.ak_diagnostic_extension,
+    Daemon.biomeagent,
+    Daemon.classkit_diagnostic_extension,
+    Daemon.core_location_agent,
+    Daemon.crash_housekeeping,
+    Daemon.duet_expert_center,
+    Daemon.dumppanic_accessory,
+    Daemon.dumppanic_recoveryos,
+    Daemon.gpu_raw_counter,
+    Daemon.maps_map_push_agent,
+    Daemon.problem_reporter,
+    Daemon.reportcrash_root,
+    Daemon.reportcrash_self,
+    Daemon.screentimeagent,
+    Daemon.spotlight_diagnostic,
+    Daemon.submit_diag_info,
+    Daemon.tv_provider_signin_helper,
+    Daemon.taptoradar,
+    Daemon.trace_harvest,
+    Daemon.adtrackingd,
+    Daemon.aggregated,
+    Daemon.aggregated_addaily,
+    Daemon.analyticsagent,
+    Daemon.analyticsd_report,
+    Daemon.analyticsd_upload,
+    Daemon.and_daemon,
+    Daemon.ap_adprivacyd,
+    Daemon.ap_adservicesd,
+    Daemon.ap_promotedcontentd,
+    Daemon.applessdstatistics,
+    Daemon.appstored,
+    Daemon.asp_carry_log,
+    Daemon.awdd,
+    Daemon.backupd,
+    Daemon.bosreporter,
+    Daemon.boswatcher,
+    Daemon.contactsdonationagent_direct,
+    Daemon.contentlinkingd_direct,
+    Daemon.cplogd,
+    Daemon.cr4shedd,
+    Daemon.crashd,
+    Daemon.daily,
+    Daemon.devicecheckd,
+    Daemon.dprivacyd,
+    Daemon.dt_fetchsymbolsd,
+    Daemon.familynotification,
+    Daemon.hangdetectiond,
+    Daemon.helpd,
+    Daemon.homed,
+    Daemon.homehubd,
+    Daemon.ios_diagnostics_d,
+    Daemon.locationmenu,
+    Daemon.maps_destinationd_legacy,
+    Daemon.marco_agent,
+    Daemon.milod,
+    Daemon.mobile_obliteration,
+    Daemon.mobile_storage_mounter,
+    Daemon.mobile_storage_mounter_proxy,
+    Daemon.nand_aspcarry,
+    Daemon.navd,
+    Daemon.nearby_d,
+    Daemon.newsyslog,
+    Daemon.osanalytics_agent,
+    Daemon.osanalytics_osanalyticshelper,
+    Daemon.osanalytics_osanalyticshelper_agent,
+    Daemon.osanalyticshelper,
+    Daemon.perfdiags_selfenabled,
+    Daemon.pfd,
+    Daemon.photosfaced_direct,
+    Daemon.powerlog,
+    Daemon.powerlog_helper_d,
+    Daemon.powerlogd,
+    Daemon.problem_reporter_d,
+    Daemon.rapportd,
+    Daemon.reportd,
+    Daemon.routine_d,
+    Daemon.screentimed,
+    Daemon.sharingd,
+    Daemon.sharktrace,
+    Daemon.siri_actions_d,
+    Daemon.spindump_agent,
+    Daemon.symptomsd_diag_agent,
+    Daemon.symptomsd_distributed,
+    Daemon.symptomsd_distributed_agent,
+    Daemon.symptomsd_helper,
+    Daemon.sysdiagnose_agent,
+    Daemon.tailspin,
+    Daemon.terminusd,
+    Daemon.triald_system,
+    Daemon.usbc_telemetry_d,
+    Daemon.userreportd,
+    Daemon.uwbd,
+    Daemon.vibrationmanagerd,
+    Daemon.webprivacyd,
+    Daemon.wifi_p2p_d,
+    Daemon.wifi_report_d,
 )
 INTERFACE_DAEMONS |= frozenset(ADDITIONAL_DAEMONS)
 

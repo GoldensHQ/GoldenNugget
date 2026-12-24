@@ -595,8 +595,8 @@ class IOSPosterboardPage(QmlPage):
 
     def open_wallpaper_downloader(self):
         from src.gui.dialogs.wallpaper_downloader import WallpaperDownloaderDialog
-        dialog = WallpaperDownloaderDialog(self.window, self)
-        dialog.exec()
+        dialog = WallpaperDownloaderDialog(self.window, None)
+        dialog.open()
 
     def on_help(self):
         from src.gui.dialogs import PBHelpDialog

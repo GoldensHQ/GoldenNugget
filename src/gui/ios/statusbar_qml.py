@@ -2,9 +2,9 @@
 
 Same pattern as the Tweaks and Daemons pages: the rows live in a
 :class:`ControlListModel` and are drawn by ``src/gui/qml/control_list.qml``
-with recycled delegates. The page chrome and the value/choice editors are QML
-too (``statusbar_page.qml``, ``statusbar_value_editor.qml``,
-``statusbar_choice_dialog.qml``); every behavior — text/number editors, iOS 27
+with recycled delegates. The page chrome is QML too
+(``statusbar_page.qml``); the text, number and choice editors use the shared
+bottom card. Every behavior — text/number editors, iOS 27
 gating, the master switch and its first-run signal-bar prompt — stays in
 Python.
 """
@@ -17,7 +17,6 @@ from PySide6.QtCore import (
     Property,
     QCoreApplication,
     QObject,
-    QRegularExpression,
     QTimer,
     Signal,
     Slot,
@@ -28,7 +27,7 @@ from awesomeui.liquid.controls import PAGE_BOTTOM_INSET
 from src.controllers.settings import Settings
 from src.devicemanagement.device_capabilities import device_os_name
 from src.gui.ios.control_model import ControlIconProvider, ControlListModel
-from src.gui.qml_support import QmlPage, QmlWindow, theme_palette
+from src.gui.qml_support import QmlPage, theme_palette
 from src.gui.theme import ColorThemeManager
 from src.tweaks.status_bar.status_setter import StatusBarItem
 from src.tweaks.tweaks import TweakID, tweaks
@@ -92,187 +91,6 @@ class _StatusBarController(QObject):
     @Slot(bool)
     def setMasterEnabled(self, checked: bool) -> None:
         self._content._on_enabled_toggled(bool(checked))
-
-
-# ---------- value / choice editors ----------
-
-class _ValueEditorController(QObject):
-    """Text or integer entry with the range/pattern validation the old
-    ``TextInputDialog``/``NumberInputDialog`` widgets applied."""
-
-    changed = Signal()
-
-    def __init__(self, title: str, mode: str, current, *, minimum: int = 0,
-                 maximum: int = 0, pattern: str | None = None,
-                 placeholder: str = ""):
-        super().__init__()
-        self._dialog = None
-        self._title = title
-        self._mode = mode
-        self._minimum = int(minimum)
-        self._maximum = int(maximum)
-        self._pattern = pattern
-        self._placeholder = placeholder
-        self._text = "" if current is None else str(current)
-        self._value = None
-        self._validate()
-
-    @Property(str, notify=changed)
-    def titleText(self) -> str:
-        return self._title
-
-    @Property(str, notify=changed)
-    def valueText(self) -> str:
-        return self._text
-
-    @Property(str, notify=changed)
-    def placeholder(self) -> str:
-        return self._placeholder
-
-    @Property(str, notify=changed)
-    def hintText(self) -> str:
-        if self._mode != "number":
-            return ""
-        return _tr("Range: {0} – {1}").format(self._minimum, self._maximum)
-
-    @Property(bool, notify=changed)
-    def okEnabled(self) -> bool:
-        return self._value is not None
-
-    @Property(str, notify=changed)
-    def confirmText(self) -> str:
-        return _tr("OK")
-
-    @Property(str, notify=changed)
-    def cancelText(self) -> str:
-        return _tr("Cancel")
-
-    @Slot(str)
-    def setValue(self, text: str) -> None:
-        self._text = text or ""
-        self._validate()
-        self.changed.emit()
-
-    def _validate(self) -> None:
-        self._value = None
-        if self._mode == "text":
-            if not self._pattern or QRegularExpression(self._pattern).match(self._text).hasMatch():
-                self._value = self._text
-            return
-        text = self._text.strip()
-        if not QRegularExpression(r"^[+-]?\d+$").match(text).hasMatch():
-            return
-        number = int(text)
-        if self._minimum <= number <= self._maximum:
-            self._value = number
-
-    def get_value(self):
-        return self._value
-
-    @Slot()
-    def accept(self) -> None:
-        if self._value is not None and self._dialog is not None:
-            self._dialog.accept()
-
-    @Slot()
-    def cancel(self) -> None:
-        if self._dialog is not None:
-            self._dialog.reject()
-
-
-class _ChoiceController(QObject):
-    """Searchable single-choice list (the old awesomeUI ``ChoiceDialog``)."""
-
-    changed = Signal()
-
-    def __init__(self, title: str, options, current, placeholder: str):
-        super().__init__()
-        self._dialog = None
-        self._title = title
-        self._options = [(label, value) for label, value in options]
-        self._query = ""
-        self._selected = current
-        self._placeholder = placeholder
-
-    @Property(str, notify=changed)
-    def titleText(self) -> str:
-        return self._title
-
-    @Property(str, notify=changed)
-    def placeholder(self) -> str:
-        return self._placeholder
-
-    @Property("QVariantList", notify=changed)
-    def rows(self) -> list:
-        query = self._query.casefold().strip()
-        rows = []
-        for label, value in self._options:
-            if query and query not in label.casefold():
-                continue
-            rows.append({"label": label, "value": value,
-                         "selected": value == self._selected})
-        return rows
-
-    @Property(str, notify=changed)
-    def confirmText(self) -> str:
-        return _tr("Choose")
-
-    @Property(str, notify=changed)
-    def cancelText(self) -> str:
-        return _tr("Cancel")
-
-    @Slot(str)
-    def setQuery(self, text: str) -> None:
-        self._query = text or ""
-        self.changed.emit()
-
-    @Slot(int)
-    def choose(self, index: int) -> None:
-        rows = self.rows
-        if 0 <= index < len(rows):
-            self._selected = rows[index]["value"]
-            self.changed.emit()
-
-    def get_value(self):
-        return self._selected
-
-    @Slot()
-    def accept(self) -> None:
-        if self._selected is not None and self._dialog is not None:
-            self._dialog.accept()
-
-    @Slot()
-    def cancel(self) -> None:
-        if self._dialog is not None:
-            self._dialog.reject()
-
-
-class _ValueEditorDialog(QmlWindow):
-    def __init__(self, controller: _ValueEditorController, parent=None):
-        self._controller = controller
-        controller._dialog = self
-        super().__init__(
-            "statusbar_value_editor.qml",
-            {"valueController": controller},
-            parent=parent,
-            title=controller.titleText,
-            size=(420, 260),
-            clear_color="bg",
-        )
-
-
-class _ChoiceDialog(QmlWindow):
-    def __init__(self, controller: _ChoiceController, parent=None):
-        self._controller = controller
-        controller._dialog = self
-        super().__init__(
-            "statusbar_choice_dialog.qml",
-            {"choiceController": controller},
-            parent=parent,
-            title=controller.titleText,
-            size=(460, 520),
-            clear_color="bg",
-        )
 
 
 class QmlStatusBarContent(QmlPage):
@@ -715,35 +533,49 @@ class QmlStatusBarContent(QmlPage):
 
     # ---------- editors ----------
 
-    def _run_dialog(self, dialog: QmlWindow) -> bool:
-        try:
-            return dialog.exec() == 1
-        finally:
-            dialog.deleteLater()
+    def _bottom_card(self):
+        dock = getattr(self.window, "bottom_navigation", None)
+        return getattr(dock, "bottom_card", None)
 
     def _text_editor(self, title, current, pattern=None, placeholder=None):
-        controller = _ValueEditorController(
-            title, "text", current, pattern=pattern,
-            placeholder=placeholder or self.tr("Enter value..."))
-        dialog = _ValueEditorDialog(controller, self.window)
-        if not self._run_dialog(dialog):
+        card = self._bottom_card()
+        if card is None:
             return False, None
-        return True, controller.get_value()
+        value, ok = card.prompt(
+            title, "",
+            initial="" if current is None else str(current),
+            pattern=pattern,
+            placeholder=placeholder or self.tr("Enter value..."),
+            confirm_text=_tr("OK"), cancel_text=_tr("Cancel"))
+        if not ok:
+            return False, None
+        return True, value
 
     def _number_editor(self, title, current, minimum, maximum):
-        controller = _ValueEditorController(
-            title, "number", current, minimum=minimum, maximum=maximum)
-        dialog = _ValueEditorDialog(controller, self.window)
-        if not self._run_dialog(dialog):
+        card = self._bottom_card()
+        if card is None:
             return False, None
-        return True, controller.get_value()
+        value, ok = card.prompt(
+            title, "",
+            initial=str(current),
+            number=(minimum, maximum), step=1,
+            hint=_tr("Range: {0} – {1}").format(minimum, maximum),
+            confirm_text=_tr("OK"), cancel_text=_tr("Cancel"))
+        if not ok:
+            return False, None
+        return True, value
 
     def _choice_editor(self, title, options, current, placeholder):
-        controller = _ChoiceController(title, options, current, placeholder)
-        dialog = _ChoiceDialog(controller, self.window)
-        if not self._run_dialog(dialog):
+        card = self._bottom_card()
+        if card is None:
             return False, None
-        return True, controller.get_value()
+        value, ok = card.choose(
+            title, "", options, current,
+            searchable=True, search_placeholder=placeholder,
+            confirm_text=_tr("Choose"), cancel_text=_tr("Cancel"))
+        if not ok:
+            return False, None
+        return True, value
 
     def _alert(self, title: str, message: str) -> None:
         from src.gui.dialogs.confirmation import ConfirmationDialog

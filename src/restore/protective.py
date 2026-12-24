@@ -33,6 +33,7 @@ encrypted at rest and iOS rejects them in an unencrypted backup.
 """
 
 import asyncio
+import hashlib
 import os
 import shutil
 import sqlite3
@@ -1481,11 +1482,53 @@ def _missing_payload_error(missing_payloads) -> NuggetException:
         'No manifest rows were pruned. Do not restore this incomplete backup.')
 
 
+def _payload_digest_matches(device_dir: Path, file_id: str, blob) -> bool:
+    """True when the payload matches the SHA1 recorded in the manifest row.
+
+    A drained payload (the backup filter dropped the upload) leaves a zero-byte
+    placeholder behind while the manifest row keeps the digest of the real
+    file. If a later keep-set keeps that row, the device rejects the whole
+    restore with MBErrorDomain/205 ("Digest didn't match for some files"), so
+    such rows must be dropped from the restore copy. Rows without a digest are
+    accepted as-is (the device has nothing to verify them against).
+    """
+    from src.restore.mbfile import MBFileArchive
+    try:
+        archive = MBFileArchive.decode(blob)
+    except Exception:
+        return True  # unreadable metadata is handled elsewhere
+    reference = archive.fields.get("Digest")
+    if hasattr(reference, "data"):
+        objects = archive.archive.get("$objects") or []
+        if 0 <= reference.data < len(objects):
+            expected = objects[reference.data]
+        else:
+            expected = None
+    else:
+        expected = reference
+    if not isinstance(expected, (bytes, bytearray)) or not expected:
+        return True
+    payload = device_dir / file_id[:2] / file_id
+    if not payload.is_file():
+        payload = device_dir / file_id
+    if not payload.is_file():
+        return False
+    digest = hashlib.sha1()
+    try:
+        with payload.open("rb") as stream:
+            while chunk := stream.read(1024 * 1024):
+                digest.update(chunk)
+    except OSError:
+        return False
+    return digest.digest() == bytes(expected)
+
+
 def _prune_manifest_rows(conn, present_ids: set, *, include_photos: bool,
                           include_keychain: bool, exclude_afc_media_trees: bool,
                           include_permission_state: bool = True,
                           live_paths: frozenset = frozenset(),
-                          dropped: set | None = None):
+                          dropped: set | None = None,
+                          device_dir: Path | None = None):
     """Prune an open Manifest.db down to the protective keep-set.
 
     Shared by the plain and the encrypted prune paths so both behave
@@ -1505,12 +1548,15 @@ def _prune_manifest_rows(conn, present_ids: set, *, include_photos: bool,
     made (issue #98 — a daemons ``disabled.plist`` reverted while the apply
     reported success). They are always dropped, before the payload check,
     because their pre-apply payload is exactly what the prune deletes.
-    ``dropped`` collects the keys found.
+    ``dropped`` collects the keys found. ``device_dir`` enables the digest
+    check for plaintext backups (encrypted payloads hash differently at rest,
+    so that path leaves it ``None``).
 
     Returns ``(keep_ids, removed_rows, missing_payloads)``. Nothing is
     written when any payload is missing.
     """
     keep_ids = set()
+    kept_files = []
     missing_payloads = []
     cur = conn.cursor()
     cur.execute("SELECT fileID, domain, relativePath, flags FROM Files")
@@ -1529,9 +1575,25 @@ def _prune_manifest_rows(conn, present_ids: set, *, include_photos: bool,
             missing_payloads.append(rel_path)
             continue
         keep_ids.add(file_id)
+        if flags == 1:
+            kept_files.append((file_id, rel_path))
 
     if missing_payloads:
         raise _missing_payload_error(missing_payloads)
+
+    if device_dir is not None and kept_files:
+        bad_digests = []
+        for file_id, rel_path in kept_files:
+            row = conn.execute("SELECT file FROM Files WHERE fileID=?",
+                               (file_id,)).fetchone()
+            if row is None or not _payload_digest_matches(device_dir, file_id, row[0]):
+                keep_ids.discard(file_id)
+                bad_digests.append(rel_path)
+        if bad_digests:
+            log_warn(
+                f"Dropped {len(bad_digests)} restore row(s) whose payload does "
+                f"not match the manifest digest (e.g. {bad_digests[:5]}) — "
+                "the device would reject the restore with MBErrorDomain/205")
 
     cur.execute("CREATE TEMP TABLE nugget_keep (fileID TEXT PRIMARY KEY)")
     cur.executemany("INSERT INTO nugget_keep (fileID) VALUES (?)",
@@ -1665,7 +1727,8 @@ def clean_backup_for_restore(backup_dir: "str | Path", udid: str,
             exclude_afc_media_trees=exclude_afc_media_trees,
             include_permission_state=include_permission_state,
             live_paths=targets,
-            dropped=dropped)
+            dropped=dropped,
+            device_dir=device_dir)
         if collect_inode:
             # Only read blobs surviving the prune. Reading all original blobs
             # would make a mostly-drained master needlessly expensive to scan.

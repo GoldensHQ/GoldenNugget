@@ -137,7 +137,13 @@ Rectangle {
                 }
 
                 ActionButton {
-                    Layout.preferredWidth: 120
+                    Layout.preferredWidth: 150
+                    label: texts.browseThemes
+                    onClicked: passcodeController.browseThemes()
+                }
+
+                ActionButton {
+                    Layout.preferredWidth: 100
                     label: texts.removeTheme
                     enabled: passcodeController.hasTheme
                     onClicked: passcodeController.removeTheme()

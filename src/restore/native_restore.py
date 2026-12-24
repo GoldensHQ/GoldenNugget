@@ -231,14 +231,14 @@ async def restore(
     def line_from_thread(message: str) -> None:
         # Status/error lines are few; forward them so the session log shows
         # the engine's own view of the restore (and the device's error text).
-        log_info(f"Phase 3 [native] {message}")
+        log_info(f"Phase 2 [native] {message}")
         if on_line is not None:
             try:
                 loop.call_soon_threadsafe(on_line, message)
             except RuntimeError:
                 pass
 
-    log_info(f"Phase 3: restoring through the {describe()}")
+    log_info(f"Phase 2: restoring through the {describe()}")
 
     await asyncio.to_thread(
         _run_blocking,
@@ -252,7 +252,7 @@ async def restore(
         log_cb=line_from_thread,
     )
 
-    log_info("Phase 3: native engine reported the restore complete")
+    log_info("Phase 2: native engine reported the restore complete")
 
 
 __all__ = [

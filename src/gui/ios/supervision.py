@@ -10,7 +10,7 @@ preference, the organization name prompt and the dependency state).
 """
 
 
-from PySide6.QtCore import Property, QCoreApplication, QObject, Qt, Signal, Slot
+from PySide6.QtCore import QCoreApplication, Qt
 from PySide6.QtWidgets import QVBoxLayout, QWidget
 
 from src.gui.ios.supervision_model import (
@@ -22,71 +22,11 @@ from src.gui.ios.supervision_model import (
     SupervisionRow,
 )
 from src.gui.ios.supervision_qml import SupervisionController, SupervisionListView
-from src.gui.qml_support import QmlWindow
 from src.gui.theme import ColorThemeManager
-from src.gui.theme.theme_manager import connect_visible_theme
 
 
 def _tr(text: str) -> str:
     return QCoreApplication.translate("Nugget", text)
-
-
-class _TextInputController(QObject):
-    """State and actions of the single-line prompt."""
-
-    changed = Signal()
-
-    def __init__(self, dialog: "_TextInputDialog", text: str, parent=None):
-        super().__init__(parent)
-        self._dialog = dialog
-        self._text = text or ""
-
-    @Property(str, notify=changed)
-    def text(self) -> str:
-        return self._text
-
-    @Slot(str)
-    def setText(self, text: str) -> None:
-        self._text = text or ""
-        self.changed.emit()
-
-    @Slot()
-    def accept(self) -> None:
-        self._dialog.accept()
-
-    @Slot()
-    def cancel(self) -> None:
-        self._dialog.reject()
-
-
-class _TextInputDialog(QmlWindow):
-    """Single-line text prompt (the QML replacement of ``QInputDialog``)."""
-
-    def __init__(self, text: str, parent=None, *, title: str = "",
-                 label: str = ""):
-        self._controller = _TextInputController(self, text)
-        super().__init__(
-            "supervision_text_prompt.qml",
-            {
-                "dialogController": self._controller,
-                "headingText": title,
-                "labelText": label,
-                "cancelText": _tr("Cancel"),
-                "confirmText": _tr("OK"),
-            },
-            parent=parent,
-            title=title,
-            size=(460, 220),
-            clear_color="bg_primary",
-        )
-        self.setMinimumWidth(400)
-        connect_visible_theme(self)
-
-    def value(self) -> str:
-        return self._controller.text
-
-    def _retheme(self) -> None:
-        self.apply_theme()
 
 
 class IOSSupervisionPage(SupervisionListView):
@@ -154,13 +94,14 @@ class IOSSupervisionPage(SupervisionListView):
 
     def _edit_organization_name(self):
         pref = self.window.device_manager.pref_manager
-        dialog = _TextInputDialog(
-            pref.organization_name, self.window,
-            title=_tr("Enter Organization Name"),
-            label=_tr("Enter value:"))
-        accepted = dialog.exec() == 1
-        text = dialog.value()
-        dialog.deleteLater()
+        dock = getattr(self.window, "bottom_navigation", None)
+        card = getattr(dock, "bottom_card", None)
+        if card is None:
+            return
+        text, accepted = card.prompt(
+            _tr("Enter Organization Name"), _tr("Enter value:"),
+            initial=pref.organization_name or "",
+            confirm_text=_tr("OK"), cancel_text=_tr("Cancel"))
         if not accepted:
             return
         self._on_org_name_edited(text)

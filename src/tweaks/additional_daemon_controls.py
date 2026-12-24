@@ -597,4 +597,392 @@ ADDITIONAL_DAEMON_CONTROLS = {
         "Disable Blocked Contacts Sync",
         "Stops syncing blocked phone numbers and message spam filters across devices.",
     ),
+    "agxgpu_raw_counter": (
+        "Disable AGX GPU Counters",
+        "Stops AGX GPU performance counter collection.",
+    ),
+    "ak_diagnostic_extension": (
+        "Disable AuthKit Diagnostics",
+        "Stops AuthKit diagnostic reports.",
+    ),
+    "biomeagent": (
+        "Disable Biome Agent",
+        "Stops a background activity-reporting agent.",
+    ),
+    "classkit_diagnostic_extension": (
+        "Disable ClassKit Diagnostics",
+        "Stops ClassKit diagnostic reports.",
+    ),
+    "core_location_agent": (
+        "Disable Location Helper Agent",
+        "May affect location features that use this agent.",
+    ),
+    "crash_housekeeping": (
+        "Disable Crash Cleanup",
+        "Stops cleanup of old crash reports.",
+    ),
+    "duet_expert_center": (
+        "Disable Activity Prediction Center",
+        "May change Siri suggestions and activity predictions.",
+    ),
+    "dumppanic_accessory": (
+        "Disable Accessory Panic Dumps",
+        "Stops accessory panic report dumps.",
+    ),
+    "dumppanic_recoveryos": (
+        "Disable RecoveryOS Panic Dumps",
+        "Stops RecoveryOS panic report dumps.",
+    ),
+    "gpu_raw_counter": (
+        "Disable GPU Raw Counters",
+        "Stops GPU performance counter collection.",
+    ),
+    "maps_map_push_agent": (
+        "Disable Maps Push Agent",
+        "Stops Maps push updates from this agent.",
+    ),
+    "problem_reporter": (
+        "Disable Problem Reporter",
+        "Stops automatic problem reports.",
+    ),
+    "reportcrash_root": (
+        "Disable Root Crash Reporter",
+        "Stops root-level crash reporting.",
+    ),
+    "reportcrash_self": (
+        "Disable Self Crash Reporter",
+        "Stops self crash reporting.",
+    ),
+    "screentimeagent": (
+        "Disable Screen Time Agent",
+        "Disrupts Screen Time tracking and limits.",
+    ),
+    "spotlight_diagnostic": (
+        "Disable Spotlight Diagnostics",
+        "Stops Spotlight diagnostic reports.",
+    ),
+    "submit_diag_info": (
+        "Disable Diagnostic Submission",
+        "Stops sending diagnostic information to Apple.",
+    ),
+    "tv_provider_signin_helper": (
+        "Disable TV Provider Sign-In Helper",
+        "Stops TV provider sign-in helper tasks.",
+    ),
+    "taptoradar": (
+        "Disable Tap to Radar",
+        "Stops internal bug report prompts.",
+    ),
+    "trace_harvest": (
+        "Disable Trace Harvesting",
+        "Stops collecting system traces.",
+    ),
+    "adtrackingd": (
+        "Disable Ad Tracking",
+        "Stops app ad-tracking attribution.",
+    ),
+    "aggregated": (
+        "Disable Aggregated Data",
+        "Stops aggregated data collection.",
+    ),
+    "aggregated_addaily": (
+        "Disable Daily Aggregated Data",
+        "Stops daily aggregated data collection.",
+    ),
+    "analyticsagent": (
+        "Disable Analytics Agent",
+        "Stops an analytics collection agent.",
+    ),
+    "analyticsd_report": (
+        "Disable Analytics Report Upload",
+        "Stops analytics report uploads.",
+    ),
+    "analyticsd_upload": (
+        "Disable Analytics Upload",
+        "Stops background analytics uploads.",
+    ),
+    "and_daemon": (
+        "Disable Background Activity Daemon",
+        "Stops a background activity daemon.",
+    ),
+    "ap_adprivacyd": (
+        "Disable Ad Privacy Daemon",
+        "Stops ad-privacy processing.",
+    ),
+    "ap_adservicesd": (
+        "Disable Ad Services Daemon",
+        "Stops Apple ad services.",
+    ),
+    "ap_promotedcontentd": (
+        "Disable Promoted Content Daemon",
+        "Stops promoted content and ad features.",
+    ),
+    "applessdstatistics": (
+        "Disable App Store Statistics",
+        "Stops App Store usage statistics.",
+    ),
+    "appstored": (
+        "Disable App Store Daemon",
+        "Disrupts App Store updates and downloads.",
+    ),
+    "asp_carry_log": (
+        "Disable ASP Carry Log",
+        "Stops Apple Support diagnostics log collection.",
+    ),
+    "awdd": (
+        "Disable Wireless Analytics Daemon",
+        "Stops wireless analytics collection.",
+    ),
+    "backupd": (
+        "Disable Backup Daemon",
+        "Disrupts local and iCloud backups.",
+    ),
+    "bosreporter": (
+        "Disable BOS Reporter",
+        "Stops a background diagnostic reporter.",
+    ),
+    "boswatcher": (
+        "Disable BOS Watcher",
+        "Stops a background diagnostic watcher.",
+    ),
+    "contactsdonationagent_direct": (
+        "Disable Contacts Donation Agent",
+        "Stops contact suggestion donations.",
+    ),
+    "contentlinkingd_direct": (
+        "Disable Content Linking Daemon",
+        "Stops related content linking.",
+    ),
+    "cplogd": (
+        "Disable Carrier Log Daemon",
+        "Stops cellular carrier log collection.",
+    ),
+    "cr4shedd": (
+        "Disable Crash Reporter Helper",
+        "Stops extra crash report collection.",
+    ),
+    "crashd": (
+        "Disable Crash Daemon",
+        "Stops background crash report handling.",
+    ),
+    "daily": (
+        "Disable Daily Data Collection",
+        "Stops daily background data collection.",
+    ),
+    "devicecheckd": (
+        "Disable DeviceCheck Daemon",
+        "May affect DeviceCheck and app attestation.",
+    ),
+    "dprivacyd": (
+        "Disable Data Privacy Daemon",
+        "Stops data privacy processing.",
+    ),
+    "dt_fetchsymbolsd": (
+        "Disable Symbol Fetch Daemon",
+        "Stops fetching debug symbols.",
+    ),
+    "familynotification": (
+        "Disable Family Notifications",
+        "Stops family notification delivery.",
+    ),
+    "hangdetectiond": (
+        "Disable Hang Detection",
+        "Stops detecting unresponsive apps.",
+    ),
+    "helpd": (
+        "Disable Help Daemon",
+        "Stops Spotlight help index updates.",
+    ),
+    "homed": (
+        "Disable Home Daemon",
+        "Disrupts HomeKit accessory control.",
+    ),
+    "homehubd": (
+        "Disable Home Hub Daemon",
+        "Disrupts HomeKit hub features.",
+    ),
+    "ios_diagnostics_d": (
+        "Disable iOS Diagnostics",
+        "Stops iOS diagnostics collection.",
+    ),
+    "locationmenu": (
+        "Disable Location Menu Helper",
+        "Stops the location menu helper.",
+    ),
+    "maps_destinationd_legacy": (
+        "Disable Maps Destination Daemon",
+        "Stops Maps suggested destination updates.",
+    ),
+    "marco_agent": (
+        "Disable Marco Agent",
+        "Stops a background Spotlight helper.",
+    ),
+    "milod": (
+        "Disable Milod Helper",
+        "Stops a hidden background helper.",
+    ),
+    "mobile_obliteration": (
+        "Disable Erase Daemon",
+        "Stops remote erase support.",
+    ),
+    "mobile_storage_mounter": (
+        "Disable Storage Mounter",
+        "Stops mounting storage images; may break updates.",
+    ),
+    "mobile_storage_mounter_proxy": (
+        "Disable Storage Mounter Proxy",
+        "Stops storage mounting proxy tasks.",
+    ),
+    "nand_aspcarry": (
+        "Disable NAND Carry Log",
+        "Stops NAND diagnostics log collection.",
+    ),
+    "navd": (
+        "Disable Navigation Daemon",
+        "Stops background navigation updates.",
+    ),
+    "nearby_d": (
+        "Disable Nearby Daemon",
+        "Stops nearby device discovery.",
+    ),
+    "newsyslog": (
+        "Disable System Log Rotation",
+        "Stops system log rotation.",
+    ),
+    "osanalytics_agent": (
+        "Disable OS Analytics Agent",
+        "Stops OS analytics collection.",
+    ),
+    "osanalytics_osanalyticshelper": (
+        "Disable OS Analytics Helper",
+        "Stops OS analytics helper tasks.",
+    ),
+    "osanalytics_osanalyticshelper_agent": (
+        "Disable OS Analytics Helper Agent",
+        "Stops OS analytics helper agent tasks.",
+    ),
+    "osanalyticshelper": (
+        "Disable Analytics Helper",
+        "Stops an analytics helper.",
+    ),
+    "perfdiags_selfenabled": (
+        "Disable Performance Diagnostics",
+        "Stops performance diagnostics collection.",
+    ),
+    "pfd": (
+        "Disable Power Failure Diagnostics",
+        "Stops power-failure diagnostics.",
+    ),
+    "photosfaced_direct": (
+        "Disable Photos Face Daemon",
+        "Stops Photos face analysis helper.",
+    ),
+    "powerlog": (
+        "Disable Power Log",
+        "Stops power logging.",
+    ),
+    "powerlog_helper_d": (
+        "Disable Power Log Helper",
+        "Stops power log helper collection.",
+    ),
+    "powerlogd": (
+        "Disable Power Log Daemon",
+        "Stops power log collection.",
+    ),
+    "problem_reporter_d": (
+        "Disable Problem Reporter Daemon",
+        "Stops background problem reports.",
+    ),
+    "rapportd": (
+        "Disable Rapport Daemon",
+        "Disrupts Continuity and nearby device features.",
+    ),
+    "reportd": (
+        "Disable Reporting Daemon",
+        "Stops background report collection.",
+    ),
+    "routine_d": (
+        "Disable Routine Daemon",
+        "Stops location routine and frequent-location tracking.",
+    ),
+    "screentimed": (
+        "Disable Screen Time Daemon",
+        "Disrupts Screen Time tracking and limits.",
+    ),
+    "sharingd": (
+        "Disable Sharing Daemon",
+        "Disrupts AirDrop and Continuity sharing.",
+    ),
+    "sharktrace": (
+        "Disable Shark Trace",
+        "Stops background trace collection.",
+    ),
+    "siri_actions_d": (
+        "Disable Siri Actions",
+        "Stops Siri action suggestions.",
+    ),
+    "spindump_agent": (
+        "Disable Spin Dump Agent",
+        "Stops automatic hang dumps.",
+    ),
+    "symptomsd_diag_agent": (
+        "Disable Symptoms Diagnostic Agent",
+        "Stops network diagnostic agent reports.",
+    ),
+    "symptomsd_distributed": (
+        "Disable Symptoms Distributed",
+        "Stops distributed network health checks.",
+    ),
+    "symptomsd_distributed_agent": (
+        "Disable Symptoms Distributed Agent",
+        "Stops distributed network health agent reports.",
+    ),
+    "symptomsd_helper": (
+        "Disable Symptoms Helper",
+        "Stops network health helper tasks.",
+    ),
+    "sysdiagnose_agent": (
+        "Disable Sysdiagnose Agent",
+        "Stops automatic system diagnostics.",
+    ),
+    "tailspin": (
+        "Disable Tailspin Tracer",
+        "Stops collecting system traces.",
+    ),
+    "terminusd": (
+        "Disable Terminus Daemon",
+        "Stops a background system service.",
+    ),
+    "triald_system": (
+        "Disable System Trial Daemon",
+        "Stops system feature trial checks.",
+    ),
+    "usbc_telemetry_d": (
+        "Disable USB-C Telemetry",
+        "Stops USB-C telemetry collection.",
+    ),
+    "userreportd": (
+        "Disable User Report Daemon",
+        "Stops user report collection.",
+    ),
+    "uwbd": (
+        "Disable Ultra Wideband Daemon",
+        "Disrupts Ultra Wideband features.",
+    ),
+    "vibrationmanagerd": (
+        "Disable Vibration Manager",
+        "Disrupts haptic feedback.",
+    ),
+    "webprivacyd": (
+        "Disable Web Privacy Daemon",
+        "Stops WebKit privacy reporting.",
+    ),
+    "wifi_p2p_d": (
+        "Disable Wi-Fi Peer-to-Peer Daemon",
+        "Disrupts AirDrop, AirPlay and peer Wi-Fi.",
+    ),
+    "wifi_report_d": (
+        "Disable Wi-Fi Report Daemon",
+        "Stops Wi-Fi troubleshooting reports.",
+    ),
 }
