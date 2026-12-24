@@ -7,7 +7,7 @@ from src.beta_channel import (
     normalize_betatype,
 )
 
-App_Version = "10.1.1"
+App_Version = "10.1.2"
 App_Build = 0
 
 def display_version() -> str:

@@ -618,6 +618,7 @@ class ProtectiveBackupService:
         self.include_posterboard = include_posterboard
         self.authentication_callback = authentication_callback
         self._native: Optional[Mobilebackup2Service] = None
+        self.transfer_started = False
 
     # -- native engine access ---------------------------------------------
     @property
@@ -634,13 +635,11 @@ class ProtectiveBackupService:
         return False
 
     async def close(self) -> None:
-        self._native = None
-        lockdown = self._lockdown
-        closer = getattr(lockdown, "close", None)
-        if callable(closer):
-            result = closer()
-            if hasattr(result, "__await__") or hasattr(result, "send"):
-                await result
+        # The caller owns the lockdown session. Startup retries and the
+        # parallel media transfer may still need it after this attempt.
+        service, self._native = self._native, None
+        if service is not None:
+            await service.close()
 
     async def get_will_encrypt(self) -> bool:
         service = self.native_service
@@ -668,6 +667,9 @@ class ProtectiveBackupService:
         loop = asyncio.get_running_loop()
 
         def _progress(value: float) -> None:
+            # The worker may finish before the loop delivers queued progress.
+            if value > 0:
+                self.transfer_started = True
             if progress_callback is not None:
                 loop.call_soon_threadsafe(progress_callback, value)
 
@@ -766,12 +768,8 @@ async def perform_protective_backup(
     # payload has been written yet. Once DeviceLink reports progress, a retry
     # would re-upload files and could leave a truncated master, so it must not
     # happen (see the startup retry loop below).
-    backup_started = [False]
 
     def progress_callback(progress):
-        if (isinstance(progress, (int, float)) and not isinstance(progress, bool)
-                and progress > 0):
-            backup_started[0] = True
         if report_progress is not None and not authentication_presented:
             report_progress(progress)
 
@@ -878,7 +876,7 @@ async def perform_protective_backup(
     max_startup_attempts = 3
     try:
         for backup_attempt in range(1, max_startup_attempts + 1):
-            backup_started[0] = False
+            mb = None
             _pb_names_to_db.clear()
             _totals.update({"seen": 0, "kept": 0, "containers": 0})
             try:
@@ -917,9 +915,17 @@ async def perform_protective_backup(
                         raise BackupDiskSpaceError(message) from e
                 break
             except Exception as e:
+                # The native engine maps a failed local stat() to the same
+                # exception as a missing phone. Reconnecting cannot fix it.
+                detail = str(e).casefold()
+                if "backup directory" in detail and "does not exist" in detail:
+                    raise NuggetException(QCoreApplication.translate(
+                        "Nugget", "The backup engine cannot access the backup folder: {0}. "
+                        "Check the path and folder permissions.").format(backup_root)) from e
                 media_failed = (afc_media_task is not None and afc_media_task.done()
                                 and not afc_media_task.cancelled())
-                if (backup_attempt < max_startup_attempts and not backup_started[0]
+                if (backup_attempt < max_startup_attempts and not _totals["seen"]
+                        and (mb is None or not mb.transfer_started)
                         and is_connection_error(e) and not media_failed):
                     delay = min(2 ** backup_attempt, 8)
                     log_warn(f"Protective backup could not start "

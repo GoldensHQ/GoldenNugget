@@ -399,22 +399,14 @@ class IOSMobileHelperPage(QWidget):
                     downloaded, self._ipa_response_size))
             return
         self._report(QCoreApplication.translate(
-            "Nugget", "Downloaded — installing on the iPhone…"))
+            "Nugget", "Download complete. Choose a signing method."))
         self._pending_ipa_path = path
-        method = self._prompt_sign_method()
-        if method == "apple":
-            signed = self._sign_ipa_with_apple_id(path)
-            if not signed:
-                self._set_busy(False)
-                return
-            path = signed
-        elif method == "zsign":
-            signed = self._sign_ipa_with_zsign(path)
-            if not signed:
-                self._set_busy(False)
-                return
-            path = signed
-        self._start_install(path)
+        try:
+            self._prepare_install(path)
+        finally:
+            # Only a started install worker takes ownership of the download.
+            if self._thread is None:
+                self._on_thread_finished()
 
     # --- direct install (already-signed IPA) ---
 
@@ -426,15 +418,16 @@ class IOSMobileHelperPage(QWidget):
             "iOS app (*.ipa)")
         if not path:
             return
+        self._prepare_install(path)
+
+    def _prepare_install(self, path: str):
         method = self._prompt_sign_method()
-        if method == "apple":
-            signed = self._sign_ipa_with_apple_id(path)
+        if method:
+            sign = self._sign_ipa_with_apple_id if method == "apple" else self._sign_ipa_with_zsign
+            signed = sign(path)
             if not signed:
-                return
-            path = signed
-        elif method == "zsign":
-            signed = self._sign_ipa_with_zsign(path)
-            if not signed:
+                self._report(QCoreApplication.translate(
+                    "Nugget", "Signing did not complete. Installation was not started."))
                 return
             path = signed
         self._start_install(path)
@@ -531,7 +524,7 @@ class IOSMobileHelperPage(QWidget):
                 from simpleidevice import keyring as _keyring
                 if _keyring.available():
                     save = QMessageBox.question(
-                        self,
+                        self.window,
                         QCoreApplication.translate("Nugget", "Save password?"),
                         QCoreApplication.translate(
                             "Nugget",
@@ -555,7 +548,7 @@ class IOSMobileHelperPage(QWidget):
             return signed
         except Exception as exc:
             QMessageBox.critical(
-                self, QCoreApplication.translate("Nugget", "Apple ID signing failed"),
+                self.window, QCoreApplication.translate("Nugget", "Apple ID signing failed"),
                 str(exc))
             return None
 
@@ -563,7 +556,7 @@ class IOSMobileHelperPage(QWidget):
         zsign = mh.find_zsign()
         if not zsign:
             QMessageBox.warning(
-                self, QCoreApplication.translate("Nugget", "zsign not found"),
+                self.window, QCoreApplication.translate("Nugget", "zsign not found"),
                 QCoreApplication.translate(
                     "Nugget",
                     "zsign binary was not found. Install it or set the path "
@@ -598,7 +591,7 @@ class IOSMobileHelperPage(QWidget):
                 prov_file=prov, password=password or None))
         except Exception as exc:
             QMessageBox.critical(
-                self, QCoreApplication.translate("Nugget", "Signing failed"),
+                self.window, QCoreApplication.translate("Nugget", "Signing failed"),
                 str(exc))
             return None
         return out_path

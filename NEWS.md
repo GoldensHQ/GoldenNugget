@@ -1,8 +1,10 @@
 # GoldenNugget Release News
 
-## 10.0
+## 10.1.2
 
-PLACEHOLDER
+- Fix Windows protective backups when the backup path contains non-ASCII characters.
+- Keep the device session open during startup retries and avoid retrying after data transfer begins.
+- Bundle CA certificates for Mobile signing on Windows and reset installation controls after signing fails or is cancelled.
 
 ## 10.1.1
 Small yet big update
