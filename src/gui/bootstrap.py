@@ -67,6 +67,16 @@ def configure_appearance(app):
     # managed by ColorThemeManager so it can switch between dark/light.
     app.setStyle("Fusion")
 
+    # QML customizes background/contentItem on its controls throughout
+    # src/gui/qml. Native Qt Quick Controls styles (Windows, macOS) refuse
+    # those customizations and emit a warning per control per instantiate,
+    # flooding the session log and stderr. Basic is the style intended for
+    # customized controls, and pinning it on every platform also keeps the
+    # QML rendering identical across macOS, Windows and Linux. Must be set
+    # before any QML engine instantiates a control.
+    from PySide6.QtQuickControls2 import QQuickStyle
+    QQuickStyle.setStyle("Basic")
+
     from src.gui.theme import ColorThemeManager
     _color_theme = ColorThemeManager.instance()
     # Pins the colour scheme too, so the OS light/dark setting never leaks in.
