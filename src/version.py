@@ -8,7 +8,7 @@ from src.beta_channel import (
 )
 
 App_Version = "10.2"
-App_Build = 1
+App_Build = 2
 
 def display_version() -> str:
     return format_version(App_Version, App_Build, BETATYPE)
