@@ -471,6 +471,16 @@ if not _engine_lib:
 print(f"[+] Verified simpleidevice engine in bundle: {_engine_lib}")
 
 
+if platform == "win32":
+    # MSYS2 libcurl resolves its CA file relative to the DLL in idevice/.
+    # The certifi copy used by Python requests is outside that search path.
+    import certifi
+
+    _ca_dir = os.path.join(os.path.dirname(_engine_lib), "..", "etc", "ssl", "certs")
+    os.makedirs(_ca_dir, exist_ok=True)
+    shutil.copyfile(certifi.where(), os.path.join(_ca_dir, "ca-bundle.crt"))
+
+
 # --- Verify the frozen app carries the modules it imports at startup -------
 # A bundle that silently loses package subtrees still "builds". The 10.0
 # Windows beta shipped with only the bare `simpleidevice` package (no
