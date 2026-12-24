@@ -41,15 +41,11 @@ from PySide6.QtCore import (
 from PySide6.QtNetwork import QNetworkAccessManager, QNetworkReply, QNetworkRequest
 from PySide6.QtWidgets import (
     QFileDialog,
-    QInputDialog,
-    QLineEdit,
-    QMessageBox,
     QProgressDialog,
 )
 
 from src.devicemanagement import mobile_helper as mh
 from src.exceptions.nugget_exception import NuggetException
-from src.gui.dialogs.confirmation import ask_confirmation
 from src.gui.qml_support import QmlPage
 from src.gui.theme import ColorThemeManager
 from src.utils.paths import app_data_dir
@@ -225,6 +221,48 @@ class IOSMobileHelperPage(QmlPage):
         except Exception:
             return None
 
+    # --- bottom card prompts ---------------------------------------------
+
+    def _card(self):
+        dock = getattr(self.window, "bottom_navigation", None)
+        return getattr(dock, "bottom_card", None)
+
+    def _ask(self, title: str, text: str, buttons: list,
+             closable: bool = True) -> int:
+        card = self._card()
+        if card is None:
+            return -1
+        return card.ask(title=title, text=text, buttons=buttons,
+                        closable=closable)
+
+    def _prompt(self, title: str, text: str, *, password: bool = False
+                ) -> tuple[str, bool]:
+        card = self._card()
+        if card is None:
+            return "", False
+        return card.prompt(title, text, password=password)
+
+    def _open_progress(self, title: str, text: str):
+        card = self._card()
+        if card is not None:
+            card.show_progress(title, text)
+            return card
+        dialog = QProgressDialog(text, None, 0, 100, self.window)
+        dialog.setWindowTitle(title)
+        dialog.setCancelButton(None)
+        dialog.setWindowModality(Qt.WindowModal)
+        dialog.setMinimumDuration(0)
+        dialog.setValue(0)
+        return dialog
+
+    def _set_progress_text(self, dialog, text: str) -> None:
+        if dialog is None:
+            return
+        if hasattr(dialog, "set_placeholder"):
+            dialog.set_placeholder(text)
+        else:
+            dialog.setLabelText(text)
+
     def _require_device(self) -> str | None:
         udid = self._udid()
         if not udid:
@@ -318,24 +356,23 @@ class IOSMobileHelperPage(QmlPage):
             "Release {0} — {1} ({2} MB) will be downloaded from GitHub "
             "and installed on the iPhone.").format(
                 version, asset.get("name", "GoldenNuggetMobile.ipa"), mb_size)
-        return ask_confirmation(self.window,
-                                QCoreApplication.translate("Nugget", "Download GoldenNugget Mobile?"),
-                                message,
-                                confirm_text=QCoreApplication.translate("Nugget", "Download"))
+        return self._ask(
+            QCoreApplication.translate("Nugget", "Download GoldenNugget Mobile?"),
+            message,
+            [
+                {"label": QCoreApplication.translate("Nugget", "Download")},
+                {"label": QCoreApplication.translate("Nugget", "Cancel")},
+            ],
+        ) == 0
 
     def _download_asset(self, asset: dict):
         self._ipa_file = tempfile.NamedTemporaryFile(
             prefix="goldennugget_mobile_", suffix=".ipa", delete=False)
         self._ipa_response_size = asset.get("size", 0) or 0
-        self._download_progress = QProgressDialog(
-            QCoreApplication.translate("Nugget", "Downloading…"),
-            None, 0, max(1, self._ipa_response_size), self.window)
-        self._download_progress.setWindowTitle(QCoreApplication.translate(
-            "Nugget", "Downloading {0}").format(asset.get("name", "GoldenNuggetMobile.ipa")))
-        self._download_progress.setCancelButton(None)
-        self._download_progress.setWindowModality(Qt.WindowModal)
-        self._download_progress.setMinimumDuration(0)
-        self._download_progress.setValue(0)
+        self._download_progress = self._open_progress(
+            QCoreApplication.translate("Nugget", "Downloading {0}").format(
+                asset.get("name", "GoldenNuggetMobile.ipa")),
+            QCoreApplication.translate("Nugget", "Downloading…"))
         request = QNetworkRequest(QUrl(asset["browser_download_url"]))
         request.setHeader(QNetworkRequest.KnownHeaders.UserAgentHeader, "GoldenNugget")
         self._ipa_reply = self._nam.get(request)
@@ -418,52 +455,40 @@ class IOSMobileHelperPage(QmlPage):
         self._start_install(path)
 
     def _prompt_sign_method(self) -> str | None:
-        box = QMessageBox(self.window)
-        box.setWindowTitle(QCoreApplication.translate("Nugget", "Sign this .ipa?"))
-        box.setText(QCoreApplication.translate(
-            "Nugget",
-            "Sign this .ipa with a certificate before installing?\n\n"
-            "Apple ID — sign automatically with a free developer account.\n"
-            "zsign — sign manually with a certificate, key and profile.\n"
-            "Cancel — install it as-is (only works if already signed)."))
-        apple_btn = box.addButton(
-            QCoreApplication.translate("Nugget", "Apple ID"),
-            QMessageBox.ButtonRole.AcceptRole)
-        zsign_btn = box.addButton(
-            QCoreApplication.translate("Nugget", "zsign"),
-            QMessageBox.ButtonRole.AcceptRole)
-        box.addButton(
-            QCoreApplication.translate("Nugget", "Cancel"),
-            QMessageBox.ButtonRole.RejectRole)
-        box.exec()
-        clicked = box.clickedButton()
-        if clicked is apple_btn:
+        tr = lambda text: QCoreApplication.translate("Nugget", text)
+        choice = self._ask(
+            tr("Sign this .ipa?"),
+            tr("Sign this .ipa with a certificate before installing?\n\n"
+               "Apple ID — sign automatically with a free developer account.\n"
+               "zsign — sign manually with a certificate, key and profile.\n"
+               "Cancel — install it as-is (only works if already signed)."),
+            [
+                {"label": tr("Apple ID")},
+                {"label": tr("zsign")},
+                {"label": tr("Cancel")},
+            ],
+        )
+        if choice == 0:
             return "apple"
-        if clicked is zsign_btn:
+        if choice == 1:
             return "zsign"
         return None
 
     def _two_factor_prompt(self, request) -> str | None:
+        tr = lambda text: QCoreApplication.translate("Nugget", text)
         if getattr(request, "is_sms", False):
-            code, ok = QInputDialog.getText(
-                self.window, QCoreApplication.translate("Nugget", "Apple ID 2FA"),
-                QCoreApplication.translate("Nugget", "Enter the SMS code:"),
-                QLineEdit.Normal, "")
+            code, ok = self._prompt(tr("Apple ID 2FA"), tr("Enter the SMS code:"))
         else:
-            code, ok = QInputDialog.getText(
-                self.window, QCoreApplication.translate("Nugget", "Apple ID 2FA"),
-                QCoreApplication.translate("Nugget", "Enter the code sent to your trusted devices:"),
-                QLineEdit.Normal, "")
+            code, ok = self._prompt(
+                tr("Apple ID 2FA"), tr("Enter the code sent to your trusted devices:"))
         if not ok:
             return None
         code = code.strip()
         return code or None
 
     def _sign_ipa_with_apple_id(self, ipa_path: str) -> str | None:
-        email, ok = QInputDialog.getText(
-            self.window, QCoreApplication.translate("Nugget", "Apple ID"),
-            QCoreApplication.translate("Nugget", "Apple ID email:"),
-            QLineEdit.Normal, "")
+        tr = lambda text: QCoreApplication.translate("Nugget", text)
+        email, ok = self._prompt(tr("Apple ID"), tr("Apple ID email:"))
         if not ok or not email.strip():
             return None
         email = email.strip()
@@ -478,29 +503,19 @@ class IOSMobileHelperPage(QmlPage):
                 except Exception:
                     stored = None
                 if stored:
-                    box = QMessageBox(self.window)
-                    box.setWindowTitle(QCoreApplication.translate("Nugget", "Apple ID"))
-                    box.setText(QCoreApplication.translate(
-                        "Nugget",
-                        "A password for {0} is stored in the system keychain. "
-                        "Use it?\n\nChoose No to enter a different password.".format(email)))
-                    yes_btn = box.addButton(
-                        QCoreApplication.translate("Nugget", "Yes"),
-                        QMessageBox.ButtonRole.AcceptRole)
-                    box.addButton(
-                        QCoreApplication.translate("Nugget", "No"),
-                        QMessageBox.ButtonRole.RejectRole)
-                    box.exec()
-                    if box.clickedButton() is yes_btn:
+                    choice = self._ask(
+                        tr("Apple ID"),
+                        tr("A password for {0} is stored in the system keychain. "
+                           "Use it?\n\nChoose No to enter a different password.").format(email),
+                        [{"label": tr("Yes")}, {"label": tr("No")}],
+                    )
+                    if choice == 0:
                         password = stored
         except Exception:
             password = None
 
         if password is None:
-            pwd, ok = QInputDialog.getText(
-                self.window, QCoreApplication.translate("Nugget", "Apple ID"),
-                QCoreApplication.translate("Nugget", "Password:"),
-                QLineEdit.Password, "")
+            pwd, ok = self._prompt(tr("Apple ID"), tr("Password:"), password=True)
             if not ok or not pwd:
                 return None
             password = pwd
@@ -508,16 +523,13 @@ class IOSMobileHelperPage(QmlPage):
             try:
                 from simpleidevice import keyring as _keyring
                 if _keyring.available():
-                    save = QMessageBox.question(
-                        self.window,
-                        QCoreApplication.translate("Nugget", "Save password?"),
-                        QCoreApplication.translate(
-                            "Nugget",
-                            "Store this password in the system keychain so you "
-                            "do not have to type it again?"),
-                        QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-                        QMessageBox.StandardButton.No)
-                    if save == QMessageBox.StandardButton.Yes:
+                    save = self._ask(
+                        tr("Save password?"),
+                        tr("Store this password in the system keychain so you "
+                           "do not have to type it again?"),
+                        [{"label": tr("Yes")}, {"label": tr("No")}],
+                    )
+                    if save == 0:
                         try:
                             _keyring.set_secret(email, password)
                         except Exception:
@@ -532,20 +544,20 @@ class IOSMobileHelperPage(QmlPage):
                 two_factor=self._two_factor_prompt)
             return signed
         except Exception as exc:
-            QMessageBox.critical(
-                self.window, QCoreApplication.translate("Nugget", "Apple ID signing failed"),
-                str(exc))
+            self._ask(tr("Apple ID signing failed"), str(exc),
+                      [{"label": tr("OK")}])
             return None
 
     def _sign_ipa_with_zsign(self, ipa_path: str) -> str | None:
+        tr = lambda text: QCoreApplication.translate("Nugget", text)
         zsign = mh.find_zsign()
         if not zsign:
-            QMessageBox.warning(
-                self.window, QCoreApplication.translate("Nugget", "zsign not found"),
-                QCoreApplication.translate(
-                    "Nugget",
-                    "zsign binary was not found. Install it or set the path "
-                    "in settings."))
+            self._ask(
+                tr("zsign not found"),
+                tr("zsign binary was not found. Install it or set the path "
+                   "in settings."),
+                [{"label": tr("OK")}],
+            )
             return None
         cert, _ = QFileDialog.getOpenFileName(
             self.window, QCoreApplication.translate("Nugget", "Choose certificate (.p12/.pem)"),
@@ -562,10 +574,10 @@ class IOSMobileHelperPage(QmlPage):
             os.path.expanduser("~"), "Provisioning profile (*.mobileprovision)")
         if not prov:
             return None
-        password, ok = QInputDialog.getText(
-            self.window, QCoreApplication.translate("Nugget", "Certificate password"),
-            QCoreApplication.translate("Nugget", "Password for the certificate (leave empty if none):"),
-            QLineEdit.EchoMode.Password)
+        password, ok = self._prompt(
+            tr("Certificate password"),
+            tr("Password for the certificate (leave empty if none):"),
+            password=True)
         if not ok:
             return None
         out_path = os.path.join(tempfile.gettempdir(),
@@ -575,21 +587,16 @@ class IOSMobileHelperPage(QmlPage):
                 ipa_path, out_path, cert_file=cert, pkey_file=key,
                 prov_file=prov, password=password or None))
         except Exception as exc:
-            QMessageBox.critical(
-                self.window, QCoreApplication.translate("Nugget", "Signing failed"),
-                str(exc))
+            self._ask(tr("Signing failed"), str(exc), [{"label": tr("OK")}])
             return None
         return out_path
 
     def _start_install(self, ipa_path: str):
-        self._install_progress = QProgressDialog(
-            QCoreApplication.translate("Nugget", "Installing GoldenNugget Mobile…"),
-            None, 0, 100, self.window)
-        self._install_progress.setWindowTitle(QCoreApplication.translate(
-            "Nugget", "Installing"))
-        self._install_progress.setWindowModality(Qt.WindowModal)
-        self._install_progress.setMinimumDuration(0)
-        self._install_progress.setValue(0)
+        self._install_progress = self._open_progress(
+            QCoreApplication.translate("Nugget", "Installing"),
+            QCoreApplication.translate(
+                "Nugget", "Installing on the iPhone… If the phone shows the "
+                "Trust dialog, tap Trust."))
         self._report(QCoreApplication.translate(
             "Nugget", "Installing on the iPhone… If the phone shows the "
             "Trust dialog, tap Trust."))
@@ -599,24 +606,33 @@ class IOSMobileHelperPage(QmlPage):
         dialog = self._install_progress
         if dialog is None:
             return
-        dialog.setRange(0, 100)
-        dialog.setValue(int(max(0.0, min(100.0, percent))))
-        dialog.setLabelText(QCoreApplication.translate(
-            "Nugget", "Installing on the iPhone — {0}%").format(int(percent)))
+        text = QCoreApplication.translate(
+            "Nugget", "Installing on the iPhone — {0}%").format(int(percent))
+        if hasattr(dialog, "set_placeholder"):
+            dialog.set_placeholder(text)
+        else:
+            dialog.setRange(0, 100)
+            dialog.setValue(int(max(0.0, min(100.0, percent))))
+            dialog.setLabelText(text)
 
     def _on_download_progress(self, received: int, total: int):
         dialog = self._download_progress
         if dialog is None:
             return
         if total > 0:
-            dialog.setRange(0, total)
-            dialog.setValue(received)
-            dialog.setLabelText(QCoreApplication.translate(
+            text = QCoreApplication.translate(
                 "Nugget", "Downloading… {0} of {1} MB").format(
-                    received // 1_000_000, max(total, received) // 1_000_000))
+                    received // 1_000_000, max(total, received) // 1_000_000)
         else:
-            dialog.setLabelText(QCoreApplication.translate(
-                "Nugget", "Downloading… {0} MB").format(received // 1_000_000))
+            text = QCoreApplication.translate(
+                "Nugget", "Downloading… {0} MB").format(received // 1_000_000)
+        if hasattr(dialog, "set_placeholder"):
+            dialog.set_placeholder(text)
+        else:
+            if total > 0:
+                dialog.setRange(0, total)
+                dialog.setValue(received)
+            dialog.setLabelText(text)
 
     def _cleanup_download(self, path: str):
         try:
@@ -626,11 +642,14 @@ class IOSMobileHelperPage(QmlPage):
 
     def _dismiss(self, dialog):
         if dialog is not None:
-            try:
-                dialog.reset()
-                dialog.deleteLater()
-            except RuntimeError:
-                pass
+            if hasattr(dialog, "hide_card"):
+                dialog.hide_card()
+            else:
+                try:
+                    dialog.reset()
+                    dialog.deleteLater()
+                except RuntimeError:
+                    pass
         return None
 
     # --- pairing file ---

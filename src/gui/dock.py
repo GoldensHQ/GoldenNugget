@@ -8,9 +8,10 @@ and keeps the small method surface the window and experience call.
 from __future__ import annotations
 
 import json
+import sys
 from pathlib import Path
 
-from PySide6.QtCore import QPointF, QRect, Slot
+from PySide6.QtCore import QCoreApplication, QPointF, QRect, Slot
 from PySide6.QtQuick import QQuickItem
 
 from src.gui.credits import TELEGRAM_LABEL, TELEGRAM_URL
@@ -18,6 +19,9 @@ from src.gui.ios.feature_icons import FEATURE_ICONS
 from src.gui.qml_support import QmlPage
 from src.gui.theme import ColorThemeManager
 from src.gui.theme.theme_manager import connect_visible_theme
+
+from src.gui.liquid.bottom_card import BottomCard
+from src.gui.liquid.test_menu import TestMenu
 
 #: The plug the device entry shows (same artwork the floating pill used).
 DEVICE_ICON = str(Path(__file__).resolve().parent / 'liquid' / 'assets' / 'usb.svg')
@@ -83,6 +87,16 @@ class DockController(QmlPage):
         window.ios_pages.currentChanged.connect(self.sync)
         connect_visible_theme(self)
 
+        # Bottom card: always mounted so in-app messages can slide it up.
+        self.bottom_card = BottomCard(window.ios_pages.qml_engine(), window)
+        window.ios_pages.mount_overlay(self.bottom_card.item)
+
+        # Test mode: mount the test menu as an overlay (above the dock) and
+        # replace the device drawer with it.
+        if "--test-mode" in sys.argv:
+            self.test_menu = TestMenu(window.ios_pages.qml_engine(), window)
+            window.ios_pages.mount_overlay(self.test_menu.item)
+
     # ---------- state ----------
 
     def _entry_icon(self, key: str) -> str:
@@ -135,6 +149,20 @@ class DockController(QmlPage):
         self.item.setProperty("deviceConnected", connected)
 
     def toggle_device_drawer(self) -> None:
+        if "--test-mode" in sys.argv:
+            test_menu = getattr(self, "test_menu", None)
+            if test_menu is not None:
+                if test_menu.is_visible():
+                    test_menu.hide_card()
+                else:
+                    test_menu.show_card(
+                        title=QCoreApplication.translate("TestMenu", "Test menu"),
+                        placeholder=QCoreApplication.translate(
+                            "TestMenu",
+                            "Тестовое меню вместо Device Picker. Выберите проверку ниже.",
+                        ),
+                    )
+                return
         liquid = getattr(self.window, 'liquid', None)
         if liquid is not None:
             liquid.device.toggle()

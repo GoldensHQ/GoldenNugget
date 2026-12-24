@@ -337,8 +337,23 @@ class LiquidExperience(QObject):
             self.peek.peek()
 
     def show_update(self):
-        notify('Update available','A new GoldenNugget version is available.',
-               self.home._show_update_info)
+        dock=getattr(self.window,'bottom_navigation',None)
+        card=getattr(dock,'bottom_card',None)
+        if card is None:
+            notify('Update available','A new GoldenNugget version is available.',
+                   self.home._show_update_info)
+            return
+
+        def _choice(index):
+            if index == 0:
+                self.home._show_update_info()
+
+        card.show_card(
+            title='Update available',
+            placeholder='A new GoldenNugget version is available.',
+            buttons=[{'label': 'Update'}, {'label': 'Later'}],
+            on_choice=_choice,
+        )
 
     def load_preset(self, name):
         import json

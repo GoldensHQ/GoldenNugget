@@ -519,30 +519,33 @@ class DeviceBarMixin(_WindowBase):
             # C++ object and crash through the handler.
             if not _shiboken_is_valid(self):
                 return
-            dialog = _show_message(
-                self,
+            dock = getattr(self, "bottom_navigation", None)
+            card = getattr(dock, "bottom_card", None)
+            if card is None:
+                return
+
+            def _choice(index):
+                if index == 2:
+                    self.settings.setValue("mobile_helper/promo_dismissed", True)
+                    self.settings.sync()
+                elif index == 0:
+                    self.show_ios_page(16)
+
+            card.show_card(
                 title=QCoreApplication.translate("Nugget", "GoldenNugget Mobile"),
-                text=QCoreApplication.translate(
+                placeholder=QCoreApplication.translate(
                     "Nugget",
                     "Did you know that GoldenNugget has a mobile version?\n\n"
                     "You can use it right on your iPhone without even touching "
                     "the PC."),
-                icon="info",
-                buttons=(
-                    (QCoreApplication.translate("Nugget", "Install"), False),
-                    (QCoreApplication.translate("Nugget", "Later"), False),
-                    (QCoreApplication.translate(
-                        "Nugget", "Don't show me this again"), False),
-                ),
-                default_index=0,
-                cancel_index=1,
+                buttons=[
+                    {"label": QCoreApplication.translate("Nugget", "Install")},
+                    {"label": QCoreApplication.translate("Nugget", "Later")},
+                    {"label": QCoreApplication.translate(
+                        "Nugget", "Don't show me this again")},
+                ],
+                on_choice=_choice,
             )
-            if dialog.choice == 2:
-                self.settings.setValue("mobile_helper/promo_dismissed", True)
-                self.settings.sync()
-                return
-            if dialog.choice == 0:
-                self.show_ios_page(16)
 
         # Let the shell finish re-drawing around the new device first; the
         # pop-up should feel like a nudge, not a race with the device pages.

@@ -5,7 +5,7 @@ import sys
 from typing import TYPE_CHECKING
 
 from PySide6 import QtCore, QtWidgets
-from PySide6.QtCore import QCoreApplication
+from PySide6.QtCore import QCoreApplication, QTimer
 
 try:
     from shiboken6 import isValid as _shiboken_is_valid
