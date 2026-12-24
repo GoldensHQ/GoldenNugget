@@ -161,10 +161,10 @@ Rectangle {
 
             Item { Layout.fillWidth: true }
 
-            Rectangle {
+            ActionSurface {
                 width: okLabel.implicitWidth + 36
                 height: 42
-                radius: 12
+                originalRadius: 12
                 color: okHover.containsMouse
                        ? themePalette.accentHover : themePalette.accent
 

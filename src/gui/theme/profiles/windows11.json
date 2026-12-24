@@ -1,0 +1,51 @@
+{
+  "name": "Windows 11",
+  "order": 40,
+  "match": [
+    "win32"
+  ],
+  "metrics": {
+    "card": 8,
+    "button": 4,
+    "small": 4,
+    "menu": 8,
+    "dock": 8,
+    "rowPadding": 12,
+    "gap": 4,
+    "toggleWidth": 40,
+    "toggleHeight": 20,
+    "knob": 12,
+    "toggleRadius": 10,
+    "outline": 1,
+    "indicator": "bar",
+    "surface": "raised",
+    "titleSize": 24,
+    "duration": 150
+  },
+  "light": {
+    "bg_primary": "#f3f3f3",
+    "bg_secondary": "#fbfbfb",
+    "bg_tertiary": "#e5e5e5",
+    "bg_input": "#ffffff",
+    "bg_elevated": "#f9f9f9",
+    "text_primary": "#1a1a1a",
+    "text_secondary": "#5d5d5d",
+    "border": "#dcdcdc",
+    "divider": "#e4e4e4",
+    "surface_hover": "#ededed",
+    "accent": "#005fb8"
+  },
+  "dark": {
+    "bg_primary": "#202020",
+    "bg_secondary": "#2b2b2b",
+    "bg_tertiary": "#414141",
+    "bg_input": "#323232",
+    "bg_elevated": "#2c2c2c",
+    "text_primary": "#ffffff",
+    "text_secondary": "#c8c8c8",
+    "border": "#454545",
+    "divider": "#393939",
+    "surface_hover": "#383838",
+    "accent": "#60cdff"
+  }
+}

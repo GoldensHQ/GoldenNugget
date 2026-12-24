@@ -25,12 +25,12 @@ Rectangle {
             wrapMode: Text.WordWrap
         }
 
-        Rectangle {
+        ActionSurface {
             visible: previewController.variantVisible
             Layout.alignment: Qt.AlignHCenter
             Layout.preferredWidth: variantLabel.implicitWidth + 32
             Layout.preferredHeight: 32
-            radius: 8
+            originalRadius: 8
             color: variantArea.containsMouse
                    ? themePalette.surfaceHover : themePalette.card
             border.width: 1
@@ -54,11 +54,11 @@ Rectangle {
             }
         }
 
-        Rectangle {
+        ActionSurface {
             Layout.alignment: Qt.AlignHCenter
             Layout.preferredWidth: closeLabel.implicitWidth + 32
             Layout.preferredHeight: 32
-            radius: 8
+            originalRadius: 8
             color: closeArea.containsMouse
                    ? themePalette.surfaceHover : themePalette.card
             border.width: 1

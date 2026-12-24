@@ -35,8 +35,20 @@ Item {
         NumberAnimation { duration: 150; easing.type: Easing.OutCubic }
     }
 
+    Rectangle {
+        anchors.fill: parent
+        anchors.margins: 3
+        visible: !themePalette.original
+        radius: themePalette.metrics.button
+        color: mouse.pressed ? themePalette.chip : root.hovered ? themePalette.surfaceHover : themePalette.card
+        border.width: themePalette.metrics.outline
+        border.color: root.hovered ? root.accent : themePalette.border
+        Behavior on color { ColorAnimation { duration: themePalette.metrics.duration } }
+    }
+
     Canvas {
         id: canvas
+        visible: themePalette.original
         anchors.fill: parent
 
         property real hover: root.hover
@@ -135,7 +147,7 @@ Item {
         id: content
         anchors.centerIn: parent
         spacing: 7
-        scale: 1 + 0.035 * root.hover - (mouse.pressed ? 0.025 : 0)
+        scale: themePalette.original ? 1 + 0.035 * root.hover - (mouse.pressed ? 0.025 : 0) : 1
         y: mouse.pressed ? 1 : 0
 
         Behavior on scale {
@@ -167,6 +179,7 @@ Item {
         enabled: root.enabled
         cursorShape: Qt.PointingHandCursor
         onPositionChanged: (event) => {
+            if (!themePalette.original) return
             root.pointerX = event.x
             root.pointerY = event.y
         }

@@ -46,7 +46,7 @@ Rectangle {
             onTextChanged: appListController.setFilter(text)
             background: Rectangle {
                 color: themePalette.input
-                radius: 10
+                radius: themePalette.original ? 10 : themePalette.metrics.small
                 border.width: 1
                 border.color: themePalette.border
             }
@@ -76,7 +76,7 @@ Rectangle {
         delegate: Rectangle {
             width: list.width
             height: 76
-            radius: 12
+            radius: themePalette.original ? 12 : themePalette.metrics.card
             color: list.currentIndex === index
                    ? themePalette.chip
                    : (rowHover.containsMouse
@@ -160,13 +160,13 @@ Rectangle {
         anchors.margins: 16
         height: 46
 
-        Rectangle {
+        ActionSurface {
             id: exportBtn
             anchors.left: parent.left
             anchors.verticalCenter: parent.verticalCenter
             width: exportLabel.implicitWidth + 32
             height: 42
-            radius: 12
+            originalRadius: 12
             enabled: appListController.canExport
             opacity: enabled ? 1.0 : 0.5
             color: exportHover.containsMouse
@@ -191,13 +191,13 @@ Rectangle {
             }
         }
 
-        Rectangle {
+        ActionSurface {
             id: closeBtn
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
             width: closeLabel.implicitWidth + 32
             height: 42
-            radius: 12
+            originalRadius: 12
             color: closeHover.containsMouse
                    ? themePalette.surfaceHover : themePalette.card
             border.width: 1
@@ -220,13 +220,13 @@ Rectangle {
             }
         }
 
-        Rectangle {
+        ActionSurface {
             anchors.right: closeBtn.left
             anchors.rightMargin: 8
             anchors.verticalCenter: parent.verticalCenter
             width: addLabel.implicitWidth + 32
             height: 42
-            radius: 12
+            originalRadius: 12
             enabled: list.currentIndex >= 0
             opacity: enabled ? 1.0 : 0.5
             color: addHover.containsMouse

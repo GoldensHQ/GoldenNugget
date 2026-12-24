@@ -35,7 +35,7 @@ Item {
             Layout.fillWidth: true
             visible: applyController.actionsVisible
             implicitHeight: applyColumn.implicitHeight + 24
-            radius: 16
+            radius: themePalette.original ? 16 : themePalette.metrics.card
             color: themePalette.card
             border.width: 1
             border.color: themePalette.border
@@ -58,11 +58,11 @@ Item {
                     wrapMode: Text.WordWrap
                 }
 
-                Rectangle {
+                ActionSurface {
                     id: applyButton
                     Layout.fillWidth: true
                     Layout.preferredHeight: 48
-                    radius: 14
+                    originalRadius: 14
                     enabled: !applyController.busy && applyController.connected
                     opacity: enabled ? 1.0 : 0.45
                     color: enabled
@@ -93,11 +93,11 @@ Item {
                     ToolTip.text: texts.applyTooltip
                 }
 
-                Rectangle {
+                ActionSurface {
                     id: previewButton
                     Layout.fillWidth: true
                     Layout.preferredHeight: 44
-                    radius: 12
+                    originalRadius: 12
                     color: previewHover.containsMouse
                            ? themePalette.surfaceHover : themePalette.elevated
                     border.width: 1
@@ -142,7 +142,7 @@ Item {
             Layout.fillWidth: true
             visible: applyController.actionsVisible
             implicitHeight: restoreColumn.implicitHeight + 24
-            radius: 16
+            radius: themePalette.original ? 16 : themePalette.metrics.card
             color: themePalette.card
             border.width: 1
             border.color: themePalette.border
@@ -165,11 +165,11 @@ Item {
                     wrapMode: Text.WordWrap
                 }
 
-                Rectangle {
+                ActionSurface {
                     id: restoreButton
                     Layout.fillWidth: true
                     Layout.preferredHeight: 48
-                    radius: 14
+                    originalRadius: 14
                     enabled: !applyController.busy && applyController.connected
                     opacity: enabled ? 1.0 : 0.45
                     color: enabled
@@ -204,11 +204,11 @@ Item {
         }
 
         // ----- Pause photo transfer (only while a media restore runs) -----
-        Rectangle {
+        ActionSurface {
             Layout.fillWidth: true
             visible: applyController.pauseVisible
             Layout.preferredHeight: 44
-            radius: 12
+            originalRadius: 12
             enabled: applyController.pauseEnabled
             opacity: enabled ? 1.0 : 0.6
             color: pauseHover.containsMouse && enabled

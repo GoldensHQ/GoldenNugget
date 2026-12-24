@@ -41,10 +41,10 @@ Item {
             }
 
             // Check Package…
-            Rectangle {
+            ActionSurface {
                 width: checkLabel.implicitWidth + 26
                 height: 34
-                radius: 10
+                originalRadius: 10
                 color: checkHover.containsMouse
                        ? themePalette.surfaceHover : themePalette.card
                 border.width: 1

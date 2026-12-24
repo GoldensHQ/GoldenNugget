@@ -61,7 +61,7 @@ Rectangle {
         Rectangle {
             Layout.fillWidth: true
             Layout.fillHeight: true
-            radius: 10
+            radius: themePalette.original ? 10 : themePalette.metrics.small
             color: themePalette.input
             border.width: 1
             border.color: themePalette.border
@@ -99,10 +99,10 @@ Rectangle {
 
             Item { Layout.fillWidth: true }
 
-            Rectangle {
+            ActionSurface {
                 Layout.preferredWidth: closeLabel.implicitWidth + 36
                 Layout.preferredHeight: 42
-                radius: 12
+                originalRadius: 12
                 enabled: depsController.closeEnabled
                 opacity: enabled ? 1.0 : 0.5
                 color: closeHover.containsMouse && enabled

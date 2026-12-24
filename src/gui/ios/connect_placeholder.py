@@ -3,6 +3,7 @@
 from PySide6.QtCore import Property, QCoreApplication, QLocale, QObject, Signal, Slot
 
 from src.gui.qml_support import QmlView
+from src.gui.theme import ColorThemeManager
 
 
 class _ConnectController(QObject):
@@ -76,6 +77,19 @@ class ConnectDevicePlaceholder(QmlView):
         )
         self.window = window
         self.setObjectName("iosContainer")
+        self._native_actions = None
+        ColorThemeManager.instance().theme_changed.connect(self._sync_actions)
+        self._sync_actions()
+
+    def _sync_actions(self):
+        native = ColorThemeManager.instance().native_windows
+        if native and self._native_actions is None:
+            from src.gui.theme.windows_native import ConnectionActions
+            self._native_actions = ConnectionActions(self, self._controller)
+        if self._native_actions is not None:
+            self._native_actions.setVisible(native)
+            self._native_actions.sync()
+        self.quick.rootObject().setProperty("nativeActions", native)
 
     def set_connection_action(self, action):
         """Kept for the device-refresh caller; the view never changes."""

@@ -24,7 +24,7 @@ Rectangle {
             Layout.fillWidth: true
             Layout.fillHeight: true
             color: themePalette.input
-            radius: 10
+            radius: themePalette.original ? 10 : themePalette.metrics.small
             border.width: 1
             border.color: themePalette.border
             clip: true
@@ -59,11 +59,11 @@ Rectangle {
             Layout.fillWidth: true
             spacing: 12
 
-            Rectangle {
+            ActionSurface {
                 id: saveButton
                 width: saveLabel.implicitWidth + 32
                 height: 42
-                radius: 12
+                originalRadius: 12
                 enabled: wallpaperValidationController.saveEnabled
                 opacity: saveButton.enabled ? 1.0 : 0.5
                 color: saveHover.containsMouse
@@ -91,11 +91,11 @@ Rectangle {
 
             Item { Layout.fillWidth: true }
 
-            Rectangle {
+            ActionSurface {
                 id: closeButton
                 width: closeLabel.implicitWidth + 32
                 height: 42
-                radius: 12
+                originalRadius: 12
                 enabled: wallpaperValidationController.closeEnabled
                 opacity: closeButton.enabled ? 1.0 : 0.5
                 color: closeHover.containsMouse

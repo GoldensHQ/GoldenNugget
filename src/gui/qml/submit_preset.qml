@@ -74,7 +74,7 @@ Rectangle {
                         onTextEdited: submitController.setName(text)
                         background: Rectangle {
                             color: themePalette.input
-                            radius: 10
+                            radius: themePalette.original ? 10 : themePalette.metrics.small
                             border.width: 1
                             border.color: nameField.activeFocus
                                           ? themePalette.accent : themePalette.border
@@ -105,7 +105,7 @@ Rectangle {
                         onTextEdited: submitController.setAuthor(text)
                         background: Rectangle {
                             color: themePalette.input
-                            radius: 10
+                            radius: themePalette.original ? 10 : themePalette.metrics.small
                             border.width: 1
                             border.color: authorField.activeFocus
                                           ? themePalette.accent : themePalette.border
@@ -134,7 +134,7 @@ Rectangle {
                 onTextChanged: submitController.setDescription(text)
                 background: Rectangle {
                     color: themePalette.input
-                    radius: 10
+                    radius: themePalette.original ? 10 : themePalette.metrics.small
                     border.width: 1
                     border.color: descriptionArea.activeFocus
                                   ? themePalette.accent : themePalette.border
@@ -167,7 +167,7 @@ Rectangle {
                         onTextEdited: submitController.setTags(text)
                         background: Rectangle {
                             color: themePalette.input
-                            radius: 10
+                            radius: themePalette.original ? 10 : themePalette.metrics.small
                             border.width: 1
                             border.color: tagsField.activeFocus
                                           ? themePalette.accent : themePalette.border
@@ -198,7 +198,7 @@ Rectangle {
                         onTextEdited: submitController.setIosMin(text)
                         background: Rectangle {
                             color: themePalette.input
-                            radius: 10
+                            radius: themePalette.original ? 10 : themePalette.metrics.small
                             border.width: 1
                             border.color: iosMinField.activeFocus
                                           ? themePalette.accent : themePalette.border
@@ -228,7 +228,7 @@ Rectangle {
                         onTextEdited: submitController.setIosMax(text)
                         background: Rectangle {
                             color: themePalette.input
-                            radius: 10
+                            radius: themePalette.original ? 10 : themePalette.metrics.small
                             border.width: 1
                             border.color: iosMaxField.activeFocus
                                           ? themePalette.accent : themePalette.border
@@ -261,7 +261,7 @@ Rectangle {
             Rectangle {
                 Layout.fillWidth: true
                 implicitHeight: riskBody.implicitHeight + 20
-                radius: 10
+                radius: themePalette.original ? 10 : themePalette.metrics.small
                 color: themePalette.card
                 border.width: 1
                 border.color: themePalette.border
@@ -333,10 +333,10 @@ Rectangle {
 
                 Item { Layout.fillWidth: true }
 
-                Rectangle {
+                ActionSurface {
                     Layout.preferredWidth: cancelLabel.implicitWidth + 40
                     Layout.preferredHeight: 44
-                    radius: 14
+                    originalRadius: 14
                     color: cancelHover.containsMouse
                            ? themePalette.surfaceHover : themePalette.card
                     border.width: 1
@@ -359,10 +359,10 @@ Rectangle {
                     }
                 }
 
-                Rectangle {
+                ActionSurface {
                     Layout.preferredWidth: submitLabel.implicitWidth + 40
                     Layout.preferredHeight: 44
-                    radius: 14
+                    originalRadius: 14
                     color: submitHover.containsMouse
                            ? themePalette.accentHover : themePalette.accent
 

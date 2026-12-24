@@ -97,6 +97,7 @@ Item {
             if (!hovered || !root.interactive || root.simpleGlass)
                 return
             var pos = hover.point.position
+            if (themePalette.metrics.surface !== "glass") return
             root.pointerX = Math.max(0, Math.min(1, pos.x / Math.max(1, root.width)))
             root.pointerY = Math.max(0, Math.min(1, pos.y / Math.max(1, root.height)))
         }
@@ -107,8 +108,30 @@ Item {
             hoverAmount = 0
     }
 
+    Rectangle {
+        id: desktopCard
+        visible: themePalette.metrics.surface !== "glass"
+        anchors.fill: parent
+        anchors.margins: 2
+        radius: themePalette.metrics.card
+        color: hover.hovered && root.interactive ? themePalette.surfaceHover : root.tint
+        border.width: themePalette.metrics.outline
+        border.color: hover.hovered ? themePalette.accent : themePalette.border
+        Behavior on color { ColorAnimation { duration: root.reduceMotion ? 0 : themePalette.metrics.duration } }
+        Rectangle {
+            width: parent.width
+            height: parent.height
+            z: -1
+            y: 1
+            radius: parent.radius
+            visible: themePalette.metrics.surface === "raised"
+            color: themePalette.divider
+        }
+    }
+
     Item {
         id: surface
+        visible: themePalette.metrics.surface === "glass"
         anchors.fill: parent
         anchors.margins: 2
 

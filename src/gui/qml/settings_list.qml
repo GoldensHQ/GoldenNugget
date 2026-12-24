@@ -2,7 +2,7 @@
 // themePalette / emptyHint / searchPlaceholder are context properties set by
 // src/gui/ios/settings_qml.py; settingsController answers the row actions.
 // Row kinds: 0 section, 1 switch, 2 action, 3 value, 4 combo, 5 accent,
-// 6 buttons, 7 list, 8 collapse, 9 note, 10 text field.
+// 6 buttons, 7 list, 8 collapse, 9 note, 10 text field, 11 appearance.
 
 import QtQuick
 import QtQuick.Controls 2.15
@@ -44,7 +44,7 @@ Item {
             Accessible.name: searchPlaceholder
             background: Rectangle {
                 color: themePalette.input
-                radius: 10
+                radius: themePalette.original ? 10 : themePalette.metrics.small
                 border.width: 1
                 border.color: searchField.activeFocus
                               ? themePalette.accent : themePalette.border
@@ -104,12 +104,19 @@ Item {
 
         delegate: Item {
             id: rowItem
-            width: ListView.view ? ListView.view.width : 0
-            height: rowType === 0
+            width: ListView.view ? Math.max(0, ListView.view.width - 12) : 0
+            height: rowType === 11 ? appearanceLoader.height + 8 : rowType === 0
                     ? headerBlock.height
                     : rowType === 9
                       ? noteText.implicitHeight + 12
-                      : card.height + 8
+                      : card.height + themePalette.metrics.gap
+
+            Loader {
+                id: appearanceLoader
+                width: parent.width
+                active: rowType === 11
+                sourceComponent: Component { AppearancePicker {} }
+            }
 
             // ----- section header -----
             Item {
@@ -153,16 +160,16 @@ Item {
             // ----- card (every other row) -----
             Rectangle {
                 id: card
-                visible: rowType !== 0 && rowType !== 9
+                visible: rowType !== 0 && rowType !== 9 && rowType !== 11
                 anchors.left: parent.left
                 anchors.right: parent.right
                 anchors.top: parent.top
-                height: cardColumn.implicitHeight + 24
-                radius: 14
+                height: cardColumn.implicitHeight + 2 * themePalette.metrics.rowPadding
+                radius: themePalette.metrics.card
                 color: themePalette.card
                 border.width: (rowType === 1 || rowType === 4 || rowType === 5)
-                              && rowChecked ? 1 : 0
-                border.color: themePalette.accent
+                              && rowChecked ? 1 : themePalette.metrics.outline
+                border.color: rowChecked ? themePalette.accent : themePalette.border
                 opacity: rowEnabled ? 1.0 : 0.55
 
                 MouseArea {
@@ -218,26 +225,11 @@ Item {
                             spacing: 8
 
                             // switch
-                            Rectangle {
+                            SwitchTrack {
                                 id: switchTrack
                                 visible: rowType === 1
-                                width: 44
-                                height: 26
-                                radius: 13
-                                color: rowChecked ? themePalette.accent : themePalette.track
+                                checked: rowChecked
                                 opacity: rowEnabled ? 1.0 : 0.4
-
-                                Rectangle {
-                                    width: 22
-                                    height: 22
-                                    radius: 11
-                                    y: 2
-                                    x: rowChecked ? 20 : 2
-                                    color: "#ffffff"
-                                    Behavior on x {
-                                        NumberAnimation { duration: 120; easing.type: Easing.OutCubic }
-                                    }
-                                }
                                 MouseArea {
                                     objectName: "settingsSwitch"
                                     anchors.fill: parent
@@ -254,7 +246,7 @@ Item {
                                 width: Math.min(220, Math.max(150,
                                                               comboText.implicitWidth + 36))
                                 height: 32
-                                radius: 8
+                                radius: themePalette.metrics.small
                                 color: themePalette.chip
 
                                 Text {
@@ -283,7 +275,10 @@ Item {
                                     anchors.fill: parent
                                     enabled: rowEnabled
                                     cursorShape: Qt.PointingHandCursor
-                                    onClicked: comboPopup.open()
+                                    onClicked: {
+                                        if (!settingsController.openOptionMenu(rowKey))
+                                            comboPopup.open()
+                                    }
                                 }
 
                                 Popup {
@@ -300,7 +295,7 @@ Item {
                                         color: themePalette.card
                                         border.width: 1
                                         border.color: themePalette.border
-                                        radius: 10
+                                        radius: themePalette.original ? 10 : themePalette.metrics.small
                                     }
                                     contentItem: ListView {
                                         id: comboList
@@ -444,10 +439,10 @@ Item {
                         spacing: 8
                         Repeater {
                             model: rowButtons
-                            delegate: Rectangle {
+                            delegate: ActionSurface {
                                 width: buttonText.implicitWidth + 24
                                 height: 30
-                                radius: 8
+                                originalRadius: 8
                                 color: themePalette.chip
                                 opacity: rowEnabled ? 1.0 : 0.5
                                 Text {
@@ -472,7 +467,7 @@ Item {
                         visible: rowType === 10
                         width: parent.width
                         height: 36
-                        radius: 8
+                        radius: themePalette.metrics.small
                         color: themePalette.chip
                         TextInput {
                             id: textInput

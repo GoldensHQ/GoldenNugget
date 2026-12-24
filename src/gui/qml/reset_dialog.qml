@@ -60,12 +60,12 @@ Rectangle {
 
                 Repeater {
                     model: resetController.pages
-                    delegate: Rectangle {
+                    delegate: ActionSurface {
                         id: pageRow
                         required property var modelData
                         Layout.fillWidth: true
                         Layout.preferredHeight: 60
-                        radius: 12
+                        originalRadius: 12
                         color: modelData.selected
                                ? themePalette.chip
                                : (rowHover.containsMouse
@@ -104,10 +104,10 @@ Rectangle {
             Layout.fillWidth: true
             spacing: 12
 
-            Rectangle {
+            ActionSurface {
                 width: cancelLabel.implicitWidth + 36
                 height: 48
-                radius: 14
+                originalRadius: 14
                 color: cancelHover.containsMouse
                        ? themePalette.surfaceHover : themePalette.card
                 border.width: 1
@@ -132,11 +132,11 @@ Rectangle {
 
             Item { Layout.fillWidth: true }
 
-            Rectangle {
+            ActionSurface {
                 id: restoreButton
                 width: restoreLabel.implicitWidth + 36
                 height: 48
-                radius: 14
+                originalRadius: 14
                 enabled: resetController.canRestore
                 opacity: enabled ? 1.0 : 0.5
                 color: !enabled

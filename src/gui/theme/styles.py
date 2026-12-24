@@ -22,10 +22,10 @@ Usage::
 # liquid CTAs lost their painted surface). The only application-wide button
 # rule set is the scoped ``message_box`` one below, for the QMessageBox that
 # Qt builds internally.
-BUTTON_RADIUS = 14
+BUTTON_RADIUS = "{button_radius}"
 BUTTON_FONT_SIZE = 15
 BUTTON_PADDING = "9px 18px"
-MINI_BUTTON_RADIUS = 8
+MINI_BUTTON_RADIUS = "{mini_radius}"
 MINI_BUTTON_FONT_SIZE = 13
 MINI_BUTTON_PADDING = "5px 12px"
 
@@ -287,7 +287,7 @@ STYLES = {
     "card": """
         LiquidCard {{
             background-color: {bg_secondary};
-            border-radius: 14px;
+            border-radius: {card_radius}px;
             border: 1px solid {border};
         }}
         LiquidCard QLabel {{ background-color: transparent; }}
@@ -297,7 +297,7 @@ STYLES = {
         QWidget#iosNavBar {{
             background-color: {bg_secondary};
             border: 1px solid {divider};
-            border-radius: 14px;
+            border-radius: {card_radius}px;
         }}
     """,
 
@@ -346,7 +346,7 @@ STYLES = {
     "settings_row": """
         QPushButton {{
             background-color: {bg_secondary};
-            border-radius: 14px;
+            border-radius: {card_radius}px;
             color: {text_primary};
             font-size: 15px;
             text-align: left;
@@ -367,7 +367,7 @@ STYLES = {
         QPushButton {{
             background-color: {bg_secondary};
             border: 1px solid {border};
-            border-radius: 14px;
+            border-radius: {card_radius}px;
             color: {text_primary};
             text-align: left;
             font-size: 15px;
@@ -431,7 +431,7 @@ STYLES = {
             QLabel#supportTitle {{ color: {text_primary}; background: transparent; font-size: 19px; font-weight: 600; }}
             QLabel#supportMuted {{ color: {text_secondary}; background: transparent; font-size: 12px; }}
             QLabel#supportCredit {{ color: {text_primary}; background: transparent; font-size: 13px; }}
-            QToolButton#supportLink {{ background: {bg_tertiary}; border: 1px solid {border}; border-radius: 14px; }}
+            QToolButton#supportLink {{ background: {bg_tertiary}; border: 1px solid {border}; border-radius: {card_radius}px; }}
             QToolButton#supportLink:hover {{ border-color: {accent}; background: {surface_hover}; }}
             QWidget#supportProfile {{ background: transparent; border: none; }}
             QToolButton#supportAvatar {{ background: transparent; border: none; padding: 2px; }}
@@ -735,7 +735,7 @@ STYLES = {
     "home_tile": """
         LiquidCard {{
             background-color: {bg_tertiary};
-            border-radius: 14px;
+            border-radius: {card_radius}px;
             border: 1px solid transparent;
         }}
         LiquidCard QLabel {{ background-color: transparent; }}

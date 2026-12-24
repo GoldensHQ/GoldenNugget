@@ -53,7 +53,7 @@ Rectangle {
                 Layout.fillWidth: true
                 Layout.topMargin: 4
                 height: autosaveRow.implicitHeight + 20
-                radius: 14
+                radius: themePalette.metrics.card
                 color: themePalette.card
                 border.width: 1
                 border.color: themePalette.border
@@ -107,7 +107,7 @@ Rectangle {
             Rectangle {
                 Layout.fillWidth: true
                 height: catalogRow.implicitHeight + 20
-                radius: 14
+                radius: themePalette.metrics.card
                 color: themePalette.card
                 border.width: 1
                 border.color: themePalette.border
@@ -129,10 +129,10 @@ Rectangle {
                         wrapMode: Text.WordWrap
                     }
 
-                    Rectangle {
+                    ActionSurface {
                         Layout.preferredHeight: 32
                         Layout.preferredWidth: browseLabel.implicitWidth + 24
-                        radius: 8
+                        originalRadius: 8
                         color: browseHover.containsMouse
                                ? themePalette.surfaceHover : themePalette.chip
                         border.width: 1
@@ -161,7 +161,7 @@ Rectangle {
             Rectangle {
                 Layout.fillWidth: true
                 height: editorColumn.implicitHeight + 24
-                radius: 14
+                radius: themePalette.metrics.card
                 color: themePalette.card
                 border.width: 1
                 border.color: themePalette.border
@@ -192,7 +192,7 @@ Rectangle {
                             onTextEdited: presetController.setDraftName(text)
                             background: Rectangle {
                                 color: themePalette.input
-                                radius: 10
+                                radius: themePalette.original ? 10 : themePalette.metrics.small
                                 border.width: 1
                                 border.color: nameField.activeFocus
                                               ? themePalette.accent : themePalette.border
@@ -212,7 +212,7 @@ Rectangle {
                             onTextEdited: presetController.setDraftDescription(text)
                             background: Rectangle {
                                 color: themePalette.input
-                                radius: 10
+                                radius: themePalette.original ? 10 : themePalette.metrics.small
                                 border.width: 1
                                 border.color: descriptionField.activeFocus
                                               ? themePalette.accent : themePalette.border
@@ -228,10 +228,10 @@ Rectangle {
                         }
                     }
 
-                    Rectangle {
+                    ActionSurface {
                         Layout.fillWidth: true
                         Layout.preferredHeight: 48
-                        radius: 14
+                        originalRadius: 14
                         color: saveHover.containsMouse
                                ? themePalette.accentHover : themePalette.accent
 
@@ -276,10 +276,10 @@ Rectangle {
                         { label: texts.refresh, action: "refresh", danger: false }
                     ]
 
-                    delegate: Rectangle {
+                    delegate: ActionSurface {
                         Layout.preferredHeight: 32
                         Layout.preferredWidth: rowLabel.implicitWidth + 24
-                        radius: 8
+                        originalRadius: 8
                         color: rowHover.containsMouse
                                ? themePalette.surfaceHover : themePalette.chip
                         border.width: 1
@@ -320,10 +320,10 @@ Rectangle {
                         { label: texts.submitCatalog, action: "submitToCatalog" }
                     ]
 
-                    delegate: Rectangle {
+                    delegate: ActionSurface {
                         Layout.preferredHeight: 32
                         Layout.preferredWidth: xferLabel.implicitWidth + 24
-                        radius: 8
+                        originalRadius: 8
                         color: xferHover.containsMouse
                                ? themePalette.surfaceHover : themePalette.chip
                         border.width: 1
@@ -357,7 +357,7 @@ Rectangle {
                 delegate: Rectangle {
                     Layout.fillWidth: true
                     Layout.preferredHeight: rowColumn.implicitHeight + 16
-                    radius: 8
+                    radius: themePalette.metrics.small
                     color: presetController.selectedIndex === index
                            ? themePalette.surfaceHover : themePalette.input
                     border.width: 1

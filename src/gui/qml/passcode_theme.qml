@@ -10,14 +10,14 @@ Rectangle {
     id: root
     color: themePalette.bg
 
-    component ActionButton: Rectangle {
+    component ActionButton: ActionSurface {
         id: button
         property string label
         property bool primary: false
         property bool enabled: true
         signal clicked()
         implicitHeight: 44
-        radius: 12
+        originalRadius: 12
         opacity: button.enabled ? 1 : 0.45
         color: button.primary ? themePalette.accent : themePalette.card
         border.width: button.primary ? 0 : 1
@@ -89,7 +89,7 @@ Rectangle {
                 Layout.leftMargin: 18
                 Layout.rightMargin: 18
                 implicitHeight: themeColumn.implicitHeight + 28
-                radius: 14
+                radius: themePalette.metrics.card
                 color: themePalette.card
                 border.width: 1
                 border.color: themePalette.border
@@ -219,7 +219,7 @@ Rectangle {
                 Layout.rightMargin: 18
                 visible: passcodeController.statusVisible
                 implicitHeight: statusText.implicitHeight + 24
-                radius: 12
+                radius: themePalette.original ? 12 : themePalette.metrics.card
                 color: themePalette.card
                 border.width: 1
                 border.color: passcodeController.statusKind === "error"

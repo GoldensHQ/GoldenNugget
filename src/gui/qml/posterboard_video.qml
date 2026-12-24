@@ -76,10 +76,10 @@ Flickable {
                 font.pixelSize: 14
                 Layout.preferredWidth: 90
             }
-            Rectangle {
+            ActionSurface {
                 Layout.fillWidth: true
                 height: 40
-                radius: 10
+                originalRadius: 10
                 color: thumbHover.containsMouse
                        ? themePalette.surfaceHover : themePalette.card
                 border.width: 1
@@ -115,10 +115,10 @@ Flickable {
                 font.pixelSize: 14
                 Layout.preferredWidth: 90
             }
-            Rectangle {
+            ActionSurface {
                 Layout.fillWidth: true
                 height: 40
-                radius: 10
+                originalRadius: 10
                 color: videoHover.containsMouse
                        ? themePalette.surfaceHover : themePalette.card
                 border.width: 1
@@ -192,11 +192,11 @@ Flickable {
             Item { Layout.fillWidth: true }
         }
 
-        Rectangle {
+        ActionSurface {
             Layout.fillWidth: true
             Layout.topMargin: 4
             height: 44
-            radius: 12
+            originalRadius: 12
             color: exportHover.containsMouse
                    ? themePalette.accentHover : themePalette.accent
 
@@ -220,10 +220,10 @@ Flickable {
             Layout.fillWidth: true
             spacing: 8
 
-            Rectangle {
+            ActionSurface {
                 Layout.fillWidth: true
                 height: 40
-                radius: 10
+                originalRadius: 10
                 color: discoverHover.containsMouse
                        ? themePalette.surfaceHover : themePalette.card
                 border.width: 1
@@ -244,10 +244,10 @@ Flickable {
                     onClicked: videoController.discover()
                 }
             }
-            Rectangle {
+            ActionSurface {
                 width: 90
                 height: 40
-                radius: 10
+                originalRadius: 10
                 color: helpHover.containsMouse
                        ? themePalette.surfaceHover : themePalette.card
                 border.width: 1

@@ -47,7 +47,7 @@ Rectangle {
             Rectangle {
                 width: parent.width
                 implicitHeight: body.implicitHeight + 32
-                radius: 16
+                radius: themePalette.original ? 16 : themePalette.metrics.card
                 color: themePalette.card
                 border.width: 1
                 border.color: themePalette.border
@@ -103,11 +103,11 @@ Rectangle {
             }
         }
 
-        Rectangle {
+        ActionSurface {
             id: continueButton
             Layout.fillWidth: true
             Layout.preferredHeight: 48
-            radius: 14
+            originalRadius: 14
             color: continueArea.containsMouse
                    ? themePalette.accentHover : themePalette.accent
 

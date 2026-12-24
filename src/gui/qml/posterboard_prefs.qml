@@ -31,7 +31,7 @@ Item {
                 font.pixelSize: 13
                 background: Rectangle {
                     color: themePalette.input
-                    radius: 10
+                    radius: themePalette.original ? 10 : themePalette.metrics.small
                 }
                 onTextChanged: prefsController.applyFilter(text, filter.currentMode)
             }

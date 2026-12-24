@@ -38,8 +38,12 @@ def qml_url(name: str) -> QUrl:
 
 def theme_palette() -> dict:
     """Colour slots shared by every QML view."""
-    colors = ColorThemeManager.instance().colors
+    manager = ColorThemeManager.instance()
+    colors = manager.colors
     return {
+        "metrics": manager.profile.metrics,
+        "original": manager.profile.key == "default",
+        "dark": manager.dark,
         "bg": colors.bg_primary,
         "elevated": colors.bg_elevated,
         "card": colors.bg_secondary,
@@ -194,6 +198,7 @@ class QmlView(QWidget):
             self.set_property(key, value)
         self.quick.setSource(qml_url(qml_name))
         layout.addWidget(self.quick)
+        ColorThemeManager.instance().theme_changed.connect(self.apply_theme)
         self.apply_theme()
 
     def _palette(self) -> dict:
@@ -265,6 +270,7 @@ class QmlPage(QObject):
         self._accessible_name = ""
         self._tooltip = ""
         self._applied_theme_revision = -1
+        ColorThemeManager.instance().theme_changed.connect(self.apply_theme)
         self.apply_theme()
 
     # ---------- context / theme ----------
@@ -405,6 +411,7 @@ class QmlDialog(QDialog):
             self.set_property(key, value)
         self.quick.setSource(qml_url(qml_name))
         layout.addWidget(self.quick)
+        ColorThemeManager.instance().theme_changed.connect(self.apply_theme)
         self.apply_theme()
         if size is not None:
             self.resize(*size)
@@ -466,6 +473,7 @@ class QmlWindow(QQuickView):
         for key, value in (properties or {}).items():
             self.set_property(key, value)
         self.setSource(qml_url(qml_name))
+        ColorThemeManager.instance().theme_changed.connect(self.apply_theme)
         self.apply_theme()
         if size is not None:
             self.resize(*size)

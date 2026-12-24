@@ -6,7 +6,7 @@ import QtQuick.Layouts
 
 Rectangle {
     id: root
-    radius: 16
+    radius: themePalette.original ? 16 : themePalette.metrics.card
     color: themePalette.card
     border.width: 1
     border.color: themePalette.warning
@@ -58,12 +58,12 @@ Rectangle {
             }
         }
 
-        Rectangle {
+        ActionSurface {
             id: cancelButton
             Layout.alignment: Qt.AlignVCenter
             Layout.preferredWidth: cancelLabel.implicitWidth + 28
             Layout.preferredHeight: 40
-            radius: 12
+            originalRadius: 12
             color: cancelArea.containsMouse && findMyController.cancelEnabled
                    ? themePalette.surfaceHover : themePalette.elevated
             border.width: 1

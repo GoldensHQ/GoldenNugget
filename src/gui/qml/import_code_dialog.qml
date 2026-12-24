@@ -58,7 +58,7 @@ Rectangle {
             onTextChanged: importController.codeEdited(text)
             background: Rectangle {
                 color: themePalette.input
-                radius: 10
+                radius: themePalette.original ? 10 : themePalette.metrics.small
                 border.width: 1
                 border.color: themePalette.border
             }
@@ -68,10 +68,10 @@ Rectangle {
             Layout.fillWidth: true
             spacing: 12
 
-            Rectangle {
+            ActionSurface {
                 Layout.preferredWidth: pasteLabel.implicitWidth + 32
                 Layout.preferredHeight: 42
-                radius: 12
+                originalRadius: 12
                 color: pasteHover.containsMouse
                        ? themePalette.surfaceHover : themePalette.card
                 border.width: 1
@@ -94,10 +94,10 @@ Rectangle {
                 }
             }
 
-            Rectangle {
+            ActionSurface {
                 Layout.preferredWidth: openLabel.implicitWidth + 32
                 Layout.preferredHeight: 42
-                radius: 12
+                originalRadius: 12
                 color: openHover.containsMouse
                        ? themePalette.surfaceHover : themePalette.card
                 border.width: 1
@@ -138,7 +138,7 @@ Rectangle {
             visible: importController.hasData
             Layout.fillWidth: true
             implicitHeight: riskBody.implicitHeight + 20
-            radius: 10
+            radius: themePalette.original ? 10 : themePalette.metrics.small
             color: themePalette.card
             border.width: 1
             border.color: themePalette.border
@@ -207,7 +207,7 @@ Rectangle {
             onTextChanged: importController.nameEdited(text)
             background: Rectangle {
                 color: themePalette.input
-                radius: 10
+                radius: themePalette.original ? 10 : themePalette.metrics.small
                 border.width: 1
                 border.color: themePalette.border
             }
@@ -219,10 +219,10 @@ Rectangle {
             Layout.fillWidth: true
             spacing: 12
 
-            Rectangle {
+            ActionSurface {
                 Layout.fillWidth: true
                 Layout.preferredHeight: 44
-                radius: 12
+                originalRadius: 12
                 color: cancelHover.containsMouse
                        ? themePalette.surfaceHover : themePalette.card
                 border.width: 1
@@ -244,10 +244,10 @@ Rectangle {
                 }
             }
 
-            Rectangle {
+            ActionSurface {
                 Layout.fillWidth: true
                 Layout.preferredHeight: 44
-                radius: 12
+                originalRadius: 12
                 enabled: importController.hasData
                 opacity: enabled ? 1.0 : 0.5
                 color: previewHover.containsMouse && enabled
@@ -271,10 +271,10 @@ Rectangle {
                 }
             }
 
-            Rectangle {
+            ActionSurface {
                 Layout.fillWidth: true
                 Layout.preferredHeight: 44
-                radius: 12
+                originalRadius: 12
                 enabled: importController.hasData
                 opacity: enabled ? 1.0 : 0.5
                 color: importHover.containsMouse && enabled

@@ -35,7 +35,7 @@ Rectangle {
             Layout.fillWidth: true
             background: Rectangle {
                 color: themePalette.input
-                radius: 10
+                radius: themePalette.original ? 10 : themePalette.metrics.small
             }
         }
 
@@ -57,7 +57,7 @@ Rectangle {
             Layout.fillWidth: true
             background: Rectangle {
                 color: themePalette.input
-                radius: 10
+                radius: themePalette.original ? 10 : themePalette.metrics.small
             }
         }
 
@@ -81,10 +81,10 @@ Rectangle {
                 font.pixelSize: 13
             }
 
-            Rectangle {
+            ActionSurface {
                 Layout.fillWidth: true
                 height: 40
-                radius: 10
+                originalRadius: 10
                 color: pickHover.containsMouse
                        ? themePalette.surfaceHover : themePalette.card
                 border.width: 1
@@ -130,10 +130,10 @@ Rectangle {
 
             Item { Layout.fillWidth: true }
 
-            Rectangle {
+            ActionSurface {
                 width: cancelLabel.implicitWidth + 32
                 height: 40
-                radius: 12
+                originalRadius: 12
                 color: cancelHover.containsMouse
                        ? themePalette.surfaceHover : themePalette.card
                 border.width: 1
@@ -156,10 +156,10 @@ Rectangle {
                 }
             }
 
-            Rectangle {
+            ActionSurface {
                 width: acceptLabel.implicitWidth + 32
                 height: 40
-                radius: 12
+                originalRadius: 12
                 color: acceptHover.containsMouse
                        ? themePalette.accentHover : themePalette.accent
 

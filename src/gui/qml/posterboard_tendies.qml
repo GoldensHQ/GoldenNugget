@@ -39,7 +39,7 @@ Item {
                 y: 8
                 width: parent.width - 16
                 height: 88
-                radius: 14
+                radius: themePalette.metrics.card
                 color: downloadHover.hovered ? themePalette.surfaceHover
                                              : themePalette.card
                 border.width: 1
@@ -118,7 +118,7 @@ Item {
                 y: 8
                 width: parent.width - 16
                 height: 88
-                radius: 14
+                radius: themePalette.metrics.card
                 color: importHover.hovered ? themePalette.surfaceHover
                                            : themePalette.card
                 border.width: 1
@@ -135,7 +135,7 @@ Item {
                     Rectangle {
                         width: 48
                         height: 48
-                        radius: 12
+                        radius: themePalette.original ? 12 : themePalette.metrics.card
                         color: themePalette.chip
                         border.width: 2
                         border.color: themePalette.border
@@ -199,7 +199,7 @@ Item {
                 x: 8
                 width: parent.width - 16
                 height: Math.max(72, cardRow.implicitHeight + 16)
-                radius: 14
+                radius: themePalette.metrics.card
                 color: hover.hovered ? themePalette.surfaceHover : themePalette.card
                 border.width: 1
                 border.color: themePalette.border
@@ -282,29 +282,10 @@ Item {
                                 font.pixelSize: 12
                                 anchors.verticalCenter: parent.verticalCenter
                             }
-                            Rectangle {
+                            SwitchTrack {
                                 id: convertSwitch
-                                width: 44
-                                height: 26
-                                radius: 13
+                                checked: rowConvertChecked
                                 anchors.verticalCenter: parent.verticalCenter
-                                color: rowConvertChecked ? themePalette.accent
-                                                         : themePalette.track
-
-                                Rectangle {
-                                    width: 22
-                                    height: 22
-                                    radius: 11
-                                    y: 2
-                                    x: rowConvertChecked ? 20 : 2
-                                    color: "#ffffff"
-                                    Behavior on x {
-                                        NumberAnimation {
-                                            duration: 120
-                                            easing.type: Easing.OutCubic
-                                        }
-                                    }
-                                }
                                 MouseArea {
                                     anchors.fill: parent
                                     cursorShape: Qt.PointingHandCursor
@@ -313,11 +294,11 @@ Item {
                             }
                         }
 
-                        Rectangle {
+                        ActionSurface {
                             id: checkButton
                             width: checkText.implicitWidth + 20
                             height: 32
-                            radius: 8
+                            originalRadius: 8
                             color: checkArea.hovered ? themePalette.surfaceHover
                                                      : themePalette.chip
                             anchors.verticalCenter: parent.verticalCenter
@@ -346,7 +327,7 @@ Item {
 
                             Rectangle {
                                 anchors.fill: parent
-                                radius: 10
+                                radius: themePalette.original ? 10 : themePalette.metrics.small
                                 color: previewArea.hovered ? themePalette.surfaceHover
                                                            : themePalette.chip
                             }
@@ -376,7 +357,7 @@ Item {
 
                             Rectangle {
                                 anchors.fill: parent
-                                radius: 10
+                                radius: themePalette.original ? 10 : themePalette.metrics.small
                                 color: deleteArea.hovered ? themePalette.error
                                                           : themePalette.chip
                             }

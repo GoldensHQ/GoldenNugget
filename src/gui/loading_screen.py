@@ -397,7 +397,12 @@ class LoadingOverlay(QmlView):
 
 def attach_loading_overlay(window: QWidget, stage: str = "") -> LoadingOverlay:
     """Cover ``window`` with the loading phase and return the overlay."""
+    from src.gui.theme import ColorThemeManager
+
     overlay = LoadingOverlay(window, stage)
+    if ColorThemeManager.instance().native_windows:
+        # Keep the startup input shield above native child HWNDs as well.
+        overlay.setAttribute(Qt.WidgetAttribute.WA_NativeWindow)
     overlay.show()
     overlay.raise_()
     return overlay

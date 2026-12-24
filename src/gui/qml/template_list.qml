@@ -81,14 +81,14 @@ Item {
             }
 
             // ----- import button (action) -----
-            Rectangle {
+            ActionSurface {
                 id: importButton
                 objectName: "templateImport"
                 visible: rowType === 0
                 x: 4
                 width: parent.width - 8
                 height: 46
-                radius: 14
+                originalRadius: 14
                 color: themePalette.accent
 
                 Text {
@@ -113,7 +113,7 @@ Item {
                 x: 4
                 width: parent.width - 8
                 height: 88
-                radius: 14
+                radius: themePalette.metrics.card
                 color: themePalette.card
                 border.width: 1
                 border.color: themePalette.border
@@ -179,7 +179,7 @@ Item {
                 x: 4
                 width: parent.width - 8
                 height: headerColumn.implicitHeight + 24
-                radius: 14
+                radius: themePalette.metrics.card
                 color: themePalette.card
                 border.width: 1
                 border.color: themePalette.border
@@ -400,7 +400,7 @@ Item {
                 x: 4 + rowIndent
                 width: parent.width - 8 - rowIndent
                 height: cardColumn.implicitHeight + 22
-                radius: 14
+                radius: themePalette.metrics.card
                 color: themePalette.card
                 border.width: 1
                 border.color: themePalette.border
@@ -441,26 +441,11 @@ Item {
                             spacing: 8
 
                             // switch (plain option / community tweak)
-                            Rectangle {
+                            SwitchTrack {
                                 id: switchTrack
                                 visible: rowType === 7 || rowType === 14
-                                width: 44
-                                height: 26
-                                radius: 13
+                                checked: rowItem.localChecked
                                 anchors.verticalCenter: parent.verticalCenter
-                                color: rowItem.localChecked
-                                       ? themePalette.accent : themePalette.track
-                                Rectangle {
-                                    width: 22
-                                    height: 22
-                                    radius: 11
-                                    y: 2
-                                    x: rowItem.localChecked ? 20 : 2
-                                    color: "#ffffff"
-                                    Behavior on x {
-                                        NumberAnimation { duration: 120; easing.type: Easing.OutCubic }
-                                    }
-                                }
                                 MouseArea {
                                     objectName: "templateSwitch"
                                     anchors.fill: parent
@@ -490,7 +475,7 @@ Item {
                                 width: Math.min(220, Math.max(120,
                                                               comboText.implicitWidth + 36))
                                 height: 30
-                                radius: 8
+                                radius: themePalette.metrics.small
                                 color: themePalette.chip
                                 Text {
                                     id: comboText
@@ -533,7 +518,7 @@ Item {
                                         color: themePalette.card
                                         border.width: 1
                                         border.color: themePalette.border
-                                        radius: 10
+                                        radius: themePalette.original ? 10 : themePalette.metrics.small
                                     }
                                     contentItem: ListView {
                                         id: comboList
@@ -600,12 +585,12 @@ Item {
                             }
 
                             // file import / remove
-                            Rectangle {
+                            ActionSurface {
                                 visible: rowType === 12
                                 anchors.verticalCenter: parent.verticalCenter
                                 width: fileButtonLabel.implicitWidth + 24
                                 height: 30
-                                radius: 8
+                                originalRadius: 8
                                 color: themePalette.chip
                                 Text {
                                     id: fileButtonLabel
@@ -630,7 +615,7 @@ Item {
                         visible: rowType === 6
                         width: parent.width
                         height: 36
-                        radius: 8
+                        radius: themePalette.metrics.small
                         color: themePalette.chip
                         TextInput {
                             id: cardInput

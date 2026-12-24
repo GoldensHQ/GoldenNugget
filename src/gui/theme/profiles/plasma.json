@@ -1,0 +1,52 @@
+{
+  "name": "KDE Plasma",
+  "order": 20,
+  "match": [
+    "kde",
+    "plasma"
+  ],
+  "metrics": {
+    "card": 5,
+    "button": 4,
+    "small": 3,
+    "menu": 5,
+    "dock": 6,
+    "rowPadding": 8,
+    "gap": 3,
+    "toggleWidth": 40,
+    "toggleHeight": 22,
+    "knob": 16,
+    "toggleRadius": 5,
+    "outline": 1,
+    "indicator": "frame",
+    "surface": "flat",
+    "titleSize": 19,
+    "duration": 120
+  },
+  "light": {
+    "bg_primary": "#eff0f1",
+    "bg_secondary": "#fcfcfc",
+    "bg_tertiary": "#e3e5e7",
+    "bg_input": "#ffffff",
+    "bg_elevated": "#f7f7f7",
+    "text_primary": "#232629",
+    "text_secondary": "#535e66",
+    "border": "#b8bec3",
+    "divider": "#cdd1d4",
+    "surface_hover": "#dcecf6",
+    "accent": "#006bab"
+  },
+  "dark": {
+    "bg_primary": "#1b1e20",
+    "bg_secondary": "#2a2e32",
+    "bg_tertiary": "#42494f",
+    "bg_input": "#232629",
+    "bg_elevated": "#31363b",
+    "text_primary": "#eff0f1",
+    "text_secondary": "#bbc3ca",
+    "border": "#555e65",
+    "divider": "#42484e",
+    "surface_hover": "#354e60",
+    "accent": "#63bbef"
+  }
+}

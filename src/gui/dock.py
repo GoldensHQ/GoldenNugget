@@ -20,7 +20,11 @@ from src.gui.theme import ColorThemeManager
 from src.gui.theme.theme_manager import connect_visible_theme
 
 #: The plug the device entry shows (same artwork the floating pill used).
-DEVICE_ICON = str(Path(__file__).resolve().parent / 'liquid' / 'assets' / 'usb.svg')
+_USB_ICON = Path(__file__).resolve().parent / 'liquid' / 'assets' / 'usb.svg'
+if not _USB_ICON.is_file():
+    # Windows checkouts may materialize the liquid symlink as a text file.
+    _USB_ICON = Path(__file__).resolve().parents[2] / 'awesomeui' / 'liquid' / 'assets' / 'usb.svg'
+DEVICE_ICON = str(_USB_ICON)
 
 ENTRIES = {
     'tweaks': ('Tweaks', 'toggles', 1),
@@ -56,6 +60,7 @@ class DockController(QmlPage):
 
     def __init__(self, window, parent=None):
         self.window = window
+        self._native_bar = None
         self._popup_visible = False
         self._popup_items: list = []
         self._popup_title = ""
@@ -97,6 +102,7 @@ class DockController(QmlPage):
         self._sync()
         window.ios_pages.currentChanged.connect(self.sync)
         connect_visible_theme(self)
+        ColorThemeManager.instance().theme_changed.connect(self._sync_backend)
 
     # ---------- state ----------
 
@@ -120,11 +126,30 @@ class DockController(QmlPage):
             })
         return items
 
+    def _sync_backend(self):
+        native = ColorThemeManager.instance().native_windows and self._expanded
+        if native:
+            from src.gui.theme.windows_native import CommandBar
+            if self._native_bar is None:
+                self._native_bar = CommandBar(self)
+            self.hide_popup()
+            self._native_bar.sync()
+            for button in self._native_bar.buttons:
+                button.retheme()
+        elif self._native_bar is not None:
+            self._native_bar.hide()
+        self.item.setVisible(not native)
+
     def _sync(self) -> None:
         self.item.setProperty("items", self._items())
         self.item.setProperty("edge", self.edge)
         self.item.setProperty("vertical", self.edge in ('left', 'right'))
         self.item.setProperty("expanded", self._expanded)
+        if self._expanded and ColorThemeManager.instance().native_windows:
+            if self._native_bar is None:
+                self._sync_backend()
+            else:
+                self._native_bar.sync()
 
     def sync(self, *_args) -> None:
         self._sync()
@@ -148,6 +173,8 @@ class DockController(QmlPage):
         self._device_connected = connected
         self.item.setProperty("deviceLabel", label)
         self.item.setProperty("deviceConnected", connected)
+        if self._native_bar and not self._native_bar.isHidden():
+            self._native_bar.sync()
 
     def toggle_device_drawer(self) -> None:
         liquid = getattr(self.window, 'liquid', None)
@@ -161,6 +188,8 @@ class DockController(QmlPage):
 
     def device_rect_in_window(self) -> QRect:
         """The device entry's rect in main-window coordinates."""
+        if self._native_bar and not self._native_bar.isHidden():
+            return self._native_bar.device_rect()
         # Two DeviceEntry instances exist (horizontal row and vertical
         # column); only the one matching the dock's edge is visible.
         candidates = (self.item.findChildren(QQuickItem, "deviceDockEntry")
@@ -212,6 +241,13 @@ class DockController(QmlPage):
     def _show_popup(self, title: str, items: list) -> None:
         self._popup_title = title
         self._popup_items = items
+        if ColorThemeManager.instance().native_windows:
+            from src.gui.theme.windows_native import popup
+            index = popup(self.window, items)
+            if index is not None:
+                if index >= 0:
+                    self._activate_popup_entry(index)
+                return
         self._popup_visible = True
         self.item.setProperty("popupTitle", title)
         self.item.setProperty("popupItems", items)
@@ -245,6 +281,9 @@ class DockController(QmlPage):
                 "prefix": "",
                 "action": ("pin", key),
             })
+        if ColorThemeManager.instance().native_windows:
+            items.append({"label": "Report a bug…", "separator": True,
+                          "action": ("bug", None)})
         self._show_popup('More', items)
 
     def open_presets(self) -> None:
@@ -289,6 +328,8 @@ class DockController(QmlPage):
             from PySide6.QtCore import QUrl
             from PySide6.QtGui import QDesktopServices
             QDesktopServices.openUrl(QUrl(payload))
+        elif kind == "bug":
+            self.window.window_chrome._open_bug_report()
         elif kind == "pin":
             self._move_item(payload, True)
             return
@@ -349,4 +390,6 @@ class DockController(QmlPage):
         if value == self._expanded:
             return
         self._expanded = bool(value)
+        if ColorThemeManager.instance().native_windows:
+            self._sync_backend()
         self.item.setProperty("expanded", self._expanded)

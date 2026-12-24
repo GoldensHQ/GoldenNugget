@@ -83,12 +83,12 @@ Rectangle {
                     }
                 }
 
-                Rectangle {
+                ActionSurface {
                     Layout.alignment: Qt.AlignHCenter
                     Layout.minimumWidth: 220
                     Layout.preferredWidth: 220
                     Layout.preferredHeight: 44
-                    radius: 12
+                    originalRadius: 12
                     enabled: migrationController.buttonEnabled
                     opacity: enabled ? 1.0 : 0.6
                     color: migrateHover.containsMouse && enabled

@@ -109,11 +109,11 @@ Rectangle {
 
             Item { Layout.fillWidth: true }
 
-            Rectangle {
+            ActionSurface {
                 visible: pbController.cancelVisible
                 Layout.preferredWidth: cancelLabel.implicitWidth + 32
                 Layout.preferredHeight: 42
-                radius: 12
+                originalRadius: 12
                 color: cancelHover.containsMouse
                        ? themePalette.surfaceHover : themePalette.card
                 border.width: 1
@@ -136,13 +136,13 @@ Rectangle {
                 }
             }
 
-            Rectangle {
+            ActionSurface {
                 visible: pbController.nextVisible
                 enabled: pbController.nextEnabled
                 opacity: enabled ? 1.0 : 0.5
                 Layout.preferredWidth: nextLabel.implicitWidth + 36
                 Layout.preferredHeight: 42
-                radius: 12
+                originalRadius: 12
                 color: nextHover.containsMouse && enabled
                        ? themePalette.accentHover : themePalette.accent
 

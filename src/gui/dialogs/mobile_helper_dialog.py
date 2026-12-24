@@ -712,7 +712,9 @@ class IOSMobileHelperPage(QmlPage):
     # --- lifecycle ---
 
     def _palette_from(self, c):
+        from src.gui.qml_support import theme_palette
         return {
+            **theme_palette(),
             "bg": c.bg_primary,
             "card": c.bg_secondary,
             "chip": c.bg_tertiary,
@@ -723,7 +725,7 @@ class IOSMobileHelperPage(QmlPage):
             "track": c.bg_tertiary,
             "surfaceHover": c.bg_tertiary,
             "error": c.error if hasattr(c, "error") else "#c62828",
-            "onAccent": "#ffffff",
+            "onAccent": c.text_inverse,
             "badge": "#c62828",
         }
 

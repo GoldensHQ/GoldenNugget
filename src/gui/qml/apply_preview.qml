@@ -27,7 +27,7 @@ Rectangle {
             Layout.fillWidth: true
             Layout.fillHeight: true
             color: themePalette.input
-            radius: 10
+            radius: themePalette.original ? 10 : themePalette.metrics.small
             border.width: 1
             border.color: themePalette.border
             clip: true
@@ -190,10 +190,10 @@ Rectangle {
             }
         }
 
-        Rectangle {
+        ActionSurface {
             Layout.fillWidth: true
             Layout.preferredHeight: 48
-            radius: 14
+            originalRadius: 14
             color: backHover.containsMouse
                    ? themePalette.surfaceHover : themePalette.card
             border.width: 1

@@ -43,7 +43,7 @@ Rectangle {
             font.pixelSize: 14
             background: Rectangle {
                 color: themePalette.input
-                radius: 10
+                radius: themePalette.original ? 10 : themePalette.metrics.small
                 border.width: 1
                 border.color: themePalette.border
             }
@@ -62,7 +62,7 @@ Rectangle {
             selectByMouse: true
             background: Rectangle {
                 color: themePalette.input
-                radius: 10
+                radius: themePalette.original ? 10 : themePalette.metrics.small
                 border.width: 1
                 border.color: themePalette.border
             }
@@ -80,7 +80,7 @@ Rectangle {
             selectByMouse: true
             background: Rectangle {
                 color: themePalette.input
-                radius: 10
+                radius: themePalette.original ? 10 : themePalette.metrics.small
                 border.width: 1
                 border.color: themePalette.border
             }
@@ -96,10 +96,10 @@ Rectangle {
                 font.pixelSize: 13
             }
 
-            Rectangle {
+            ActionSurface {
                 Layout.preferredWidth: captureLabel.implicitWidth + 28
                 Layout.preferredHeight: 38
-                radius: 12
+                originalRadius: 12
                 color: captureHover.containsMouse
                        ? themePalette.surfaceHover : themePalette.card
                 border.width: 1
@@ -122,10 +122,10 @@ Rectangle {
                 }
             }
 
-            Rectangle {
+            ActionSurface {
                 Layout.preferredWidth: saveLabel.implicitWidth + 28
                 Layout.preferredHeight: 38
-                radius: 12
+                originalRadius: 12
                 color: saveHover.containsMouse
                        ? themePalette.surfaceHover : themePalette.card
                 border.width: 1
@@ -148,10 +148,10 @@ Rectangle {
                 }
             }
 
-            Rectangle {
+            ActionSurface {
                 Layout.preferredWidth: copyImageLabel.implicitWidth + 28
                 Layout.preferredHeight: 38
-                radius: 12
+                originalRadius: 12
                 color: copyImageHover.containsMouse
                        ? themePalette.surfaceHover : themePalette.card
                 border.width: 1
@@ -180,7 +180,7 @@ Rectangle {
         Rectangle {
             Layout.fillWidth: true
             Layout.preferredHeight: 170
-            radius: 8
+            radius: themePalette.metrics.small
             color: themePalette.card
             border.width: 1
             border.color: themePalette.border
@@ -230,10 +230,10 @@ Rectangle {
 
             Item { Layout.fillWidth: true }
 
-            Rectangle {
+            ActionSurface {
                 Layout.preferredWidth: copyReportLabel.implicitWidth + 28
                 Layout.preferredHeight: 42
-                radius: 12
+                originalRadius: 12
                 color: copyReportHover.containsMouse
                        ? themePalette.surfaceHover : themePalette.card
                 border.width: 1
@@ -259,10 +259,10 @@ Rectangle {
                 }
             }
 
-            Rectangle {
+            ActionSurface {
                 Layout.preferredWidth: sendLabel.implicitWidth + 28
                 Layout.preferredHeight: 42
-                radius: 12
+                originalRadius: 12
                 color: sendHover.containsMouse
                        ? themePalette.accentHover : themePalette.accent
 
@@ -286,10 +286,10 @@ Rectangle {
                 }
             }
 
-            Rectangle {
+            ActionSurface {
                 Layout.preferredWidth: closeLabel.implicitWidth + 28
                 Layout.preferredHeight: 42
-                radius: 12
+                originalRadius: 12
                 color: closeHover.containsMouse
                        ? themePalette.surfaceHover : themePalette.card
                 border.width: 1

@@ -109,10 +109,10 @@ Rectangle {
 
             Item { Layout.fillWidth: true }
 
-            Rectangle {
+            ActionSurface {
                 width: cancelLabel.implicitWidth + 32
                 height: 40
-                radius: 12
+                originalRadius: 12
                 color: cancelHover.containsMouse
                        ? themePalette.surfaceHover : themePalette.card
                 border.width: 1
@@ -135,10 +135,10 @@ Rectangle {
                 }
             }
 
-            Rectangle {
+            ActionSurface {
                 width: resetLabel.implicitWidth + 32
                 height: 40
-                radius: 12
+                originalRadius: 12
                 color: resetHover.containsMouse
                        ? themePalette.accentHover : themePalette.accent
 

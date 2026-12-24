@@ -1,13 +1,16 @@
-from PySide6.QtCore import QEvent, QObject, Qt, Signal
+import sys
+
+from PySide6.QtCore import QEvent, QObject, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QGuiApplication, QPalette
 
-from src.gui.theme.colors import ACCENT_PRESETS, DARK, ThemeColors
+from src.gui.theme.colors import ACCENT_PRESETS, ThemeColors
+from src.gui.theme.profiles import detect_profile, profiles, resolve_colors
 from src.gui.theme.styles import STYLES
 from src.utils.settings import Settings
 
 
 class ColorThemeManager(QObject):
-    """Manages the persisted accent color for the single application palette.
+    """Owns desktop profiles, OS color scheme and the persisted accent.
 
     Singleton accessed via ``ColorThemeManager.instance()``.
     Emits ``theme_changed`` whenever the accent (or the resulting palette)
@@ -27,6 +30,16 @@ class ColorThemeManager(QObject):
         self._custom_accent = self._settings.value('liquid/custom_accent', '#cfa55d')
         if self._accent_name not in ACCENT_PRESETS and self._accent_name != 'custom':
             self._accent_name = 'blue'
+        self.detected = detect_profile()
+        self.choice = self._settings.value("appearance/profile", "default", type=str)
+        if self.choice != "auto" and self.choice not in profiles():
+            self.choice = "default"
+        self.mode = self._settings.value("appearance/mode", "dark", type=str)
+        if self.mode not in ("light", "dark", "system"):
+            self.mode = "dark"
+        self._override = self._settings.value("appearance/override", self._accent_name != "blue", type=bool)
+        self._applying = False
+        self._scheme_pending = False
         self._colors = self._build_colors()
         self._revision = 0
         self._pinned_app = None
@@ -57,13 +70,44 @@ class ColorThemeManager(QObject):
 
     # ---- switching -------------------------------------------------------
 
+    @property
+    def profile(self):
+        return profiles()[self.detected if self.choice == "auto" else self.choice]
+
+    @property
+    def native_windows(self):
+        return (sys.platform == "win32" and sys.getwindowsversion().build >= 22000
+                and self.profile.key == "windows11"
+                and QGuiApplication.platformName() == "windows")
+
+    @property
+    def style_tokens(self):
+        return dict(vars(self.colors), button_radius=self.profile.metrics["button"],
+                    mini_radius=self.profile.metrics["small"], card_radius=self.profile.metrics["card"])
+
+    def choose(self, choice, mode):
+        if choice != "auto" and choice not in profiles():
+            return
+        if mode not in ("light", "dark", "system"):
+            return
+        self.choice, self.mode = choice, mode
+        self._settings.set_many({"appearance/profile": choice, "appearance/mode": mode})
+        self._publish_colors()
+
+    def reset_appearance(self):
+        self._override = False
+        self._accent_name = "blue"
+        self._settings.set_many({"accent_color": "blue", "appearance/override": False})
+        self.choose("default", "dark")
+
     def set_accent(self, name: str):
         if name not in ACCENT_PRESETS:
             return
-        if name == self._accent_name:
+        if name == self._accent_name and self._override:
             return
         self._accent_name = name
-        self._settings.setValue("accent_color", name)
+        self._override = True
+        self._settings.set_many({"accent_color": name, "appearance/override": True})
         self._publish_colors()
 
     def set_custom_accent(self, value: str):
@@ -74,56 +118,67 @@ class ColorThemeManager(QObject):
             return
         self._custom_accent = color.name()
         self._accent_name = 'custom'
-        self._settings.set_many({'liquid/custom_accent': self._custom_accent,
+        self._override = True
+        self._settings.set_many({'appearance/override': True, 'liquid/custom_accent': self._custom_accent,
                                  'accent_color': 'custom'})
         self._publish_colors()
 
     def _publish_colors(self):
         self._settings.sync()
-        self._colors = self._build_colors()
         self._revision += 1
         self.apply_to_app()
         self.theme_changed.emit()
 
-    # ---- keeping the OS out ----------------------------------------------
-
     def apply_to_app(self, app=None):
-        """Apply the palette and pin Qt's colour scheme to dark.
-
-        The app never follows the OS appearance. Without the pin, Qt hands
-        native parts (Windows/macOS title bars, system dialogs) to the OS
-        scheme and re-resolves the palette when the OS switches between
-        light and dark. Pinning keeps them dark; if a platform still reports
-        a different scheme, the palette and pin are applied again.
-        """
+        """Unpin Qt for system mode and resolve the palette after the OS hint."""
         app = app or self._pinned_app or QGuiApplication.instance()
         if app is None:
+            self._colors = self._build_colors()
             return
-        hints = app.styleHints()
-        if hasattr(hints, "setColorScheme"):  # Qt 6.8+
-            hints.setColorScheme(self._qt_scheme())
-        app.setPalette(self.build_palette())
-        # QMessageBox builds its own buttons inside Qt, so the only way to give
-        # them the shared look is an application sheet. It holds nothing but
-        # ``QMessageBox QPushButton`` selectors, which cannot match a control
-        # outside a message box (a blanket QPushButton rule would repaint the
-        # hand-drawn switches and liquid CTAs).
-        if hasattr(app, "setStyleSheet"):
-            app.setStyleSheet(STYLES["message_box"].format_map(
-                self._colors.__dict__))
-        if self._pinned_app is not app:
-            self._pinned_app = app
-            if hasattr(hints, "colorSchemeChanged"):
-                hints.colorSchemeChanged.connect(self._on_system_scheme)
-
-    def _qt_scheme(self):
-        return Qt.ColorScheme.Dark
+        if self._applying:
+            return
+        self._applying = True
+        try:
+            hints = app.styleHints()
+            if self._pinned_app is not app:
+                self._pinned_app = app
+                if hasattr(hints, "colorSchemeChanged"):
+                    hints.colorSchemeChanged.connect(self._on_system_scheme)
+            scheme = {"light": Qt.ColorScheme.Light, "dark": Qt.ColorScheme.Dark,
+                      "system": Qt.ColorScheme.Unknown}[self.mode]
+            if hasattr(hints, "setColorScheme"):
+                hints.setColorScheme(scheme)
+            self._colors = self._build_colors()
+            if hasattr(app, "setStyle"):
+                from PySide6.QtWidgets import QStyleFactory
+                target = "windows11" if self.native_windows else "Fusion"
+                if getattr(self, "_widget_style", "Fusion") != target and target in QStyleFactory.keys():
+                    app.setStyle(target)
+                    self._widget_style = target
+            app.setPalette(self.build_palette())
+            if hasattr(app, "setStyleSheet"):
+                sheet = STYLES["message_box"].format_map(self.style_tokens)
+                if app.styleSheet() != sheet:
+                    app.setStyleSheet(sheet)
+        finally:
+            self._applying = False
 
     def _on_system_scheme(self, scheme):
-        # Only the live singleton answers; a replaced manager (tests, reloads)
-        # must not fight it over the scheme.
-        if ColorThemeManager._inst is self and scheme != self._qt_scheme():
-            self.apply_to_app()
+        if self._applying or self._scheme_pending or self is not ColorThemeManager._inst:
+            return
+        # Qt installs its native palette after this signal. Reapply ours next turn.
+        self._scheme_pending = True
+        QTimer.singleShot(0, self._refresh_scheme)
+
+    def _refresh_scheme(self):
+        self._scheme_pending = False
+        if self is not ColorThemeManager._inst:
+            return
+        previous = self.colors
+        self.apply_to_app()
+        if previous != self.colors:
+            self._revision += 1
+            self.theme_changed.emit()
 
     # ---- QPalette for Fusion style ---------------------------------------
 
@@ -168,13 +223,25 @@ class ColorThemeManager(QObject):
 
     # ---- helpers ---------------------------------------------------------
 
-    def _build_colors(self) -> ThemeColors:
+    @property
+    def dark(self):
+        if self.mode != "system":
+            return self.mode == "dark"
+        hints = QGuiApplication.styleHints() if QGuiApplication.instance() else None
+        return not hints or hints.colorScheme() != Qt.ColorScheme.Light
+
+    def preview_colors(self, profile) -> ThemeColors:
+        if not self._override:
+            return resolve_colors(profile, self.dark, None)
         if self._accent_name == 'custom':
             color = QColor(self._custom_accent)
             accent, hover, pressed = color.name(), color.lighter(115).name(), color.darker(115).name()
         else:
             accent, hover, pressed = ACCENT_PRESETS[self._accent_name]
-        return DARK.with_accent(accent, hover, pressed)
+        return resolve_colors(profile, self.dark, (accent, hover, pressed))
+
+    def _build_colors(self) -> ThemeColors:
+        return self.preview_colors(self.profile)
 
     def accent_hex(self) -> str:
         """Return the current accent as a ``"#rrggbb"`` string."""

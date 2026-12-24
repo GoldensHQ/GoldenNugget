@@ -55,7 +55,7 @@ Rectangle {
             Layout.fillWidth: true
             Layout.fillHeight: true
             color: themePalette.card
-            radius: 14
+            radius: themePalette.metrics.card
             border.width: 1
             border.color: themePalette.border
 
@@ -98,11 +98,11 @@ Rectangle {
             Layout.fillWidth: true
             spacing: 12
 
-            Rectangle {
+            ActionSurface {
                 visible: dialogController.cancelVisible
                 Layout.fillWidth: true
                 Layout.preferredHeight: 48
-                radius: 14
+                originalRadius: 14
                 color: cancelHover.containsMouse
                        ? themePalette.surfaceHover : themePalette.card
                 border.width: 1
@@ -124,11 +124,11 @@ Rectangle {
                 }
             }
 
-            Rectangle {
+            ActionSurface {
                 visible: dialogController.confirmVisible
                 Layout.fillWidth: true
                 Layout.preferredHeight: 48
-                radius: 14
+                originalRadius: 14
                 color: confirmHover.containsMouse
                        ? (dialogController.destructive
                           ? themePalette.error

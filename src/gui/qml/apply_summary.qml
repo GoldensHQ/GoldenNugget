@@ -52,7 +52,7 @@ Rectangle {
             Rectangle {
                 width: parent.width
                 implicitHeight: rows.implicitHeight + 32
-                radius: 16
+                radius: themePalette.original ? 16 : themePalette.metrics.card
                 color: themePalette.card
                 border.width: 1
                 border.color: themePalette.border
@@ -94,11 +94,11 @@ Rectangle {
             spacing: 12
             visible: summaryController.hasDetails || summaryController.hasPreview
 
-            Rectangle {
+            ActionSurface {
                 visible: summaryController.hasDetails
                 Layout.preferredWidth: detailsLabel.implicitWidth + 28
                 Layout.preferredHeight: 40
-                radius: 12
+                originalRadius: 12
                 color: detailsArea.containsMouse
                        ? themePalette.surfaceHover : themePalette.elevated
                 border.width: 1
@@ -120,11 +120,11 @@ Rectangle {
                 }
             }
 
-            Rectangle {
+            ActionSurface {
                 visible: summaryController.hasPreview
                 Layout.preferredWidth: previewLabel.implicitWidth + 28
                 Layout.preferredHeight: 40
-                radius: 12
+                originalRadius: 12
                 color: previewArea.containsMouse
                        ? themePalette.surfaceHover : themePalette.elevated
                 border.width: 1
@@ -187,11 +187,11 @@ Rectangle {
             Layout.fillWidth: true
             spacing: 12
 
-            Rectangle {
+            ActionSurface {
                 visible: summaryController.extraText.length > 0
                 Layout.preferredWidth: extraLabel.implicitWidth + 28
                 Layout.preferredHeight: 48
-                radius: 14
+                originalRadius: 14
                 color: extraArea.containsMouse
                        ? themePalette.surfaceHover : themePalette.elevated
                 border.width: 1
@@ -216,10 +216,10 @@ Rectangle {
 
             Item { Layout.fillWidth: true }
 
-            Rectangle {
+            ActionSurface {
                 Layout.preferredWidth: cancelLabel.implicitWidth + 36
                 Layout.preferredHeight: 48
-                radius: 14
+                originalRadius: 14
                 color: cancelArea.containsMouse
                        ? themePalette.surfaceHover : themePalette.elevated
                 border.width: 1
@@ -242,10 +242,10 @@ Rectangle {
                 }
             }
 
-            Rectangle {
+            ActionSurface {
                 Layout.preferredWidth: confirmLabel.implicitWidth + 36
                 Layout.preferredHeight: 48
-                radius: 14
+                originalRadius: 14
                 opacity: summaryController.confirmEnabled ? 1.0 : 0.45
                 color: summaryController.confirmEnabled
                        && confirmArea.containsMouse

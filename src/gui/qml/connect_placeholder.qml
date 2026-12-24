@@ -7,7 +7,12 @@ import QtQuick.Layouts
 
 Rectangle {
     id: root
+    property bool nativeActions: false
     color: themePalette.bg
+    signal slotChanged()
+    readonly property real slotTop: nativeSlot.y + nativeSlot.parent.y
+    onSlotTopChanged: slotChanged()
+    onWidthChanged: slotChanged()
 
     ColumnLayout {
         anchors.centerIn: parent
@@ -43,12 +48,21 @@ Rectangle {
             wrapMode: Text.WordWrap
         }
 
-        Rectangle {
+        Item {
+            id: nativeSlot
+            visible: root.nativeActions
+            Layout.alignment: Qt.AlignHCenter
+            Layout.preferredHeight: 94
+            Layout.preferredWidth: parent.width
+        }
+
+        ActionSurface {
             id: refreshButton
+            visible: !root.nativeActions
             Layout.alignment: Qt.AlignHCenter
             Layout.preferredWidth: 200
             Layout.preferredHeight: 44
-            radius: 14
+            originalRadius: 14
             color: !connectController.busy && refreshArea.containsMouse
                    ? themePalette.accentHover
                    : connectController.busy
@@ -77,6 +91,7 @@ Rectangle {
 
         Basic.Button {
             id: browseButton
+            visible: !root.nativeActions
             Layout.alignment: Qt.AlignHCenter
             Layout.preferredWidth: Math.max(200, implicitContentWidth + 32)
             Layout.preferredHeight: 44
@@ -85,7 +100,7 @@ Rectangle {
             onClicked: connectController.continueWithoutPhone()
 
             background: Rectangle {
-                radius: 14
+                radius: themePalette.metrics.card
                 color: browseButton.down || browseButton.hovered
                        ? themePalette.surfaceHover : themePalette.card
                 border.color: browseButton.visualFocus ? themePalette.accent : themePalette.border

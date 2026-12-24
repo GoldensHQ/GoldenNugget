@@ -63,6 +63,7 @@ from PySide6.QtWidgets import (
     QTabBar,
     QWidget,
 )
+from shiboken6 import isValid
 
 from awesomeui.liquid.controls import blurred_backdrop
 from src.gui import native_corners
@@ -452,7 +453,7 @@ def window_controls_zoom(window):
     same on every desktop. A window without chrome falls back to the platform.
     """
     chrome = getattr(window, "window_chrome", None)
-    if isinstance(chrome, WindowChrome):
+    if isinstance(chrome, WindowChrome) and not chrome._native:
         chrome.toggle_zoom()
     elif window.isMaximized():
         window.showNormal()
@@ -487,8 +488,10 @@ class WindowChrome(QObject):
         self._strip_grabbing = False
         self._strip_mute_until = 0.0
 
-        flags = window.windowFlags()
-        window.setWindowFlags(flags | Qt.WindowType.FramelessWindowHint)
+        self._native = ColorThemeManager.instance().native_windows
+        self._pages = tuple(pages)
+        if not self._native:
+            window.setWindowFlag(Qt.WindowType.FramelessWindowHint, True)
         # macOS has to be told before the native window exists that it may show
         # through the corners (see native_corners).
         native_corners.prepare_window(window)
@@ -548,12 +551,48 @@ class WindowChrome(QObject):
         self._cursor_timer = QTimer(self)
         self._cursor_timer.setInterval(_CURSOR_POLL_MS)
         self._cursor_timer.timeout.connect(self._poll_cursor)
-        self._cursor_timer.start()
-
+        self._configure_frame()
         self._retheme_bug_icon()
         self._relayout()
 
     # ---- QML chrome ------------------------------------------------------
+
+    def _configure_frame(self):
+        manager = ColorThemeManager.instance()
+        window = self._window
+        native = manager.native_windows
+        if native != self._native:
+            self._native = native
+            visible = window.isVisible()
+            state = window.windowState()
+            geometry = window.normalGeometry() if window.isMaximized() else window.geometry()
+            if self._zoomed and self._pre_zoom_geometry is not None:
+                geometry = self._pre_zoom_geometry
+                self._zoomed = False
+            window.setWindowFlag(Qt.WindowType.FramelessWindowHint, not native)
+            if native:
+                from src.gui.theme.windows_native import refresh_frame
+                refresh_frame(window)
+            if geometry.isValid():
+                window.setGeometry(geometry)
+            window.setWindowState(state)
+            if visible:
+                window.show()
+        self._overlay.setVisible(not native)
+        if native:
+            from src.gui.theme.windows_native import style_frame
+            self._cursor_timer.stop()
+            self._restore_cursor()
+            self._strip_widget.hide()
+            window.clearMask()
+            style_frame(window, manager.dark)
+        elif not self._cursor_timer.isActive():
+            self._cursor_timer.start()
+        if hasattr(self._header, "set_trailing_inset"):
+            self._header.set_trailing_inset(0 if native else CONTROLS_TRAILING_INSET)
+        for page in self._pages:
+            if hasattr(page, "set_top_inset"):
+                page.set_top_inset(0 if native else CONTENT_TOP_INSET)
 
     def _open_bug_report(self):
         from src.gui.dialogs.bug_report_dialog import BugReportDialog
@@ -620,6 +659,8 @@ class WindowChrome(QObject):
                 overlay.invalidate_backdrop()
 
     def eventFilter(self, watched, event):
+        if self._native:
+            return False
         if watched is self._window:
             etype = event.type()
             if etype == QEvent.Type.WindowTitleChange:
@@ -698,6 +739,8 @@ class WindowChrome(QObject):
     def _relayout(self):
         """Re-place the QML chrome and re-cut the window's rounded corners."""
         window = self._window
+        if self._native or not isValid(window):
+            return
         header = self._header
         header_names_page = header is not None and header.isVisible()
         self._controller.set_header_names_page(header_names_page)
@@ -729,6 +772,7 @@ class WindowChrome(QObject):
         self._relayout()
 
     def _retheme(self):
+        self._configure_frame()
         context = self._overlay.engine().rootContext()
         context.setContextProperty("themePalette", theme_palette())
         self._retheme_bug_icon()

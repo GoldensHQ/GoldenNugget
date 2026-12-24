@@ -112,7 +112,7 @@ Rectangle {
                 visible: root.operationStatusVisible
                 width: column.contentWidth
                 height: visible ? 44 : 0
-                radius: 14
+                radius: themePalette.metrics.card
                 color: themePalette.card
                 border.width: 1
                 border.color: themePalette.border

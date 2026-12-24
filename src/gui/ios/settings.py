@@ -27,6 +27,7 @@ from src.gui.dialogs.confirmation import ask_confirmation
 from src.gui.ios.settings_model import (
     ACCENT,
     ACTION,
+    APPEARANCE,
     BUTTONS,
     COLLAPSE,
     COMBO,
@@ -195,6 +196,9 @@ class IOSSettingsPage(SettingsListView):
 
         # --- Appearance ---
         self._add_section(_tr("Appearance"))
+        self._add(SettingsRow(
+            APPEARANCE, key="appearance", title=_tr("Theme"),
+            search=self.controller.appearance_search))
         accent_names = list(ACCENT_PRESETS)
         accent_labels = [
             _tr(_ACCENT_NAMES.get(name, name.capitalize())) for name in accent_names]
@@ -578,6 +582,7 @@ class IOSSettingsPage(SettingsListView):
             self.model.refresh_row(row)
         if new_lang != current_choice:
             self.window.translator.set_new_language(new_lang)
+            self.controller.refresh_labels()
             # QML strings are translated when the rows are built.
             self._rebuild_rows()
 

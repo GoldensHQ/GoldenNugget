@@ -26,7 +26,7 @@ Rectangle {
             Rectangle {
                 Layout.fillWidth: true
                 height: masterRow.implicitHeight + 24
-                radius: 14
+                radius: themePalette.metrics.card
                 color: themePalette.card
                 border.width: 1
                 border.color: themePalette.border
@@ -61,27 +61,9 @@ Rectangle {
                         }
                     }
 
-                    Rectangle {
+                    SwitchTrack {
                         id: masterSwitch
-                        Layout.preferredWidth: 44
-                        Layout.preferredHeight: 26
-                        radius: 13
-                        color: statusbarController.masterEnabled
-                               ? themePalette.accent : themePalette.track
-
-                        Rectangle {
-                            width: 22
-                            height: 22
-                            radius: 11
-                            y: 2
-                            x: statusbarController.masterEnabled ? 20 : 2
-                            color: "#ffffff"
-
-                            Behavior on x {
-                                NumberAnimation { duration: 120; easing.type: Easing.OutCubic }
-                            }
-                        }
-
+                        checked: statusbarController.masterEnabled
                         MouseArea {
                             anchors.fill: parent
                             cursorShape: Qt.PointingHandCursor

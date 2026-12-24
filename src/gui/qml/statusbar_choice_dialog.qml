@@ -42,7 +42,7 @@ Rectangle {
             onAccepted: choiceController.accept()
             background: Rectangle {
                 color: themePalette.input
-                radius: 10
+                radius: themePalette.original ? 10 : themePalette.metrics.small
                 border.width: 1
                 border.color: searchField.activeFocus
                               ? themePalette.accent : themePalette.border
@@ -59,13 +59,13 @@ Rectangle {
             model: choiceController.rows
             boundsBehavior: Flickable.StopAtBounds
 
-            delegate: Rectangle {
+            delegate: ActionSurface {
                 id: optionRow
                 required property var modelData
 
                 width: options.width
                 height: 38
-                radius: 8
+                originalRadius: 8
                 color: modelData.selected
                        ? themePalette.chip
                        : (optionHover.containsMouse
@@ -98,10 +98,10 @@ Rectangle {
             Layout.fillWidth: true
             spacing: 12
 
-            Rectangle {
+            ActionSurface {
                 Layout.fillWidth: true
                 Layout.preferredHeight: 46
-                radius: 12
+                originalRadius: 12
                 color: cancelHover.containsMouse
                        ? themePalette.surfaceHover : themePalette.card
                 border.width: 1
@@ -123,10 +123,10 @@ Rectangle {
                 }
             }
 
-            Rectangle {
+            ActionSurface {
                 Layout.fillWidth: true
                 Layout.preferredHeight: 46
-                radius: 12
+                originalRadius: 12
                 color: chooseHover.containsMouse
                        ? themePalette.accentHover : themePalette.accent
 

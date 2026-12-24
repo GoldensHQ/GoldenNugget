@@ -25,6 +25,7 @@ BUTTONS = 6     # title/subtitle + mini buttons
 LIST = 7        # title + selectable items + mini buttons
 COLLAPSE = 8    # expandable section header (Advanced)
 NOTE = 9        # plain text
+APPEARANCE = 11  # desktop profiles and color scheme
 TEXTFIELD = 10  # title + free text input
 
 # Role ids (kept int for PySide6's roleNames()).

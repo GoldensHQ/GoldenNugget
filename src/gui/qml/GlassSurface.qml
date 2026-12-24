@@ -12,15 +12,16 @@ Item {
     property real radius: 24
     property color tint: themePalette.card
     property bool frosted: true
+    readonly property bool useBlur: frosted && themePalette.metrics.surface === "glass"
     property real blurAmount: 0.7
 
     ShaderEffectSource {
         id: backdrop
         anchors.fill: parent
-        visible: glass.frosted && glass.source !== null
+        visible: glass.useBlur && glass.source !== null
         live: true
         recursive: true
-        sourceItem: glass.source
+        sourceItem: glass.useBlur ? glass.source : null
         sourceRect: {
             if (glass.source === null) {
                 return Qt.rect(0, 0, glass.width, glass.height)
@@ -40,7 +41,7 @@ Item {
 
     MultiEffect {
         anchors.fill: parent
-        visible: glass.frosted && glass.source !== null
+        visible: glass.useBlur && glass.source !== null
         source: backdrop
         blurEnabled: true
         blur: glass.blurAmount
@@ -54,7 +55,7 @@ Item {
         anchors.fill: parent
         radius: glass.radius
         color: Qt.rgba(glass.tint.r, glass.tint.g, glass.tint.b,
-                       glass.frosted ? 0.55 : 0.92)
+                       glass.useBlur ? 0.55 : themePalette.original ? 0.92 : 1)
         border.width: 1
         border.color: themePalette.border
     }

@@ -95,7 +95,7 @@ Rectangle {
                     color: themePalette.input
                     border.width: 1
                     border.color: themePalette.border
-                    radius: 8
+                    radius: themePalette.metrics.small
                 }
             }
         }
@@ -122,7 +122,7 @@ Rectangle {
                     color: themePalette.input
                     border.width: 1
                     border.color: themePalette.border
-                    radius: 8
+                    radius: themePalette.metrics.small
                 }
             }
         }
@@ -142,12 +142,12 @@ Rectangle {
 
             Repeater {
                 model: crashController.buttons
-                delegate: Rectangle {
+                delegate: ActionSurface {
                     id: button
                     required property var modelData
                     width: label.implicitWidth + 24
                     height: 38
-                    radius: 14
+                    originalRadius: 14
                     color: buttonArea.containsMouse
                            ? (modelData.destructive
                               ? themePalette.error

@@ -43,7 +43,7 @@ Rectangle {
             onAccepted: valueController.accept()
             background: Rectangle {
                 color: themePalette.input
-                radius: 10
+                radius: themePalette.original ? 10 : themePalette.metrics.small
                 border.width: 1
                 border.color: input.activeFocus
                               ? themePalette.accent : themePalette.border
@@ -69,10 +69,10 @@ Rectangle {
             Layout.fillWidth: true
             spacing: 12
 
-            Rectangle {
+            ActionSurface {
                 Layout.fillWidth: true
                 Layout.preferredHeight: 46
-                radius: 12
+                originalRadius: 12
                 color: cancelHover.containsMouse
                        ? themePalette.surfaceHover : themePalette.card
                 border.width: 1
@@ -94,11 +94,11 @@ Rectangle {
                 }
             }
 
-            Rectangle {
+            ActionSurface {
                 id: okButton
                 Layout.fillWidth: true
                 Layout.preferredHeight: 46
-                radius: 12
+                originalRadius: 12
                 enabled: valueController.okEnabled
                 opacity: enabled ? 1.0 : 0.45
                 color: !enabled

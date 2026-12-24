@@ -64,7 +64,7 @@ Rectangle {
                     visible: rowItem.rowKind !== 0
                     anchors.fill: parent
                     anchors.leftMargin: rowItem.rowKind === 2 ? 18 : 0
-                    radius: 8
+                    radius: themePalette.metrics.small
                     color: rowHover.containsMouse
                            ? themePalette.surfaceHover : "transparent"
 
@@ -128,10 +128,10 @@ Rectangle {
 
             Item { Layout.fillWidth: true }
 
-            Rectangle {
+            ActionSurface {
                 Layout.preferredWidth: cancelLabel.implicitWidth + 32
                 Layout.preferredHeight: 42
-                radius: 12
+                originalRadius: 12
                 color: cancelHover.containsMouse
                        ? themePalette.surfaceHover : themePalette.card
                 border.width: 1
@@ -154,10 +154,10 @@ Rectangle {
                 }
             }
 
-            Rectangle {
+            ActionSurface {
                 Layout.preferredWidth: exportLabel.implicitWidth + 32
                 Layout.preferredHeight: 42
-                radius: 12
+                originalRadius: 12
                 color: exportHover.containsMouse
                        ? themePalette.accentHover : themePalette.accent
 

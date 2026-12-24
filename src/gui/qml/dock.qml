@@ -37,10 +37,12 @@ Item {
 
         implicitWidth: vertical ? 50 : Math.max(52, entryRow.implicitWidth + 20)
         implicitHeight: vertical ? 46 : 42
-        radius: 14
+        radius: themePalette.metrics.button
         color: entryMouse.containsMouse
                ? themePalette.surfaceHover
                : modelData.selected ? themePalette.chip : "transparent"
+
+        SelectionMark { selected: entry.modelData.selected }
 
         Row {
             id: entryRow
@@ -87,7 +89,7 @@ Item {
 
         implicitWidth: root.vertical ? 50 : Math.max(46, utilityRow.implicitWidth + 20)
         implicitHeight: root.vertical ? 46 : 42
-        radius: 14
+        radius: themePalette.metrics.button
         color: utilityMouse.containsMouse ? themePalette.surfaceHover : "transparent"
 
         Row {
@@ -127,7 +129,7 @@ Item {
 
         implicitWidth: root.vertical ? 50 : Math.max(120, deviceRow.implicitWidth + 20)
         implicitHeight: root.vertical ? 46 : 42
-        radius: 14
+        radius: themePalette.metrics.button
         color: deviceMouse.containsMouse
                ? themePalette.surfaceHover : "transparent"
 
@@ -183,7 +185,7 @@ Item {
         id: dock
         width: root.vertical ? 64 : dockRow.implicitWidth + 16
         height: root.vertical ? dockColumn.implicitHeight + 16 : 56
-        radius: 24
+        radius: themePalette.metrics.dock
         color: "transparent"
 
         GlassSurface {
@@ -265,7 +267,7 @@ Item {
 
         GlassSurface {
             anchors.fill: parent
-            radius: 20
+            radius: themePalette.metrics.menu
             source: root.backdrop
             tint: themePalette.elevated
             frosted: false
@@ -308,8 +310,8 @@ Item {
                         required property var modelData
                         required property int index
                         width: popupColumn.width
-                        height: 42
-                        radius: 12
+                        height: themePalette.original ? 42 : 24 + themePalette.metrics.rowPadding
+                        radius: themePalette.original ? 12 : themePalette.metrics.small
                         color: popupMouse.containsMouse
                                ? themePalette.surfaceHover : "transparent"
 

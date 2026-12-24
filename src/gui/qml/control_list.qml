@@ -49,7 +49,7 @@ Item {
                 y: 8
                 width: parent.width - 16
                 height: guideRow.implicitHeight + 32
-                radius: 14
+                radius: themePalette.metrics.card
                 color: themePalette.card
                 border.width: 1
                 border.color: themePalette.border
@@ -215,11 +215,11 @@ Item {
                 visible: rowType === 1
                 x: 8
                 width: parent.width - 16
-                height: cardRow.implicitHeight + 20
-                radius: 14
+                height: cardRow.implicitHeight + (themePalette.original ? 20 : 2 * themePalette.metrics.rowPadding)
+                radius: themePalette.metrics.card
                 color: themePalette.card
-                border.width: rowChecked ? 1 : 0
-                border.color: themePalette.accent
+                border.width: rowChecked ? 1 : themePalette.metrics.outline
+                border.color: rowChecked ? themePalette.accent : themePalette.border
                 opacity: rowEnabled ? 1.0 : 0.55
 
                 MouseArea {
@@ -294,12 +294,12 @@ Item {
                         anchors.verticalCenter: parent.verticalCenter
                         spacing: 2
 
-                        Rectangle {
+                        ActionSurface {
                             id: valueChip
                             visible: showEdit
                             width: Math.min(130, valueText.implicitWidth + 18)
                             height: 30
-                            radius: 8
+                            originalRadius: 8
                             color: themePalette.chip
                             opacity: (rowEnabled && chipEnabled) ? 1.0 : 0.5
                             anchors.verticalCenter: parent.verticalCenter
@@ -366,27 +366,12 @@ Item {
                             }
                         }
 
-                        Rectangle {
+                        SwitchTrack {
                             id: toggle
                             visible: showToggle
-                            width: 44
-                            height: 26
-                            radius: 13
+                            checked: rowChecked
                             anchors.verticalCenter: parent.verticalCenter
-                            color: rowChecked ? themePalette.accent : themePalette.track
                             opacity: rowEnabled ? 1.0 : 0.4
-
-                            Rectangle {
-                                width: 22
-                                height: 22
-                                radius: 11
-                                y: 2
-                                x: rowChecked ? 20 : 2
-                                color: "#ffffff"
-                                Behavior on x {
-                                    NumberAnimation { duration: 120; easing.type: Easing.OutCubic }
-                                }
-                            }
                             MouseArea {
                                 anchors.fill: parent
                                 enabled: rowEnabled

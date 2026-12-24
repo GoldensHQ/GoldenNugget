@@ -53,7 +53,7 @@ Rectangle {
             Layout.fillWidth: true
             Layout.fillHeight: true
             color: themePalette.card
-            radius: 14
+            radius: themePalette.metrics.card
             border.width: 1
             border.color: themePalette.border
 
@@ -90,11 +90,11 @@ Rectangle {
                         textFormat: Text.PlainText
                     }
 
-                    Rectangle {
+                    ActionSurface {
                         visible: dialogController.detail.length > 0
                         Layout.fillWidth: true
                         Layout.preferredHeight: 30
-                        radius: 8
+                        originalRadius: 8
                         color: detailHover.containsMouse ? themePalette.surfaceHover
                                                          : "transparent"
 
@@ -147,7 +147,7 @@ Rectangle {
                         font.pixelSize: 14
                         selectByMouse: true
                         background: Rectangle {
-                            radius: 10
+                            radius: themePalette.original ? 10 : themePalette.metrics.small
                             color: themePalette.input
                             border.width: 1
                             border.color: input.activeFocus ? themePalette.accent
@@ -216,7 +216,7 @@ Rectangle {
             Repeater {
                 model: JSON.parse(dialogController.buttonsJson)
 
-                delegate: Rectangle {
+                delegate: ActionSurface {
                     id: button
 
                     required property var modelData
@@ -224,7 +224,7 @@ Rectangle {
 
                     Layout.fillWidth: true
                     Layout.preferredHeight: 44
-                    radius: 14
+                    originalRadius: 14
                     color: {
                         if (modelData.danger)
                             return buttonHover.containsMouse

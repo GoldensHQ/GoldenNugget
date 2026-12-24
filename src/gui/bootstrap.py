@@ -39,7 +39,6 @@ def preload_backend():
                 sys.path.insert(0, _sid_python)
             import simpleidevice.exceptions
             import simpleidevice.service_connection
-            from simpleidevice import ca, usbmux
             from simpleidevice.lockdown import create_using_usbmux
             from simpleidevice.services.diagnostics import DiagnosticsService
             from simpleidevice.services.installation_proxy import (
@@ -47,6 +46,8 @@ def preload_backend():
             )
             from simpleidevice.services.mobile_config import MobileConfigService
             from simpleidevice.services.mobilebackup2 import Mobilebackup2Service
+
+            from simpleidevice import ca, usbmux
         except BaseException as e:  # surfaced on the main thread below
             _dm_preload_error.append(e)
         finally:
@@ -69,7 +70,7 @@ def configure_appearance(app):
 
     from src.gui.theme import ColorThemeManager
     _color_theme = ColorThemeManager.instance()
-    # Pins the colour scheme too, so the OS light/dark setting never leaks in.
+    # Resolve the saved profile and scheme before constructing views.
     _color_theme.apply_to_app(app)
 
     # No bundled font: use the platform default UI font.

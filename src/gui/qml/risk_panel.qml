@@ -7,7 +7,7 @@ import QtQuick.Layouts
 Rectangle {
     id: root
     color: themePalette.card
-    radius: 10
+    radius: themePalette.original ? 10 : themePalette.metrics.small
     border.width: 1
     border.color: themePalette.border
 

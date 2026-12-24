@@ -181,6 +181,12 @@ class ConfirmationDialog(QmlWindow):
 
 def ask_confirmation(parent, title, message, confirm_text, *, destructive=False,
                      icon=":/icon/questionmark.circle.svg", subject=None):
+    if ColorThemeManager.instance().native_windows:
+        from src.gui.theme.windows_native import confirm
+        result = confirm(parent, title, message, confirm_text,
+                         QCoreApplication.translate("Nugget", "Cancel"), destructive, subject)
+        if result is not None:
+            return result
     dialog = ConfirmationDialog(parent, title, message, confirm_text,
                                 destructive=destructive, icon=icon, subject=subject)
     accepted = dialog.exec() == 1  # QDialog.Accepted

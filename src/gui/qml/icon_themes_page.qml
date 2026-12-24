@@ -36,10 +36,10 @@ Item {
                 { label: appsOnIphoneText, primary: false, action: "apps" }
             ]
 
-            delegate: Rectangle {
+            delegate: ActionSurface {
                 width: actionLabel.implicitWidth + 36
                 height: 42
-                radius: 12
+                originalRadius: 12
                 color: modelData.primary
                        ? (actionHover.containsMouse
                           ? themePalette.accentHover : themePalette.accent)
@@ -106,7 +106,7 @@ Item {
                 x: 8
                 width: parent.width - 16
                 height: Math.max(76, cardRow.implicitHeight + 20)
-                radius: 14
+                radius: themePalette.metrics.card
                 color: themePalette.card
                 border.width: 1
                 border.color: themePalette.border

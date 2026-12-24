@@ -11,7 +11,7 @@ Item {
 
     Rectangle {
         anchors.fill: parent
-        radius: 20
+        radius: themePalette.original ? 20 : themePalette.metrics.card
         color: themePalette.card
         border.width: 1
         border.color: themePalette.border
@@ -47,7 +47,7 @@ Item {
                     Layout.fillWidth: true
                     Layout.preferredWidth: 0
                     Layout.preferredHeight: 188
-                    radius: 20
+                    radius: themePalette.original ? 20 : themePalette.metrics.card
                     color: themePalette.chip
                     border.width: 1
                     border.color: themePalette.border
@@ -103,7 +103,7 @@ Item {
         Rectangle {
             Layout.fillWidth: true
             Layout.preferredHeight: creditsColumn.implicitHeight + 36
-            radius: 16
+            radius: themePalette.original ? 16 : themePalette.metrics.card
             color: themePalette.elevated
             border.width: 1
             border.color: themePalette.border

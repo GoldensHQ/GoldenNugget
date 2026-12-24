@@ -54,7 +54,7 @@ Rectangle {
                 onTextChanged: logViewerController.setSearch(text)
                 background: Rectangle {
                     color: themePalette.input
-                    radius: 10
+                    radius: themePalette.original ? 10 : themePalette.metrics.small
                     border.width: 1
                     border.color: themePalette.border
                 }
@@ -103,7 +103,7 @@ Rectangle {
             Layout.fillWidth: true
             Layout.fillHeight: true
             color: themePalette.input
-            radius: 10
+            radius: themePalette.original ? 10 : themePalette.metrics.small
             border.width: 1
             border.color: themePalette.border
             clip: true
@@ -164,10 +164,10 @@ Rectangle {
             Layout.fillWidth: true
             spacing: 8
 
-            Rectangle {
+            ActionSurface {
                 Layout.preferredWidth: reloadLabel.implicitWidth + 24
                 Layout.preferredHeight: 38
-                radius: 12
+                originalRadius: 12
                 color: reloadHover.containsMouse
                        ? themePalette.surfaceHover : themePalette.card
                 border.width: 1
@@ -192,10 +192,10 @@ Rectangle {
                 }
             }
 
-            Rectangle {
+            ActionSurface {
                 Layout.preferredWidth: openFileLabel.implicitWidth + 24
                 Layout.preferredHeight: 38
-                radius: 12
+                originalRadius: 12
                 color: openFileHover.containsMouse
                        ? themePalette.surfaceHover : themePalette.card
                 border.width: 1
@@ -220,10 +220,10 @@ Rectangle {
                 }
             }
 
-            Rectangle {
+            ActionSurface {
                 Layout.preferredWidth: openFolderLabel.implicitWidth + 24
                 Layout.preferredHeight: 38
-                radius: 12
+                originalRadius: 12
                 color: openFolderHover.containsMouse
                        ? themePalette.surfaceHover : themePalette.card
                 border.width: 1
@@ -248,10 +248,10 @@ Rectangle {
                 }
             }
 
-            Rectangle {
+            ActionSurface {
                 Layout.preferredWidth: copyLabel.implicitWidth + 24
                 Layout.preferredHeight: 38
-                radius: 12
+                originalRadius: 12
                 color: copyHover.containsMouse
                        ? themePalette.surfaceHover : themePalette.card
                 border.width: 1
@@ -276,10 +276,10 @@ Rectangle {
                 }
             }
 
-            Rectangle {
+            ActionSurface {
                 Layout.preferredWidth: diagnosticsLabel.implicitWidth + 24
                 Layout.preferredHeight: 38
-                radius: 12
+                originalRadius: 12
                 color: diagnosticsHover.containsMouse
                        ? themePalette.surfaceHover : themePalette.card
                 border.width: 1
@@ -304,10 +304,10 @@ Rectangle {
 
             Item { Layout.fillWidth: true }
 
-            Rectangle {
+            ActionSurface {
                 Layout.preferredWidth: closeLabel.implicitWidth + 32
                 Layout.preferredHeight: 38
-                radius: 12
+                originalRadius: 12
                 color: closeHover.containsMouse
                        ? themePalette.accentHover : themePalette.accent
 

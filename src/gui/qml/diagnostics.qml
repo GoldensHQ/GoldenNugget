@@ -32,7 +32,7 @@ Rectangle {
             Layout.fillWidth: true
             Layout.fillHeight: true
             color: themePalette.input
-            radius: 10
+            radius: themePalette.original ? 10 : themePalette.metrics.small
             border.width: 1
             border.color: themePalette.border
             clip: true
@@ -77,10 +77,10 @@ Rectangle {
             Layout.fillWidth: true
             spacing: 12
 
-            Rectangle {
+            ActionSurface {
                 width: saveLabel.implicitWidth + 32
                 height: 42
-                radius: 12
+                originalRadius: 12
                 color: saveHover.containsMouse
                        ? themePalette.surfaceHover : themePalette.card
                 border.width: 1
@@ -105,10 +105,10 @@ Rectangle {
 
             Item { Layout.fillWidth: true }
 
-            Rectangle {
+            ActionSurface {
                 width: closeLabel.implicitWidth + 32
                 height: 42
-                radius: 12
+                originalRadius: 12
                 color: closeHover.containsMouse
                        ? themePalette.surfaceHover : themePalette.card
                 border.width: 1

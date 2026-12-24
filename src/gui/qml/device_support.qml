@@ -42,7 +42,7 @@ Rectangle {
                 Rectangle {
                     Layout.fillWidth: true
                     implicitHeight: deviceBody.implicitHeight + 32
-                    radius: 14
+                    radius: themePalette.metrics.card
                     color: themePalette.card
                     border.width: 1
                     border.color: themePalette.border
@@ -116,7 +116,7 @@ Rectangle {
                             required property var modelData
                             Layout.fillWidth: true
                             implicitHeight: 74
-                            radius: 14
+                            radius: themePalette.metrics.card
                             color: themePalette.card
                             border.width: 1
                             border.color: themePalette.border
@@ -172,7 +172,7 @@ Rectangle {
                         property bool expanded: false
                         Layout.fillWidth: true
                         implicitHeight: sectionBody.implicitHeight + 28
-                        radius: 14
+                        radius: themePalette.metrics.card
                         color: themePalette.card
                         border.width: 1
                         border.color: themePalette.border
@@ -248,7 +248,7 @@ Rectangle {
         Rectangle {
             Layout.fillWidth: true
             Layout.preferredHeight: 48
-            radius: 14
+            radius: themePalette.metrics.card
             color: doneHover.containsMouse
                    ? themePalette.surfaceHover : themePalette.card
             border.width: 1

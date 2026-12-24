@@ -69,7 +69,7 @@ Rectangle {
             Accessible.name: codeAccessible
             background: Rectangle {
                 color: themePalette.input
-                radius: 10
+                radius: themePalette.original ? 10 : themePalette.metrics.small
                 border.width: 1
                 border.color: themePalette.border
             }
@@ -79,10 +79,10 @@ Rectangle {
             Layout.fillWidth: true
             spacing: 12
 
-            Rectangle {
+            ActionSurface {
                 Layout.fillWidth: true
                 Layout.preferredHeight: 44
-                radius: 12
+                originalRadius: 12
                 color: copyHover.containsMouse
                        ? themePalette.surfaceHover : themePalette.card
                 border.width: 1
@@ -104,10 +104,10 @@ Rectangle {
                 }
             }
 
-            Rectangle {
+            ActionSurface {
                 Layout.fillWidth: true
                 Layout.preferredHeight: 44
-                radius: 12
+                originalRadius: 12
                 color: saveHover.containsMouse
                        ? themePalette.surfaceHover : themePalette.card
                 border.width: 1
@@ -129,10 +129,10 @@ Rectangle {
                 }
             }
 
-            Rectangle {
+            ActionSurface {
                 Layout.fillWidth: true
                 Layout.preferredHeight: 44
-                radius: 12
+                originalRadius: 12
                 color: doneHover.containsMouse
                        ? themePalette.accentHover : themePalette.accent
 

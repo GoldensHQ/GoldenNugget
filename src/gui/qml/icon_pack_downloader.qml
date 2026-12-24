@@ -66,7 +66,7 @@ Rectangle {
                 height: grid.cellHeight - 10
                 x: 4
                 y: 4
-                radius: 12
+                radius: themePalette.original ? 12 : themePalette.metrics.card
                 color: cardHover.containsMouse
                        ? themePalette.surfaceHover : themePalette.card
 
@@ -143,10 +143,10 @@ Rectangle {
             }
         }
 
-        Rectangle {
+        ActionSurface {
             Layout.fillWidth: true
             Layout.preferredHeight: 48
-            radius: 14
+            originalRadius: 14
             color: closeArea.containsMouse
                    ? themePalette.accentHover : themePalette.accent
 

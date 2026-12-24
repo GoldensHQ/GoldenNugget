@@ -12,14 +12,14 @@ from src.gui.theme.theme_manager import ColorThemeManager
 
 def t(style_key: str) -> str:
     """Render a named stylesheet template with the current theme colors."""
-    payload = dict(ColorThemeManager.instance().colors.__dict__)
+    payload = ColorThemeManager.instance().style_tokens
     return STYLES[style_key].format_map(payload)
 
 
 def themed_stylesheet(style_key: str, **extra) -> str:
     """Render a stylesheet template with the current colors plus runtime
     extras (e.g. a generated caret image path passed as ``caret=...``)."""
-    payload = dict(ColorThemeManager.instance().colors.__dict__)
+    payload = ColorThemeManager.instance().style_tokens
     payload.update(extra)
     return STYLES[style_key].format_map(payload)
 

@@ -87,7 +87,7 @@ Item {
     Rectangle {
         id: track
         anchors.fill: parent
-        radius: 12
+        radius: themePalette.original ? 12 : themePalette.metrics.card
         border.width: 1
         border.color: Qt.rgba(1, 1, 1, 40 / 255)
         gradient: Gradient {
@@ -133,8 +133,10 @@ Item {
                     }
 
                     background: Rectangle {
-                        radius: 8
+                        radius: themePalette.metrics.small
                         color: "transparent"
+
+                        SelectionMark { selected: segment.selected }
 
                         // Hover wash: rgba(255, 255, 255, 20).
                         Rectangle {
@@ -149,7 +151,7 @@ Item {
                         Rectangle {
                             anchors.fill: parent
                             radius: parent.radius
-                            visible: segment.selected
+                            visible: segment.selected && themePalette.original
                             border.width: 1
                             border.color: Qt.rgba(1, 1, 1, 90 / 255)
                             gradient: Gradient {

@@ -23,7 +23,7 @@ Item {
                     Layout.fillWidth: true
                     Layout.preferredWidth: 0
                     Layout.preferredHeight: 80
-                    radius: 16
+                    radius: themePalette.original ? 16 : themePalette.metrics.card
                     color: themePalette.card
                     border.width: 1
                     border.color: themePalette.border
@@ -69,7 +69,7 @@ Item {
                     Layout.fillWidth: true
                     Layout.preferredWidth: 0
                     Layout.preferredHeight: 80
-                    radius: 16
+                    radius: themePalette.original ? 16 : themePalette.metrics.card
                     color: linkArea.containsMouse
                            ? themePalette.surfaceHover : themePalette.card
                     border.width: 1

@@ -88,7 +88,7 @@ Item {
                 anchors.right: parent.right
                 anchors.top: parent.top
                 height: cardRow.implicitHeight + 24
-                radius: 14
+                radius: themePalette.metrics.card
                 color: themePalette.card
                 border.width: 1
                 border.color: themePalette.border
@@ -135,10 +135,10 @@ Item {
                         // mini buttons ("Edit")
                         Repeater {
                             model: rowButtons
-                            delegate: Rectangle {
+                            delegate: ActionSurface {
                                 width: buttonText.implicitWidth + 22
                                 height: 30
-                                radius: 8
+                                originalRadius: 8
                                 color: themePalette.chip
                                 anchors.verticalCenter: parent.verticalCenter
                                 Text {
@@ -158,27 +158,11 @@ Item {
                         }
 
                         // switch
-                        Rectangle {
+                        SwitchTrack {
                             id: switchTrack
                             visible: rowType === 2
-                            width: 44
-                            height: 26
-                            radius: 13
+                            checked: rowItem.localChecked
                             anchors.verticalCenter: parent.verticalCenter
-                            color: rowItem.localChecked
-                                   ? themePalette.accent : themePalette.track
-
-                            Rectangle {
-                                width: 22
-                                height: 22
-                                radius: 11
-                                y: 2
-                                x: rowItem.localChecked ? 20 : 2
-                                color: "#ffffff"
-                                Behavior on x {
-                                    NumberAnimation { duration: 120; easing.type: Easing.OutCubic }
-                                }
-                            }
                             MouseArea {
                                 objectName: "supervisionSwitch"
                                 anchors.fill: parent

@@ -75,7 +75,7 @@ Rectangle {
                 onTextChanged: catalogController.setSearch(text)
                 background: Rectangle {
                     color: themePalette.input
-                    radius: 10
+                    radius: themePalette.original ? 10 : themePalette.metrics.small
                     border.width: 1
                     border.color: searchField.activeFocus
                                   ? themePalette.accent : themePalette.border
@@ -91,10 +91,10 @@ Rectangle {
                 onToggled: catalogController.setCompatibleOnly(checked)
             }
 
-            Rectangle {
+            ActionSurface {
                 Layout.preferredWidth: refreshLabel.implicitWidth + 28
                 Layout.preferredHeight: 36
-                radius: 10
+                originalRadius: 10
                 enabled: catalogController.refreshEnabled
                 opacity: enabled ? 1.0 : 0.5
                 color: refreshHover.containsMouse && enabled
@@ -140,7 +140,7 @@ Rectangle {
             Rectangle {
                 Layout.preferredWidth: 320
                 Layout.fillHeight: true
-                radius: 10
+                radius: themePalette.original ? 10 : themePalette.metrics.small
                 color: themePalette.input
 
                 ListView {
@@ -267,7 +267,7 @@ Rectangle {
                     visible: catalogController.riskVisible
                     Layout.fillWidth: true
                     implicitHeight: riskBody.implicitHeight + 20
-                    radius: 10
+                    radius: themePalette.original ? 10 : themePalette.metrics.small
                     color: themePalette.card
                     border.width: 1
                     border.color: themePalette.border
@@ -332,11 +332,11 @@ Rectangle {
 
                     Item { Layout.fillWidth: true }
 
-                    Rectangle {
+                    ActionSurface {
                         visible: catalogController.previewVisible
                         Layout.preferredWidth: previewLabel.implicitWidth + 32
                         Layout.preferredHeight: 44
-                        radius: 12
+                        originalRadius: 12
                         enabled: catalogController.importEnabled
                         opacity: enabled ? 1.0 : 0.5
                         color: previewHover.containsMouse && enabled
@@ -362,10 +362,10 @@ Rectangle {
                         }
                     }
 
-                    Rectangle {
+                    ActionSurface {
                         Layout.preferredWidth: importLabel.implicitWidth + 40
                         Layout.preferredHeight: 44
-                        radius: 12
+                        originalRadius: 12
                         enabled: catalogController.importEnabled
                         opacity: enabled ? 1.0 : 0.5
                         color: importHover.containsMouse && enabled
@@ -397,10 +397,10 @@ Rectangle {
             Layout.fillWidth: true
             spacing: 12
 
-            Rectangle {
+            ActionSurface {
                 Layout.preferredWidth: repoLabel.implicitWidth + 28
                 Layout.preferredHeight: 36
-                radius: 10
+                originalRadius: 10
                 color: repoHover.containsMouse
                        ? themePalette.surfaceHover : themePalette.card
                 border.width: 1
@@ -425,11 +425,11 @@ Rectangle {
 
             Item { Layout.fillWidth: true }
 
-            Rectangle {
+            ActionSurface {
                 visible: !embedded
                 Layout.preferredWidth: closeLabel.implicitWidth + 40
                 Layout.preferredHeight: 44
-                radius: 14
+                originalRadius: 14
                 color: closeHover.containsMouse
                        ? themePalette.surfaceHover : themePalette.card
                 border.width: 1

@@ -35,7 +35,7 @@ Rectangle {
                 id: installCard
                 Layout.fillWidth: true
                 height: installRow.implicitHeight + 24
-                radius: 14
+                radius: themePalette.metrics.card
                 color: installHover.hovered ? themePalette.surfaceHover : themePalette.card
                 border.width: 1
                 border.color: themePalette.border
@@ -97,10 +97,10 @@ Rectangle {
                 Layout.fillWidth: true
                 spacing: 8
 
-                Rectangle {
+                ActionSurface {
                     Layout.fillWidth: true
                     height: 40
-                    radius: 12
+                    originalRadius: 12
                     color: controller.busy ? themePalette.track : themePalette.accent
                     opacity: controller.busy ? 0.5 : 1.0
 
@@ -120,10 +120,10 @@ Rectangle {
                     }
                 }
 
-                Rectangle {
+                ActionSurface {
                     Layout.fillWidth: true
                     height: 40
-                    radius: 12
+                    originalRadius: 12
                     color: themePalette.card
                     border.width: 1
                     border.color: themePalette.border
@@ -150,7 +150,7 @@ Rectangle {
                 id: pairCard
                 Layout.fillWidth: true
                 height: pairRow.implicitHeight + 24
-                radius: 14
+                radius: themePalette.metrics.card
                 color: pairHover.hovered ? themePalette.surfaceHover : themePalette.card
                 border.width: 1
                 border.color: themePalette.border
@@ -166,7 +166,7 @@ Rectangle {
                     Rectangle {
                         Layout.preferredWidth: 40
                         Layout.preferredHeight: 40
-                        radius: 10
+                        radius: themePalette.original ? 10 : themePalette.metrics.small
                         color: themePalette.chip
                         border.width: 1
                         border.color: themePalette.border
@@ -210,10 +210,10 @@ Rectangle {
                 }
             }
 
-            Rectangle {
+            ActionSurface {
                 Layout.fillWidth: true
                 height: 40
-                radius: 12
+                originalRadius: 12
                 color: controller.busy ? themePalette.track : themePalette.accent
                 opacity: controller.busy ? 0.5 : 1.0
 
@@ -245,7 +245,7 @@ Rectangle {
             Rectangle {
                 Layout.fillWidth: true
                 Layout.minimumHeight: 60
-                radius: 12
+                radius: themePalette.original ? 12 : themePalette.metrics.card
                 color: themePalette.card
                 border.width: 1
                 border.color: themePalette.border

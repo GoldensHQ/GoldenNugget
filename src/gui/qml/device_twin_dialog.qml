@@ -63,10 +63,10 @@ Rectangle {
 
             Item { Layout.fillWidth: true }
 
-            Rectangle {
+            ActionSurface {
                 Layout.preferredWidth: 120
                 Layout.preferredHeight: 44
-                radius: 14
+                originalRadius: 14
                 color: closeHover.containsMouse
                        ? themePalette.surfaceHover : themePalette.card
                 border.width: 1

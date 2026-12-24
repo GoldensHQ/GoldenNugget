@@ -7,7 +7,7 @@ import QtQuick.Layouts
 
 Rectangle {
     id: root
-    radius: 16
+    radius: themePalette.original ? 16 : themePalette.metrics.card
     color: themePalette.card
     border.width: 1
     border.color: themePalette.border
@@ -86,10 +86,10 @@ Rectangle {
             }
         }
 
-        Rectangle {
+        ActionSurface {
             Layout.fillWidth: true
             Layout.preferredHeight: 44
-            radius: 12
+            originalRadius: 12
             color: expandArea.containsMouse
                    ? themePalette.surfaceHover : themePalette.elevated
             border.width: 1
@@ -117,10 +117,12 @@ Rectangle {
             Layout.fillWidth: true
             Layout.preferredHeight: 120
             clip: true
-            ScrollBar.horizontal.policy: ScrollBar.AsNeeded
+            contentWidth: availableWidth
+            ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
             ScrollBar.vertical.policy: ScrollBar.AsNeeded
 
             TextArea {
+                implicitHeight: contentHeight + topPadding + bottomPadding
                 readOnly: true
                 text: resultController.detailsText
                 color: themePalette.text
@@ -131,7 +133,7 @@ Rectangle {
                     color: themePalette.input
                     border.width: 1
                     border.color: themePalette.border
-                    radius: 8
+                    radius: themePalette.metrics.small
                 }
             }
         }
@@ -141,10 +143,12 @@ Rectangle {
             Layout.fillWidth: true
             Layout.preferredHeight: 160
             clip: true
-            ScrollBar.horizontal.policy: ScrollBar.AsNeeded
+            contentWidth: availableWidth
+            ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
             ScrollBar.vertical.policy: ScrollBar.AsNeeded
 
             TextArea {
+                implicitHeight: contentHeight + topPadding + bottomPadding
                 readOnly: true
                 text: resultController.logText
                 color: themePalette.text
@@ -155,7 +159,7 @@ Rectangle {
                     color: themePalette.input
                     border.width: 1
                     border.color: themePalette.border
-                    radius: 8
+                    radius: themePalette.metrics.small
                 }
             }
         }
@@ -164,11 +168,11 @@ Rectangle {
             Layout.fillWidth: true
             spacing: 8
 
-            Rectangle {
+            ActionSurface {
                 visible: resultController.expanded
                 Layout.preferredWidth: logLabel.implicitWidth + 28
                 Layout.preferredHeight: 36
-                radius: 10
+                originalRadius: 10
                 color: logArea.containsMouse
                        ? themePalette.surfaceHover : themePalette.elevated
                 border.width: 1
@@ -192,10 +196,10 @@ Rectangle {
 
             Item { Layout.fillWidth: true }
 
-            Rectangle {
+            ActionSurface {
                 Layout.preferredWidth: dismissLabel.implicitWidth + 28
                 Layout.preferredHeight: 44
-                radius: 12
+                originalRadius: 12
                 color: dismissArea.containsMouse
                        ? themePalette.surfaceHover : themePalette.elevated
                 border.width: 1

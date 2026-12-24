@@ -173,7 +173,7 @@ class MainWindow(QtWidgets.QMainWindow, DeviceBarMixin, SettingsMixin,
 
         self.initial_load = True
 
-        # Color theme manager (single dark palette + accent)
+        # Color theme manager (desktop profile, scheme and accent)
         self._color_theme = ColorThemeManager.instance()
         self._color_theme.theme_changed.connect(self._on_color_theme_changed)
 
@@ -587,9 +587,9 @@ class MainWindow(QtWidgets.QMainWindow, DeviceBarMixin, SettingsMixin,
         # liquid overlay (inputs/scrollbars/sliders). Composing them here keeps
         # the tree polished once — a second setStyleSheet after startup would
         # walk every widget again (~0.3 s).
-        self.setStyleSheet(t("global") + liquid_overlay_css())
-        # Also update the QPalette so native widgets pick up the colors
-        self._color_theme.apply_to_app()
+        sheet = t("global") + liquid_overlay_css()
+        if self.styleSheet() != sheet:
+            self.setStyleSheet(sheet)
         # Re-style the ios_pages stack. Its sheet only paints the page
         # background, which an accent change never alters, so an unchanged
         # sheet must not be re-set: setStyleSheet re-polishes the largest
@@ -599,7 +599,7 @@ class MainWindow(QtWidgets.QMainWindow, DeviceBarMixin, SettingsMixin,
             self.ios_pages.setStyleSheet(page_bg)
 
     def _on_color_theme_changed(self):
-        """Called when the color theme (accent) changes."""
+        """Refresh the visible page without constructing lazy pages."""
         self._apply_global_stylesheet()
         page = self.ios_pages.currentWidget()
         if page is not None and hasattr(page, "_retheme"):

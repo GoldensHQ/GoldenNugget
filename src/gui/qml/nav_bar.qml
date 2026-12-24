@@ -50,9 +50,9 @@ Rectangle {
                 Layout.alignment: Qt.AlignVCenter
                 implicitHeight: 40
                 implicitWidth: headingRow.implicitWidth + 24
-                radius: 18
-                color: themePalette.card
-                border.width: 1
+                radius: themePalette.original ? 18 : themePalette.metrics.card
+                color: themePalette.original ? themePalette.card : "transparent"
+                border.width: themePalette.original ? 1 : 0
                 border.color: themePalette.divider
 
                 Row {
@@ -68,7 +68,7 @@ Rectangle {
                         height: 32
                         width: backRow.implicitWidth + 32
                         anchors.verticalCenter: parent.verticalCenter
-                        radius: 16
+                        radius: themePalette.original ? 16 : themePalette.metrics.button
                         color: backMouse.containsMouse
                                ? themePalette.surfaceHover : "transparent"
 
@@ -123,7 +123,7 @@ Rectangle {
                         anchors.verticalCenter: parent.verticalCenter
                         text: root.title
                         color: themePalette.text
-                        font.pixelSize: 27
+                        font.pixelSize: themePalette.metrics.titleSize
                         font.weight: Font.DemiBold
                     }
                 }
@@ -140,7 +140,7 @@ Rectangle {
                     Rectangle {
                         implicitHeight: 36
                         implicitWidth: actionLabel.implicitWidth + 28
-                        radius: 10
+                        radius: themePalette.original ? 10 : themePalette.metrics.small
                         color: actionMouse.containsMouse
                                ? themePalette.surfaceHover : "transparent"
 
@@ -185,12 +185,13 @@ Rectangle {
                     Rectangle {
                         height: 32
                         width: categoryLabel.implicitWidth + 24
-                        radius: 16
+                        radius: themePalette.original ? 16 : themePalette.metrics.button
                         color: index === root.selectedCategory
                                ? themePalette.card
                                : categoryMouse.containsMouse
                                  ? themePalette.surfaceHover : "transparent"
 
+                        SelectionMark { selected: index === root.selectedCategory }
                         Text {
                             id: categoryLabel
                             anchors.centerIn: parent

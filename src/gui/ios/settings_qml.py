@@ -9,10 +9,12 @@ slots the QML delegates call.
 
 from __future__ import annotations
 
-from PySide6.QtCore import QCoreApplication, QObject, Slot
+from PySide6.QtCore import Property, QCoreApplication, QLocale, QObject, Signal, Slot
 
 from src.gui.ios.settings_model import SettingsListModel
 from src.gui.qml_support import QmlPage
+from src.gui.theme.profiles import profiles
+from src.gui.theme.theme_manager import ColorThemeManager
 
 
 def _tr(text: str) -> str:
@@ -22,9 +24,58 @@ def _tr(text: str) -> str:
 class SettingsController(QObject):
     """QML-facing adapter: forwards row actions to the Settings page."""
 
+    appearanceChanged = Signal()
+
     def __init__(self, page, parent=None):
         super().__init__(parent)
         self._page = page
+        self._theme = ColorThemeManager.instance()
+        self._theme.theme_changed.connect(self.appearanceChanged)
+        self.refresh_labels()
+
+    def refresh_labels(self):
+        ru = QLocale().language() == QLocale.Language.Russian
+        self.labels = {
+            "auto": "Автовыбор" if ru else _tr("Automatic"),
+            "reset": "Сбросить" if ru else _tr("Reset"),
+            "light": "Светлый" if ru else _tr("Light"),
+            "dark": "Тёмный" if ru else _tr("Dark"),
+            "system": "Системный" if ru else _tr("System"),
+            "theme": "Тема" if ru else _tr("Theme"),
+            "mode": "Режим" if ru else _tr("Mode"),
+        }
+        self.appearanceChanged.emit()
+
+    @property
+    def appearance_search(self):
+        names = [p.name for p in profiles().values()]
+        return " ".join(["appearance theme mode", *names, *self.labels.values()]).casefold()
+
+    @Property("QVariantMap", notify=appearanceChanged)
+    def appearance(self):
+        tm = self._theme
+        options = []
+        for profile in profiles().values():
+            colors = tm.preview_colors(profile)
+            options.append(dict(key=profile.key, name=profile.name, metrics=profile.metrics,
+                                bg=colors.bg_primary, card=colors.bg_secondary, chip=colors.bg_tertiary,
+                                ink=colors.text_primary, muted=colors.text_secondary,
+                                accent=colors.accent, border=colors.border))
+        return dict(options=options, labels=self.labels, selected=tm.profile.key,
+                    auto=tm.choice == "auto", detected=profiles()[tm.detected].name,
+                    mode=tm.mode)
+
+    @Slot(str)
+    def selectTheme(self, key):
+        self._theme.choose(key, self._theme.mode)
+
+    @Slot(str)
+    def selectMode(self, key):
+        self._theme.choose(self._theme.choice, key)
+
+    @Slot()
+    def resetAppearance(self):
+        self._theme.reset_appearance()
 
     @Slot(str, bool)
     def toggle(self, key: str, checked: bool) -> None:
@@ -37,6 +88,23 @@ class SettingsController(QObject):
     @Slot(str, int)
     def button(self, key: str, index: int) -> None:
         self._page._on_row_button(key, index)
+
+    @Slot(str, result=bool)
+    def openOptionMenu(self, key: str) -> bool:
+        if not self._theme.native_windows:
+            return False
+        from src.gui.theme.windows_native import popup
+        row = self._page.model.row_for_key(key)
+        if row is None or not row.enabled:
+            return False
+        items = [{"label": option, "checked": option == row.value, "action": True}
+                 for option in row.options]
+        index = popup(self._page.window, items)
+        if index is None:
+            return False
+        if index >= 0:
+            self.selectOption(key, index)
+        return True
 
     @Slot(str, int)
     def selectOption(self, key: str, index: int) -> None:

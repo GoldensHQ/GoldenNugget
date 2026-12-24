@@ -1,0 +1,52 @@
+{
+  "name": "GNOME",
+  "order": 10,
+  "match": [
+    "gnome",
+    "ubuntu"
+  ],
+  "metrics": {
+    "card": 12,
+    "button": 9,
+    "small": 7,
+    "menu": 12,
+    "dock": 16,
+    "rowPadding": 14,
+    "gap": 4,
+    "toggleWidth": 46,
+    "toggleHeight": 26,
+    "knob": 22,
+    "toggleRadius": 13,
+    "outline": 0,
+    "indicator": "fill",
+    "surface": "raised",
+    "titleSize": 20,
+    "duration": 180
+  },
+  "light": {
+    "bg_primary": "#f6f5f4",
+    "bg_secondary": "#ffffff",
+    "bg_tertiary": "#e6e4e1",
+    "bg_input": "#ffffff",
+    "bg_elevated": "#fafafa",
+    "text_primary": "#242424",
+    "text_secondary": "#595959",
+    "border": "#d5d3d0",
+    "divider": "#e1dfdc",
+    "surface_hover": "#eae9e7",
+    "accent": "#1c71d8"
+  },
+  "dark": {
+    "bg_primary": "#242424",
+    "bg_secondary": "#363636",
+    "bg_tertiary": "#505050",
+    "bg_input": "#303030",
+    "bg_elevated": "#303030",
+    "text_primary": "#ffffff",
+    "text_secondary": "#c7c7c7",
+    "border": "#525252",
+    "divider": "#484848",
+    "surface_hover": "#464646",
+    "accent": "#78aeed"
+  }
+}

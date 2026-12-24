@@ -13,11 +13,11 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from awesomeui.liquid.controls import LiquidDangerButton
+from awesomeui.liquid.motion import animate
+from awesomeui.liquid.panels import DeviceDrawer, RestoreDrawer
 from awesomeui.liquid.pulse_overlay import show_pulse_overlay as PulseOverlay
-from src.gui.liquid.controls import LiquidDangerButton
-from src.gui.liquid.motion import animate
-from src.gui.liquid.panels import DeviceDrawer, RestoreDrawer
-from src.gui.liquid.reveal import DevicePeek, PageReveal
+from awesomeui.liquid.reveal import DevicePeek, PageReveal
 from src.gui.notifications import notify
 from src.gui.qml_support import QmlView
 from src.gui.theme import ColorThemeManager
@@ -163,7 +163,7 @@ class LiquidExperience(QObject):
         home.apply_btn.clicked.connect(self.restore.activate)
         self.window.call_on_page("ios_apply", "set_status_only", True)
         self.restore_button=home.restore_btn
-        from src.gui.liquid.restore_changes_panel import RestoreChangesPanel
+        from awesomeui.liquid.restore_changes_panel import RestoreChangesPanel
         self.restore_changes_panel=RestoreChangesPanel(self.window)
         self.restore_button.clicked.connect(self._open_restore_changes)
 
