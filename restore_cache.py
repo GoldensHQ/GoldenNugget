@@ -45,7 +45,6 @@ PROJECT_ROOT = Path(__file__).resolve().parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from PySide6 import QtCore  # noqa: E402  (QStandardPaths used by the cache)
 from simpleidevice.exceptions import (  # noqa: E402
     ConnectionFailedError,
     ConnectionTerminatedError,
@@ -82,6 +81,16 @@ from src.restore.storage import (  # noqa: E402
     cache_base,
     is_custom_backup_dir,
 )
+from src.utils.paths import APP_NAME, legacy_app_data_dirs  # noqa: E402
+
+
+def _legacy_backup_cache_bases() -> list[Path]:
+    """Pre-rename default cache locations (read-only recovery fallback)."""
+    bases: list[Path] = []
+    for root in legacy_app_data_dirs():
+        bases.append(root / "backup_cache")
+        bases.append(root / root.name / "backup_cache")
+    return bases
 
 
 async def _list_connected_devices_async() -> list:
@@ -137,8 +146,7 @@ async def _find_cache_udid(preferred: str, cache_root: str | None,
         if is_custom_backup_dir():
             # A cache created under the previous default location may still
             # exist there; keep it reachable for standalone recovery.
-            bases.append(Path(QtCore.QStandardPaths.writableLocation(
-                QtCore.QStandardPaths.AppDataLocation)) / "GoldenNugget" / "backup_cache")
+            bases.extend(_legacy_backup_cache_bases())
 
     # candidates for udid
     cached_udids = []
@@ -228,8 +236,7 @@ def _pick_base(cache_root: str | None, udid: str):
         if is_custom_backup_dir():
             # A cache created under the previous default location may still
             # exist there; keep it reachable for standalone recovery.
-            bases.append(Path(QtCore.QStandardPaths.writableLocation(
-                QtCore.QStandardPaths.AppDataLocation)) / "GoldenNugget" / "backup_cache")
+            bases.extend(_legacy_backup_cache_bases())
     for base in bases:
         json_path = base / f"{udid}.json"
         if json_path.is_file():
@@ -433,10 +440,9 @@ def main(argv: list = None) -> int:
                         help="do not reboot the device after restoring (Phase 5)")
     argv = list(sys.argv[1:] if argv is None else argv)
     args = parser.parse_args(argv)
-    # Bootstraps Qt the same way the GUI does so QStandardPaths.AppDataLocation
-    # matches the app's real persistent store (otherwise it resolves one level
-    # up, without the application name, and live backups / the cache master are
-    # never found).
+    # Bootstraps Qt the same way the GUI does so QStandardPaths resolves
+    # AppDataLocation/CacheLocation to the gnugget folder (and Qt's own caches
+    # never recreate the legacy GoldenNugget tree).
     import os as _os
     if not _os.environ.get("QT_QPA_PLATFORM") and _os.name != "nt" and not _os.environ.get("DISPLAY"):
         _os.environ["QT_QPA_PLATFORM"] = "offscreen"
@@ -445,7 +451,8 @@ def main(argv: list = None) -> int:
     if QApplication.instance() is None:
         QApplication(sys.argv)
     QCoreApplication.setOrganizationDomain("com.leemin")
-    QCoreApplication.setApplicationName("GoldenNugget")
+    QCoreApplication.setOrganizationName("")
+    QCoreApplication.setApplicationName(APP_NAME)
     try:
         return asyncio.run(run(args))
     except KeyboardInterrupt:

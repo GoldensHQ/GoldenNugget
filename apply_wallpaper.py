@@ -17,8 +17,13 @@ import sys
 def _qapp():
     from PySide6.QtCore import QCoreApplication
     from PySide6.QtWidgets import QApplication
+
+    from src.utils.paths import APP_NAME
+    # Qt's QStandardPaths caches (qmlcache, qtpipelinecache-*) must land in
+    # gnugget, not in the legacy GoldenNugget tree.
     QCoreApplication.setOrganizationDomain("com.leemin")
-    QCoreApplication.setApplicationName("GoldenNugget")
+    QCoreApplication.setOrganizationName("")
+    QCoreApplication.setApplicationName(APP_NAME)
     return QApplication.instance() or QApplication(sys.argv)
 
 

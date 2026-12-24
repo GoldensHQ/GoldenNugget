@@ -47,6 +47,15 @@ class PageStack(QWidget):
         if self._root is not None:
             self._root.widthChanged.connect(self._sync_sizes)
             self._root.heightChanged.connect(self._sync_sizes)
+            # The shared header lives in navSlot above pageHost. Toggling it
+            # resizes pageContainer without changing the root geometry, and
+            # page items are sized explicitly by _sync_sizes — without following
+            # the container, their height lags a navigation behind and returning
+            # to Home leaves a blank strip under the dock the height of the
+            # last header.
+            container = self._container()
+            container.widthChanged.connect(self._sync_sizes)
+            container.heightChanged.connect(self._sync_sizes)
         ColorThemeManager.instance().theme_changed.connect(self._on_theme_changed)
 
     # ---------- QML scene ----------

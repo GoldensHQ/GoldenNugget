@@ -107,11 +107,15 @@ Replacements (all under `src/utils/`, all Qt-free):
   `brand_dir(root)` returns _root_ unchanged when it already names the app's
   folder (including the pre-rename `GoldenNugget` names), so a backup volume
   chosen before the rename keeps its existing tree.
-  GUI code must not use Qt `QStandardPaths` for app paths: the org/app names
-  still answer the pre-rename folder, so
-  every such write recreates the legacy tree and re-triggers the migration
-  dialog — route caches through `cache_dir()`, user data through
-  `app_data_dir()`.
+  GUI code must not use Qt `QStandardPaths` for app paths — route caches
+  through `cache_dir()`, user data through `app_data_dir()`. Every Qt bootstrap
+  (`main_app.py`, `apply_wallpaper.py`, `restore_cache.py`) instead pins
+  `QCoreApplication.setApplicationName(APP_NAME)` with an empty
+  `organizationName()`, so Qt's own `QStandardPaths::CacheLocation` /
+  `AppDataLocation` (and the `qmlcache` + `qtpipelinecache-*` Qt writes there)
+  land inside `gnugget` on every platform. Never set the application name back
+  to `GoldenNugget`: it recreates the legacy tree and re-triggers the migration
+  dialog.
   `legacy_app_data_dirs()` / `legacy_cache_dirs()` / `legacy_generic_dirs()` are
   the historical locations, used by the migration and by the recovery tools —
   not by normal reads.

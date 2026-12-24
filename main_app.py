@@ -209,13 +209,6 @@ def main() -> int:
     # 3. GUI STARTUP
     print("Starting GoldenNugget...")
 
-    # Keep Qt's QML disk cache (qmlcache) out of the legacy GoldenNugget
-    # folder: Qt resolves it through QStandardPaths using the pre-rename app
-    # name, which would otherwise recreate the old tree and re-trigger the data
-    # migration on every run.
-    from src.utils.paths import cache_dir, ensure_dir
-    os.environ.setdefault("QML_DISK_CACHE_PATH", str(ensure_dir(cache_dir() / "qmlcache")))
-
     # Host OS support gate — before PySide6 loads, so an unsupported host gets
     # a plain tkinter message instead of a crash inside the Qt platform plugin.
     from src.gui.os_gate import unsupported_reason, warn_and_exit
@@ -258,8 +251,18 @@ def main() -> int:
         if maybe_prompt_migration(app.activeWindow()):
             print("[init] User data moved into the new folder")
 
+    # Pin Qt's own names to the app folder so QStandardPaths resolves
+    # AppDataLocation to app_data_dir() and CacheLocation inside cache_dir() on
+    # every platform. Qt writes qmlcache and qtpipelinecache-* under
+    # CacheLocation; with the old "GoldenNugget" app name they recreated the
+    # legacy tree and re-triggered the data migration on every launch. Leave
+    # organizationName empty: QStandardPaths appends <org>/<app>, which would
+    # nest gnugget/gnugget.
+    from src.utils.paths import APP_NAME
+
     QCoreApplication.setOrganizationDomain("com.leemin")
-    QCoreApplication.setApplicationName("GoldenNugget")
+    QCoreApplication.setOrganizationName("")
+    QCoreApplication.setApplicationName(APP_NAME)
     from src.controllers.settings import Settings
     settings = Settings("settings")
 
