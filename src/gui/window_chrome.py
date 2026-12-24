@@ -52,7 +52,6 @@ from PySide6.QtCore import (
 )
 from PySide6.QtGui import QCursor, QGuiApplication, QPainter, QPolygon, QRegion
 from PySide6.QtQuickWidgets import QQuickWidget
-from shiboken6 import isValid as _qt_is_valid
 from PySide6.QtWidgets import (
     QAbstractButton,
     QAbstractItemView,
@@ -64,6 +63,7 @@ from PySide6.QtWidgets import (
     QTabBar,
     QWidget,
 )
+from shiboken6 import isValid as _qt_is_valid
 
 from awesomeui.liquid.controls import blurred_backdrop
 from src.gui import native_corners
@@ -174,6 +174,19 @@ CONTENT_TOP_INSET = 34
 #: The blank strip across the window's top that drags it, whatever page is
 #: showing. Buttons and inputs inside it keep their own behaviour.
 DRAG_STRIP_HEIGHT = 42
+
+#: Pointer travel before a press becomes a window drag (px).
+#: ``QApplication.startDragDistance()`` is 10 px: the window stood still for
+#: the first 10 px of every drag and then jumped by that amount when the
+#: gesture finally started. Two pixels keep clicks and double clicks intact
+#: without a visible lag.
+_DRAG_START_PX = 2
+
+#: Minimum interval between manual ``window.move()`` calls during a drag (s).
+#: On Windows, flooding the compositor with move() calls on every mouse event
+#: makes the window stutter; 60 fps matches the typical refresh rate. Linux's
+#: compositor smooths this out, which is why the regression is Windows-only.
+_DRAG_THROTTLE_SEC = 0.016
 
 #: Backdrop downscale for the title strip; the upscale in QML is the blur
 #: (same trick as the floating dock).
@@ -418,7 +431,7 @@ class ChromeController(QObject):
 
     @Slot(float, float)
     def drag(self, x: float, y: float) -> None:
-        self._chrome.drag_strip()
+        self._chrome.drag_strip(QPoint(round(x), round(y)))
 
     @Slot()
     def release(self) -> None:
@@ -476,6 +489,9 @@ class WindowChrome(QObject):
         self._resize_grab = None
         self._move_grab = None
         self._move_dragging = False
+        self._system_move_active = False
+        self._drag_start_local = None
+        self._last_manual_move = 0.0
         self._cursor_widget = None
         self._cursor_backup = None
         self._zoomed = False
@@ -754,6 +770,7 @@ class WindowChrome(QObject):
             self._resize_grab = None
             self._move_grab = None
             self._move_dragging = False
+            self._invalidate_strip_backdrop()
             return False
         if etype == QEvent.Type.MouseButtonDblClick:
             if event.button() == Qt.MouseButton.LeftButton and \
@@ -809,6 +826,11 @@ class WindowChrome(QObject):
 
     # ---- title strip backdrop --------------------------------------------
 
+    def _gesture_active(self) -> bool:
+        """True while the OS or the fallback owns a move/resize gesture."""
+        return (self._system_move_active or self._move_dragging
+                or self._resize_grab is not None)
+
     def _invalidate_strip_backdrop(self, force: bool = False):
         """Mark the strip's frosted read stale and repaint the overlay.
 
@@ -818,7 +840,8 @@ class WindowChrome(QObject):
         frame behind the content; the short mute keeps the grab's own repaints
         from re-arming it forever.
         """
-        if self._strip_grabbing or self._controller.compact:
+        if self._torn_down or not self._window_alive() or \
+                self._strip_grabbing or self._controller.compact:
             return
         if not force and time.monotonic() < self._strip_mute_until:
             return
@@ -827,7 +850,7 @@ class WindowChrome(QObject):
 
     def _paint_strip_backdrop(self, widget):
         """Draw the blurred page under the strip before the QML scene paints."""
-        if self._controller.compact:
+        if self._controller.compact or self._gesture_active():
             return
         if self._strip_dirty:
             self._rebuild_strip_backdrop()
@@ -908,6 +931,8 @@ class WindowChrome(QObject):
         self._resize_grab = None
         self._move_grab = None
         self._move_dragging = False
+        self._drag_start_local = None
+        self._last_manual_move = 0.0
         if self._zoomed or self._window.isMaximized() or \
                 self._window.isFullScreen():
             return
@@ -918,19 +943,24 @@ class WindowChrome(QObject):
                                      self._window.geometry())
             return
         self._move_grab = (QCursor.pos(), self._window.pos())
+        self._drag_start_local = point
         self._move_dragging = False
 
-    def drag_strip(self):
+    def drag_strip(self, local_point: QPoint | None = None):
         if self._resize_grab is not None:
             self._resize(QCursor.pos())
             return
         if self._move_grab is not None:
-            self._drag_cursor()
+            self._drag_cursor(local_point)
 
     def release_strip(self):
         self._resize_grab = None
         self._move_grab = None
         self._move_dragging = False
+        self._drag_start_local = None
+        self._system_move_active = False
+        self._last_manual_move = 0.0
+        self._invalidate_strip_backdrop()
 
     def double_click_strip(self):
         if self._window_alive():
@@ -943,6 +973,8 @@ class WindowChrome(QObject):
         self._resize_grab = None
         self._move_grab = None
         self._move_dragging = False
+        self._drag_start_local = None
+        self._last_manual_move = 0.0
         if event.button() != Qt.MouseButton.LeftButton:
             return False
         if self._zoomed or self._window.isMaximized() or \
@@ -979,6 +1011,31 @@ class WindowChrome(QObject):
         handle = self._window.windowHandle()
         return bool(handle is not None and handle.startSystemResize(edges))
 
+    def _begin_system_move(self) -> bool:
+        """Hand the active drag to the OS without fighting its move loop.
+
+        Where ``startSystemMove`` runs a native modal loop, Qt can still deliver
+        QML mouse-move events to the drag strip while that loop is active. With
+        ``_move_grab`` still set, every re-entrant ``drag_strip`` call would
+        also run ``window.move()`` to the manual offset at the same time the OS
+        moves the window natively — the two fight and the window stutters.
+        Clearing the grab *before* the call makes those callbacks no-ops; if
+        the platform has no system move, the grab is restored for the manual
+        fallback.
+        """
+        grab = self._move_grab
+        self._move_grab = None
+        self._move_dragging = False
+        self._system_move_active = True
+        try:
+            if self._request_system_move():
+                return True
+        finally:
+            self._system_move_active = False
+        self._move_grab = grab
+        self._move_dragging = True
+        return False
+
     def _move(self, watched, event):
         if self._resize_grab is not None:
             self._resize(event.globalPosition().toPoint())
@@ -991,35 +1048,72 @@ class WindowChrome(QObject):
         if not (event.buttons() & Qt.MouseButton.LeftButton):
             self._move_grab = None
             self._move_dragging = False
+            self._last_manual_move = 0.0
             return False
         start_global, start_pos = self._move_grab
         delta = event.globalPosition().toPoint() - start_global
         if not self._move_dragging:
-            if delta.manhattanLength() < QApplication.startDragDistance():
+            if delta.manhattanLength() < _DRAG_START_PX:
                 return False
             self._move_dragging = True
-            if self._request_system_move():
-                self._move_grab = None
+            if self._begin_system_move():
                 return True
-        self._window.move(start_pos + delta)
+        now = time.monotonic()
+        if now - self._last_manual_move < _DRAG_THROTTLE_SEC:
+            return True
+        target = start_pos + delta
+        if target == self._window.pos():
+            return True
+        self._last_manual_move = now
+        self._window.move(target)
         return True
 
-    def _drag_cursor(self):
-        """Manual window drag for the QML strip (it has no QMouseEvent)."""
+    def _drag_cursor(self, local_point: QPoint | None = None):
+        """Manual window drag for the QML strip (it has no QMouseEvent).
+
+        *local_point* is the QML mouse position in overlay coordinates, passed
+        through from ``ChromeController.drag``. Using it instead of polling
+        ``QCursor.pos()`` keeps the delta in sync with the QML event stream and
+        avoids an extra round-trip to the cursor on every event.
+
+        Manual ``window.move()`` calls are throttled to ~60 fps: on Windows,
+        flooding the DWM compositor with move() calls on every mouse event
+        makes the window stutter. Linux's compositor smooths this out, which is
+        why the regression is Windows-only. ``startSystemMove()`` is tried first
+        so the OS handles the drag natively where it can.
+        """
         if not (QApplication.mouseButtons() & Qt.MouseButton.LeftButton):
             self._move_grab = None
             self._move_dragging = False
+            self._last_manual_move = 0.0
             return
         start_global, start_pos = self._move_grab
-        delta = QCursor.pos() - start_global
+        if local_point is not None:
+            # QML local coordinates are relative to the overlay, which moves
+            # with the window. Computing the delta in local space keeps it
+            # consistent regardless of where the window has moved to since the
+            # press (mapToGlobal would otherwise be skewed by the move).
+            start_local = self._drag_start_local
+            if start_local is not None:
+                delta = local_point - start_local
+            else:
+                delta = QCursor.pos() - start_global
+        else:
+            delta = QCursor.pos() - start_global
         if not self._move_dragging:
-            if delta.manhattanLength() < QApplication.startDragDistance():
+            if delta.manhattanLength() < _DRAG_START_PX:
                 return
             self._move_dragging = True
-            if self._request_system_move():
-                self._move_grab = None
+            if self._begin_system_move():
                 return
-        self._window.move(start_pos + delta)
+        now = time.monotonic()
+        if now - self._last_manual_move < _DRAG_THROTTLE_SEC:
+            return
+        target = start_pos + delta
+        if target == self._window.pos():
+            return
+        self._last_manual_move = now
+        self._window.move(target)
 
     def _resize(self, current: QPoint):
         edges, start_global, start_geometry = self._resize_grab
@@ -1093,6 +1187,8 @@ class WindowChrome(QObject):
         window = self._window
         if not window.isVisible() or not window.isActiveWindow() or \
                 self._zoomed or window.isMaximized() or window.isFullScreen() or \
+                self._system_move_active or self._move_dragging or \
+                self._resize_grab is not None or \
                 QApplication.mouseButtons() != Qt.MouseButton.NoButton:
             return
         self._keep_raised()
