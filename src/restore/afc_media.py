@@ -134,6 +134,113 @@ async def _media_service(client):
             log_warn(f"AFC media: could not close service: {error}")
 
 
+#: A native AFC call that never returns leaves its worker thread stuck in C,
+#: where asyncio cannot cancel it. Such a generation is abandoned (never
+#: closed under the still-running call, which would be a use-after-free) and
+#: the retry runs on a fresh session. Keep the context managers alive so a
+#: garbage-collected async generator cannot close the leaked handle either.
+_ABANDONED_MEDIA_SERVICES: list = []
+
+
+class _MediaServicePool:
+    """Shared AFC service that can be replaced after a transient failure.
+
+    Workers running in parallel share one service generation. When a transfer
+    hits a transient error, :meth:`refresh` swaps in a fresh generation and
+    retires the old one. A retired generation is closed only once every worker
+    still holding it has released it, so an in-flight native AFC call never
+    runs against a freed handle.
+    """
+
+    class _Generation:
+        __slots__ = ("cm", "service", "users", "retired", "closed", "abandoned")
+
+        def __init__(self, cm, service):
+            self.cm = cm
+            self.service = service
+            self.users = 0
+            self.retired = False
+            self.closed = False
+            self.abandoned = False
+
+    def __init__(self, device):
+        self._device = device
+        self._lock = asyncio.Lock()
+        self._current = None
+        self._generations: list = []
+
+    @asynccontextmanager
+    async def lease(self):
+        async with self._lock:
+            if self._current is None:
+                cm = _media_service(self._device)
+                service = await cm.__aenter__()
+                self._current = self._Generation(cm, service)
+                self._generations.append(self._current)
+            generation = self._current
+            generation.users += 1
+        try:
+            yield generation.service
+        finally:
+            async with self._lock:
+                generation.users -= 1
+                should_close = (generation.retired and not generation.abandoned
+                                and generation.users == 0
+                                and not generation.closed)
+                if should_close:
+                    generation.closed = True
+            if should_close:
+                await self._close(generation)
+
+    async def refresh(self, broken_service) -> None:
+        async with self._lock:
+            if self._current is None or self._current.service is not broken_service:
+                # Another worker already opened a fresh generation.
+                return
+            old = self._current
+            cm = _media_service(self._device)
+            service = await cm.__aenter__()
+            old.retired = True
+            self._current = self._Generation(cm, service)
+            self._generations.append(self._current)
+            close_old = old.users == 0 and not old.closed
+            if close_old:
+                old.closed = True
+        if close_old:
+            await self._close(old)
+
+    async def abandon(self, stuck_service) -> None:
+        """Retire a generation whose native call is still blocked, without freeing it."""
+        async with self._lock:
+            if self._current is None or self._current.service is not stuck_service:
+                return
+            old = self._current
+            old.retired = True
+            old.abandoned = True
+            if old in self._generations:
+                self._generations.remove(old)
+            _ABANDONED_MEDIA_SERVICES.append(old.cm)
+            self._current = None
+
+    async def aclose(self) -> None:
+        async with self._lock:
+            generations = [gen for gen in self._generations if not gen.closed]
+            for gen in generations:
+                gen.closed = True
+                gen.retired = True
+            self._generations.clear()
+            self._current = None
+        for gen in generations:
+            await self._close(gen)
+
+    @staticmethod
+    async def _close(generation) -> None:
+        try:
+            await generation.cm.__aexit__(None, None, None)
+        except Exception as error:
+            log_warn(f"AFC media: could not close service: {error}")
+
+
 def _afc_mtime(stat: dict) -> str | None:
     value = stat.get("st_mtime")
     return str(value) if value is not None else None
@@ -333,10 +440,12 @@ async def _backup_media_tree(afc_lockdown_client, root: str, diff: bool,
     owns_device = afc_device is None
     if afc_device is None:
         afc_device = _NativeDevice(serial=serial)
+    pool = _MediaServicePool(afc_device)
     try:
-        async with _media_service(afc_device) as afc:
-            entries: list = []
-            failed: list[str] = []
+        entries: list = []
+        failed: list[str] = []
+        async with pool.lease() as afc:
+            concurrency = _afc_concurrency(afc)
             root_children = await afc.listdir("/")
             for name in sorted(root_children):
                 if name in (".", ".."):
@@ -353,16 +462,20 @@ async def _backup_media_tree(afc_lockdown_client, root: str, diff: bool,
                     raise NuggetException(f"AFC media: /{name} is not a directory")
                 await _list_afc_tree(afc, f"/{name}", entries, on_error, failed)
 
-            total_files = len(entries)
-            total_bytes = sum(entry.size for entry in entries)
+        total_files = len(entries)
+        total_bytes = sum(entry.size for entry in entries)
 
-            done_files = 0
-            done_bytes = 0
-            skipped = 0
-            validated_dirs: set[str] = set()
-            async def pull(entry):
-                nonlocal skipped, done_files, done_bytes
-                rel, src = entry.relative, entry.source
+        done_files = 0
+        done_bytes = 0
+        skipped = 0
+        in_flight: set[str] = set()
+        validated_dirs: set[str] = set()
+
+        async def pull(entry):
+            nonlocal skipped, done_files, done_bytes
+            rel, src = entry.relative, entry.source
+            in_flight.add(rel)
+            try:
                 st = {"st_size": entry.size, "st_mtime": entry.mtime}
                 dst = str(await _disk_io(_local_media_path, root, rel, validated_dirs))
                 # A local file already at the device's size is the same photo: the
@@ -382,35 +495,100 @@ async def _backup_media_tree(afc_lockdown_client, root: str, diff: bool,
                         pass  # file missing locally -> pull it
                 await _disk_io(os.makedirs, os.path.dirname(dst), exist_ok=True)
                 n = 0
-                try:
-                    n = await _pull_one(afc, src, dst, st)
-                except Exception as e:
-                    msg = f"AFC media: failed to pull {src}: {e}"
+                last_error: BaseException | None = None
+                for attempt in range(1, _AFC_PULL_ATTEMPTS + 1):
+                    service = None
+                    stalled = False
+                    try:
+                        async with pool.lease() as service:
+                            try:
+                                timeout = _pull_timeout(entry.size)
+                                n = await asyncio.wait_for(
+                                    _pull_one(service, src, dst, st), timeout)
+                            except TimeoutError as error:
+                                if getattr(error, "code", None) is not None:
+                                    raise
+                                stalled = True
+                                raise _PullStalled(
+                                    f"transfer stalled for {timeout:.0f}s") from error
+                        last_error = None
+                        break
+                    except Exception as e:
+                        last_error = e
+                        retryable = stalled or _transient_afc_error(e)
+                        if attempt >= _AFC_PULL_ATTEMPTS or not retryable:
+                            break
+                        if stalled:
+                            log_warn(f"AFC media: {src}: {e} — abandoning the "
+                                     f"stalled AFC session and retrying "
+                                     f"({attempt}/{_AFC_PULL_ATTEMPTS - 1})")
+                            if service is not None:
+                                await pool.abandon(service)
+                        else:
+                            log_warn(f"AFC media: {src}: {e} — retrying on a fresh "
+                                     f"AFC session ({attempt}/"
+                                     f"{_AFC_PULL_ATTEMPTS - 1})")
+                            if service is not None:
+                                try:
+                                    await pool.refresh(service)
+                                except Exception as refresh_error:
+                                    log_warn(f"AFC media: could not reopen AFC "
+                                             f"session for {src}: {refresh_error}")
+                        await asyncio.sleep(min(2 ** (attempt - 1), 5))
+                if last_error is not None:
+                    msg = f"AFC media: failed to pull {src}: {last_error}"
                     if on_error == "warn":
                         log_warn(msg)
                         failed.append(src)
+                        n = 0
                     else:
-                        raise NuggetException(msg) from e
+                        raise NuggetException(msg) from last_error
                 done_files += 1
                 done_bytes += n
                 if done_files % 25 == 0 or done_files == total_files:
                     progress_callback(_progress_str(
                         "Backing up photos/videos over AFC", done_files,
                         total_files, done_bytes, total_bytes))
+            finally:
+                in_flight.discard(rel)
 
-            await _run_workers(entries, pull, _afc_concurrency(afc))
+        async def heartbeat():
+            last_done = -1
+            while True:
+                await asyncio.sleep(_AFC_HEARTBEAT_SEC)
+                active = sorted(in_flight)
+                detail = (
+                    f"{done_files}/{total_files} files, "
+                    f"{done_bytes / (1024 * 1024):.1f}/"
+                    f"{total_bytes / (1024 * 1024):.1f} MB"
+                    + (f" — in flight: {', '.join(active[:3])}"
+                       + (" …" if len(active) > 3 else "") if active else "")
+                )
+                if active and done_files == last_done:
+                    log_warn(f"AFC media pull heartbeat (stalled): {detail}")
+                else:
+                    log_info(f"AFC media pull heartbeat: {detail}")
+                last_done = done_files
 
-            log_info(f"AFC media pull complete: {total_files} files, "
-                     f"{total_bytes / (1024 * 1024):.1f} MB"
-                     + (f" ({skipped} already present, skipped)" if skipped else ""))
-            tally["files"] = total_files
-            tally["bytes"] = total_bytes
-            tally["skipped"] = skipped
-            if failed:
-                log_warn(f"AFC media pull: {len(failed)} files skipped on error "
-                         f"(e.g. {failed[:3]})")
-                tally["failed"] = failed
+        monitor = asyncio.create_task(heartbeat())
+        try:
+            await _run_workers(entries, pull, concurrency)
+        finally:
+            monitor.cancel()
+            await asyncio.gather(monitor, return_exceptions=True)
+
+        log_info(f"AFC media pull complete: {total_files} files, "
+                 f"{total_bytes / (1024 * 1024):.1f} MB"
+                 + (f" ({skipped} already present, skipped)" if skipped else ""))
+        tally["files"] = total_files
+        tally["bytes"] = total_bytes
+        tally["skipped"] = skipped
+        if failed:
+            log_warn(f"AFC media pull: {len(failed)} files skipped on error "
+                     f"(e.g. {failed[:3]})")
+            tally["failed"] = failed
     finally:
+        await pool.aclose()
         # sid_device_free touches usbmux/global state; run it off the event
         # loop so it cannot overlap a concurrent free from the mobilebackup2
         # path (which closes its own device in a worker thread). A device that
@@ -473,9 +651,27 @@ async def _push_one(afc, src: str, remote_rel: str) -> int:
     return size
 
 
-#: A push that dies on a dropped/desynced AFC session (MUX error, timeout, I/O)
-#: is repeated on a freshly opened session before the file is reported failed.
+#: A transfer that dies on a dropped/desynced AFC session (MUX error, timeout,
+#: I/O) is repeated on a freshly opened session before the file is reported
+#: failed. The same rule applies to pulling media off the device: one timed-out
+#: photo must not abort the whole protective backup.
 _AFC_PUSH_ATTEMPTS = 3
+_AFC_PULL_ATTEMPTS = 3
+#: A single-file pull that hangs forever (a native AFC call that never returns)
+#: must not freeze the whole photo backup with no progress. Give each file a
+#: generous budget scaled by its size: photos time out after a minute, while a
+#: multi-GB video is allowed hours before its session is abandoned.
+_AFC_PULL_TIMEOUT_BASE = 60.0
+_AFC_PULL_MIN_BYTES_PER_SEC = 256 * 1024
+_AFC_HEARTBEAT_SEC = 60.0
+
+
+class _PullStalled(Exception):
+    """A single-file AFC pull made no progress within its time budget."""
+
+
+def _pull_timeout(size: int) -> float:
+    return _AFC_PULL_TIMEOUT_BASE + max(0, int(size)) / _AFC_PULL_MIN_BYTES_PER_SEC
 #: AFC status 1 ("Unknown Error") maps to SID_E_UNKNOWN. The device answers it
 #: for a write it could not complete while it was busy (right after the restore
 #: reboot, afcd is often still starting up), and the same file goes through on
