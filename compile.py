@@ -52,58 +52,16 @@ def _package_macos_app(dist_path):
 # interpreter never compiles/parses it at startup — see src/qt/resources.py.
 # The macOS workflow's own PySide build ships without the rcc binary; the
 # checked-in bundle is already zlib, so it is used as is there.
-def _rcc_tool_binaries():
-    """Native rcc binaries pyside_tool.py consults, regardless of layout.
-
-    shutil.which("pyside6-rcc") finds the PySide6 console SCRIPT even when the
-    wheel carries no underlying Qt tool. The source-built universal2 wheels
-    from the macOS workflow (QTBuildMacOS) have no PySide6/Qt/libexec/rcc, so
-    invoking the wrapper kills it mid-flight with
-    "FileNotFoundError: .../PySide6/Qt/libexec/rcc" — a traceback that looks
-    like the build failure even though the exit code is handled below. Probe
-    the native tool path first: Windows wheels keep tools at the PySide6 root,
-    POSIX wheels under Qt/libexec (also seen in Qt/bin in other builds).
-    """
-    from importlib.util import find_spec
-    spec = find_spec("PySide6")
-    if spec is None or not spec.submodule_search_locations:
-        return []
-    root = list(spec.submodule_search_locations)[0]
-    found = []
-    for rel in (("Qt", "libexec"), ("Qt", "bin"), ()):
-        for name in ("rcc.exe", "rcc"):
-            path = os.path.join(root, *rel, name)
-            if os.path.isfile(path):
-                found.append(path)
-    return found
-
-
-rcc = shutil.which("pyside6-rcc")
-# The build steps invoke compile.py with the venv interpreter directly
-# (e.g. `.build-env\Scripts\python.exe compile.py` on Windows) without
-# putting the venv's bin/Scripts directory on PATH, so shutil.which misses
-# the pyside6-rcc wrapper even though it ships next to the interpreter.
-# Fall back to the sibling of sys.executable so rcc can still launch.
-if not rcc:
-    _sibling = os.path.join(
-        os.path.dirname(sys.executable),
-        "pyside6-rcc" + (".exe" if os.name == "nt" else ""),
-    )
-    if os.path.isfile(_sibling):
-        rcc = _sibling
-if rcc and not _rcc_tool_binaries():
-    rcc = None
 try:
-    rcc_result = subprocess.run([
-        rcc, '--binary', '--compress-algo', 'zlib', 'src/qt/resources.qrc',
-        '-o', 'src/qt/resources.rcc',
-    ]) if rcc else None
-except OSError:
-    rcc_result = None
-if rcc_result is None or rcc_result.returncode != 0:
+    from tools.build_resources import build_resources
+    _rcc_ok = build_resources()
+except Exception as exc:
+    print(f"[!] Resource build failed: {exc}")
+    _rcc_ok = False
+if not _rcc_ok:
     subprocess.run(['git', 'checkout', '--', 'src/qt/resources.rcc'])
-    print("[!] pyside6-rcc is unavailable (or this PySide build ships no Qt "
-          "tool binary), using the checked-in resources.rcc")
+    print("[!] pyside6-rcc / pyside6-lrelease unavailable (or this PySide build "
+          "ships no Qt tool binary), using the checked-in resources.rcc")
 
 # --- Beta channel (BETATYPE) ------------------------------------------------
 # The parsing/validation/baking lives in src.beta_channel; compile.py only
@@ -176,6 +134,9 @@ args = [
     '--collect-all=PySide6.QtQuickWidgets',
     '--collect-all=cffi',
     '--add-data=src/qt:src/qt',
+    # Ship only the translation catalogs from the i18n submodule (never .git)
+    # so live_translation.py can resolve source strings when switching language.
+    '--add-data=' + os.pathsep.join((os.path.join('i18n', 'Nugget_*.ts'), 'i18n')),
     # Liquid glass panel icons are loaded at RUNTIME from the installed
     # package directory (Path(__file__).parent/'assets') by dock.py,
     # notifications.py and experience.py — PyInstaller's analysis only follows
