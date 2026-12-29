@@ -50,7 +50,7 @@ jobs:
   build-macos:
     needs: [build-macos-qt]
     name: macOS Universal2 / Python 3.15 / Qt 6.12
-    runs-on: macos-26
+    runs-on: macos-15
     timeout-minutes: 90
     env:
       MACOSX_DEPLOYMENT_TARGET: "14.4"
@@ -91,6 +91,13 @@ jobs:
           python tools/prepare_macos_universal.py .macos-qt-wheels
           python -m pip check
           python -m pip freeze > macOS-dependencies.txt
+      - name: Select newest installed Xcode (26.x for Icon Composer support)
+        run: |
+          latest=$(ls -d /Applications/Xcode*.app 2>/dev/null | sort -V | tail -1)
+          if [ -n "$latest" ]; then
+            sudo xcode-select -s "$latest/Contents/Developer"
+            xcodebuild -version
+          fi
       - name: Build portable Universal2 libusb
         run: bash tools/build_macos_libusb.sh
       - name: Build Universal2, validate and package DMG

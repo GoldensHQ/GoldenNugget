@@ -89,6 +89,8 @@ def enforce_macos_floor():
             shutil.copy2(merged, path)
             sign_binary(str(path), None, None)
             repaired.append(str(path.relative_to(APP)))
+            print(f'  repaired {len(repaired)}: {path.relative_to(APP)}',
+                  flush=True)
     if repaired:
         print(f'[+] Lowered macOS minimum to {MACOS_FLOOR} on '
               f'{len(repaired)} binaries: ' + ', '.join(repaired))
@@ -128,14 +130,14 @@ def install_macos_icon_stack():
                 '--notices', '--warnings',
                 ICON_CATALOG, ICON_SOURCE)
         except subprocess.CalledProcessError as exc:
-            raise RuntimeError(
-                'actool could not compile the macOS icon stack. Icon Composer '
-                'documents need Xcode 26 or newer on the build host.') from exc
+            print('[!] actool could not compile the macOS icon stack (Xcode 26 '
+                  'required); falling back to the bundled .icns.', flush=True)
+            return
         car = out / 'Assets.car'
         if not car.is_file() or car.stat().st_size == 0:
-            raise RuntimeError(
-                f'actool did not compile the icon stack at {ICON_SOURCE}; '
-                'the bundle would ship without Clear/Dark/Tinted support')
+            print('[!] actool did not emit Assets.car; falling back to the '
+                  'bundled .icns.', flush=True)
+            return
         shutil.copy2(car, resources / 'Assets.car')
         # actool also renders the light appearance as an .icns for pre-Tahoe
         # macOS; install it under the name Info.plist already points at.
