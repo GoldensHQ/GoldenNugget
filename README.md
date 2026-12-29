@@ -3,7 +3,7 @@
 # GoldenNugget
 [![License: AGPL v3](https://img.shields.io/badge/License-AGPL%20v3-blue.svg)](LICENSE)
 
-[Download](https://github.com/GoldensHQ/GoldenNugget/releases/latest) · [Wiki](https://github.com/GoldensHQ/GoldenNugget/wiki) · [Report a bug](https://github.com/GoldensHQ/GoldenNugget/issues/new/choose) · [Discussions](https://github.com/GoldensHQ/GoldenNugget/discussions) · [Reddit](https://www.reddit.com/r/GoldenNuggetIOS/)
+[Download](https://github.com/GoldensHQ/GoldenNugget/releases/latest) | [Report a bug](https://github.com/GoldensHQ/GoldenNugget/issues/new/choose) | [Discussions](https://github.com/GoldensHQ/GoldenNugget/discussions) | [Discord](Discord.gg/Rm6r4zeE3y) | [Reddit](https://www.reddit.com/r/GoldenNuggetIOS/)
 
 > [!WARNING]
 > **Always better to backup than losing data!** GoldenNugget Developers or any team member have zero responsibility for your data losses!
