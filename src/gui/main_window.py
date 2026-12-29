@@ -335,6 +335,8 @@ class MainWindow(QtWidgets.QMainWindow, DeviceBarMixin, SettingsMixin,
 
     def retranslate_navigation(self):
         self.bottom_navigation.retranslate()
+        if hasattr(self, "connect_placeholder"):
+            self.connect_placeholder.retranslate()
         self._set_navigation_labels()
         self._update_shared_nav(self.ios_pages.currentIndex())
 

@@ -10,10 +10,11 @@ Item {
     property string label: ""
     property string iconPath: ""
     property bool danger: false
+    property bool secondary: false
     property bool hoverLocked: false
     signal clicked()
 
-    readonly property color accent: danger ? "#ec748b" : themePalette.accent
+    readonly property color accent: danger ? "#ec748b" : (secondary ? themePalette.muted : themePalette.accent)
     readonly property color cardColor: themePalette.card
     readonly property color textColor: themePalette.text
     readonly property bool hovered: mouse.containsMouse && !hoverLocked && enabled
@@ -53,12 +54,14 @@ Item {
         property real pointerY: root.pointerY
         property color accentColor: root.accent
         property color cardColor: root.cardColor
+        property bool secondary: root.secondary
 
         onHoverChanged: requestPaint()
         onPointerXChanged: requestPaint()
         onPointerYChanged: requestPaint()
         onAccentColorChanged: requestPaint()
         onCardColorChanged: requestPaint()
+        onSecondaryChanged: requestPaint()
         onWidthChanged: requestPaint()
         onHeightChanged: requestPaint()
 
@@ -125,7 +128,9 @@ Item {
             ctx.fill()
 
             const accent = canvas.accentColor
-            ctx.fillStyle = rgba(accent, 0.12 + 0.12 * hover)
+            const baseAlpha = canvas.secondary ? 0.05 : 0.12
+            const hoverAlpha = canvas.secondary ? 0.10 : 0.12
+            ctx.fillStyle = rgba(accent, baseAlpha + hoverAlpha * hover)
             ctx.fill()
 
             const glow = ctx.createRadialGradient(px, py, 0, px, py, radius)

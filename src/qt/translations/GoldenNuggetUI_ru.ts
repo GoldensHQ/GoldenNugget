@@ -64,6 +64,98 @@
             <translation>Подключите устройство Apple с iOS 26.2 или новее</translation>
         </message>
         <message>
+            <source>Continue without a phone</source>
+            <translation>Продолжить без телефона</translation>
+        </message>
+        <message>
+            <source>Listening for USB</source>
+            <translation>Ожидание подключения по USB</translation>
+        </message>
+        <message>
+            <source>Scanning USB…</source>
+            <translation>Поиск устройств по USB…</translation>
+        </message>
+        <message>
+            <source>Waiting for reconnect…</source>
+            <translation>Ожидание переподключения…</translation>
+        </message>
+        <message>
+            <source>Unlock required</source>
+            <translation>Требуется разблокировка</translation>
+        </message>
+        <message>
+            <source>Trust required</source>
+            <translation>Требуется подтверждение доверия</translation>
+        </message>
+        <message>
+            <source>Pairing declined</source>
+            <translation>Подключение отклонено</translation>
+        </message>
+        <message>
+            <source>Unlock your iPhone</source>
+            <translation>Разблокируйте iPhone</translation>
+        </message>
+        <message>
+            <source>Trust this computer</source>
+            <translation>Доверьтесь этому компьютеру</translation>
+        </message>
+        <message>
+            <source>Connection was declined</source>
+            <translation>Подключение отклонено</translation>
+        </message>
+        <message>
+            <source>Waiting for your iPhone</source>
+            <translation>Ожидание вашего iPhone</translation>
+        </message>
+        <message>
+            <source>Your device is connected via USB, but locked. Enter your passcode to continue.</source>
+            <translation>Устройство подключено по USB, но заблокировано. Введите код-пароль, чтобы продолжить.</translation>
+        </message>
+        <message>
+            <source>Tap “Trust” on your device screen and enter your passcode if prompted.</source>
+            <translation>Нажмите «Доверять» на экране устройства и при необходимости введите код-пароль.</translation>
+        </message>
+        <message>
+            <source>Reconnect the USB cable and tap “Trust” when your device asks.</source>
+            <translation>Переподключите кабель USB и нажмите «Доверять», когда появится запрос на устройстве.</translation>
+        </message>
+        <message>
+            <source>Your device is restarting. Keep the USB cable connected — GoldenNugget will reconnect automatically.</source>
+            <translation>Устройство перезагружается. Не отключайте кабель USB — GoldenNugget подключится автоматически.</translation>
+        </message>
+        <message>
+            <source>Connect USB</source>
+            <translation>Подключите USB</translation>
+        </message>
+        <message>
+            <source>Plug in with a cable</source>
+            <translation>Соедините кабелем</translation>
+        </message>
+        <message>
+            <source>Unlock device</source>
+            <translation>Разблокируйте</translation>
+        </message>
+        <message>
+            <source>Enter your passcode</source>
+            <translation>Введите код-пароль</translation>
+        </message>
+        <message>
+            <source>Tap Trust</source>
+            <translation>Нажмите «Доверять»</translation>
+        </message>
+        <message>
+            <source>Allow this computer</source>
+            <translation>Разрешите доступ</translation>
+        </message>
+        <message>
+            <source>Checking…</source>
+            <translation>Проверка…</translation>
+        </message>
+        <message>
+            <source>Automatic USB detection is active · iOS 26.2+</source>
+            <translation>Автоматическое определение по USB активно · iOS 26.2+</translation>
+        </message>
+        <message>
             <source>Connect a device before applying or removing tweaks.</source>
             <translation>Подключите устройство, чтобы применить или удалить твики.</translation>
         </message>
