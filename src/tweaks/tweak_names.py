@@ -364,7 +364,6 @@ class TweakID(Enum):
     KeyboardContinuousPathEnabled = auto()
     LogFileStorageCount = auto()
     HarvestTraceOnDiskOnly = auto()
-    SBEnableAlwaysOn = auto()
     UseAlternateGlassColorMatrix = auto()
     EmulateFallbackTreatment = auto()
     ForceCARendering = auto()

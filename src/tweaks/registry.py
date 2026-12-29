@@ -2499,19 +2499,6 @@ SPECS: tuple[TweakSpec, ...] = (
         warning="The Settings label identifies a diagnostic option; its exact behavior and delivery through GoldenNugget are unverified.",
     ),
     _t(
-        TweakID.SBEnableAlwaysOn,
-        Section.SPRINGBOARD,
-        "Enable Always-On Display",
-        FileLocation.springboardPreferencesHomeDomain,
-        "SBEnableAlwaysOn",
-        min_version="18.0",
-        factory=lambda: _experimental_domain_boolean(
-            FileLocation.springboardPreferencesHomeDomain, "SBEnableAlwaysOn"
-        ),
-        description="Requests keeping a dimmed Lock Screen visible while the device is locked.",
-        warning="Delivery and behavior through GoldenNugget are unverified. This preference does not establish Always-On Display support on incompatible hardware.",
-    ),
-    _t(
         TweakID.SBBottomLeftCornerGestureTouchTypes,
         Section.SPRINGBOARD,
         "Bottom-Left Corner Gesture",

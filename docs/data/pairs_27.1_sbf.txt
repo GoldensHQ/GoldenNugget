@@ -110,7 +110,6 @@ STRICT  SBDisplayIDsWithBadgingEnabled                             displayIDsWit
 STRICT  SBDontDimOrLockOnAC                                        dontDimOrLockWhileConnectedToPower  x1
 STRICT  SBDontLockAfterCrash                                       dontLockAfterCrash  x1
 STRICT  SBDontLockEver                                             dontLockEver  x1
-STRICT  SBEnableAlwaysOn                                           enableAlwaysOn  x1
 STRICT  SBEnableDisplayDimTouchSuppressionForAllSurfaces           enableDisplayDimTouchSuppressionForAllSurfaces  x1
 STRICT  SBEnableDynamicJetsamLimits                                enableDynamicJetsamLimits  x1
 STRICT  SBEnableExtraBacklightLogging                              backlightLoggingEnabled  x1

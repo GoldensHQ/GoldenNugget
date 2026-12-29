@@ -14,7 +14,6 @@ STRICT  SBLowBatteryLevel                                                  lowBa
 STRICT  SBTrackPowerEvents                                                 trackPowerEvents
 STRICT  SBForceLoginWindow                                                 forceLoginWindow
 STRICT  SBDisablesInternalDebugBlockingTasksUI                             disablesInternalDebugBlockingTasksUI
-STRICT  SBEnableAlwaysOn                                                   enableAlwaysOn
 STRICT  SBAlwaysOnTapToInteract                                            enableTapToInteract
 STRICT  SBAlwaysOnSwipeToUnlock                                            enableSwipeToUnlock
 STRICT  SBForceAndromedaSupport                                            forceAndromedaSupport

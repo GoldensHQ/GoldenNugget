@@ -5,7 +5,6 @@
    SBAlwaysOnTapToInteract                                            enableTapToInteract
    SBAndromedaDebugColors                                             useDebugColors
    SBAndromedaMaximumFlipbookDuration                                 maximumRenderInterval
-   SBEnableAlwaysOn                                                   enableAlwaysOn
    SBFAllAlwaysOnDisplayPoliciesIdentifier                            policiesToSuspend
    SBFAlwaysOnDisplayPolicyIdentifierFocusMode                        -
    SBFAlwaysOnDisplayPolicyIdentifierFocusModeSleepSuppression        -
