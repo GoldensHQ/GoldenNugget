@@ -59,9 +59,6 @@ cd ..
 pyside6-rcc --binary resources.qrc -o resources.rcc
 ```
 
-`scripts/sync_translations.py` is a standalone helper that merges translations
-message-by-message instead of replacing the files; the workflow does not use it.
-
 The committed `.ts`/`.qm` copies under `src/qt/translations` are **not** just
 build intermediates: PyInstaller ships that folder on disk
 (`--add-data=src/qt:src/qt`) and `Translator._load_app_translations` prefers it

@@ -38,11 +38,6 @@ ROW_BUTTONS = Qt.ItemDataRole.UserRole + 10
 ROW_EXPANDED = Qt.ItemDataRole.UserRole + 12
 ROW_OWNER = Qt.ItemDataRole.UserRole + 13
 ROW_SELECTED = Qt.ItemDataRole.UserRole + 14
-ROW_GROUP_START = Qt.ItemDataRole.UserRole + 15
-ROW_GROUP_END = Qt.ItemDataRole.UserRole + 16
-
-# These rows stand alone and break up the groups of settings cards.
-_GROUP_BREAKS = (SECTION, COLLAPSE, NOTE)
 
 _ROLE_NAMES = {
     int(ROW_TYPE): b"rowType",
@@ -58,8 +53,6 @@ _ROLE_NAMES = {
     int(ROW_EXPANDED): b"rowExpanded",
     int(ROW_OWNER): b"rowOwner",
     int(ROW_SELECTED): b"rowSelected",
-    int(ROW_GROUP_START): b"rowGroupStart",
-    int(ROW_GROUP_END): b"rowGroupEnd",
 }
 
 
@@ -149,12 +142,6 @@ class SettingsListModel(QAbstractListModel):
         if not index.isValid() or not 0 <= index.row() < len(self._visible):
             return None
         row = self._visible[index.row()]
-        # Use visible neighbours so filtering never leaves an open card edge.
-        if role in (ROW_GROUP_START, ROW_GROUP_END):
-            offset = -1 if role == ROW_GROUP_START else 1
-            neighbour = self.row_at(index.row() + offset)
-            return (row.kind in _GROUP_BREAKS or neighbour is None
-                    or neighbour.kind in _GROUP_BREAKS)
         if role == ROW_EXPANDED and self._query and row.kind == COLLAPSE:
             # While searching the Advanced body is shown regardless of the
             # persisted state (the old page expanded the section for the
@@ -233,9 +220,7 @@ class SettingsListModel(QAbstractListModel):
         section_of: list[int] = []
         current = -1
         for row in self._all:
-            if row.kind == COLLAPSE:
-                current = -1
-            elif row.kind == SECTION:
+            if row.kind == SECTION:
                 current = len(section_of)
             section_of.append(current)
 

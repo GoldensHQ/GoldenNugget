@@ -69,8 +69,6 @@ Item {
             anchors.rightMargin: 16
             anchors.topMargin: 16
             anchors.bottomMargin: 8
-            leftPadding: 12
-            rightPadding: 12
             placeholderText: searchPlaceholder
             placeholderTextColor: themePalette.muted
             color: themePalette.text
@@ -117,11 +115,6 @@ Item {
 
         ScrollBar.vertical: AppScrollBar {
             objectName: "settingsScrollBar"
-            parent: root
-            anchors.top: list.top
-            anchors.bottom: list.bottom
-            anchors.left: list.right
-            anchors.leftMargin: 3
         }
 
         // Room at the end so the last rows can scroll clear of the dock.
@@ -141,27 +134,34 @@ Item {
             height: rowType === 0
                     ? headerBlock.height
                     : rowType === 9
-                      ? (rowTitle.length ? noteText.implicitHeight + 12 : 0)
-                      : card.height + (rowGroupEnd ? 10 : 0)
+                      ? noteText.implicitHeight + 12
+                      : card.height + 8
 
             // ----- section header -----
             Item {
                 id: headerBlock
                 visible: rowType === 0
                 width: parent.width
-                height: heading.implicitHeight + 20
+                height: 40
 
                 Text {
-                    id: heading
                     anchors.left: parent.left
-                    anchors.leftMargin: 4
                     anchors.verticalCenter: parent.verticalCenter
-                    width: parent.width - 8
+                    width: parent.width
                     text: rowTitle
-                    color: Qt.lighter(themePalette.accent, 1.35)
-                    font.pixelSize: 16
+                    color: themePalette.muted
+                    font.pixelSize: 12
+                    font.letterSpacing: 0.7
+                    font.capitalization: Font.AllUppercase
                     font.weight: Font.DemiBold
-                    wrapMode: Text.Wrap
+                    elide: Text.ElideRight
+                }
+                Rectangle {
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.bottom: parent.bottom
+                    height: 1
+                    color: themePalette.border
                 }
             }
 
@@ -172,8 +172,8 @@ Item {
                 width: parent.width
                 text: rowTitle
                 color: themePalette.muted
-                font.pixelSize: 13
-                wrapMode: Text.Wrap
+                font.pixelSize: 12
+                wrapMode: Text.WordWrap
             }
 
             // ----- card (every other row) -----
@@ -184,23 +184,12 @@ Item {
                 anchors.right: parent.right
                 anchors.top: parent.top
                 height: cardColumn.implicitHeight + 24
-                topLeftRadius: rowGroupStart ? 14 : 0
-                topRightRadius: topLeftRadius
-                bottomLeftRadius: rowGroupEnd ? 14 : 0
-                bottomRightRadius: bottomLeftRadius
-                color: Qt.lighter(themePalette.card, 1.3)
+                radius: 14
+                color: themePalette.card
+                border.width: (rowType === 1 || rowType === 4)
+                              && rowChecked ? 1 : 0
+                border.color: themePalette.accent
                 opacity: rowEnabled ? 1.0 : 0.55
-
-                Rectangle {
-                    visible: !rowGroupEnd
-                    anchors.left: parent.left
-                    anchors.right: parent.right
-                    anchors.leftMargin: 16
-                    anchors.rightMargin: 16
-                    anchors.bottom: parent.bottom
-                    height: 1
-                    color: themePalette.divider
-                }
 
                 MouseArea {
                     objectName: "settingsCardClick"
@@ -233,29 +222,25 @@ Item {
                     Item {
                         id: titleRow
                         width: parent.width
-                        readonly property bool stacked: rowType === 4
-                            && titleText.implicitWidth + controls.width + 10 > width
-                        height: stacked ? titleText.implicitHeight + 8 + controls.height
-                                        : Math.max(titleText.implicitHeight, controls.height)
+                        height: Math.max(titleText.implicitHeight, controls.height)
 
                         Text {
                             id: titleText
                             anchors.left: parent.left
-                            y: titleRow.stacked ? 0 : (parent.height - height) / 2
-                            width: titleRow.stacked ? parent.width
-                                   : Math.max(0, parent.width - controls.width
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: Math.max(0, parent.width - controls.width
                                    - (controls.width > 0 ? 10 : 0))
                             text: rowTitle
                             color: themePalette.text
                             font.pixelSize: 15
                             font.weight: Font.DemiBold
-                            wrapMode: Text.Wrap
+                            wrapMode: Text.WordWrap
                         }
 
                         Row {
                             id: controls
-                            x: titleRow.stacked ? 0 : parent.width - width
-                            y: titleRow.stacked ? parent.height - height : (parent.height - height) / 2
+                            anchors.right: parent.right
+                            anchors.verticalCenter: parent.verticalCenter
                             spacing: 8
 
                             // switch
@@ -292,7 +277,7 @@ Item {
                             Rectangle {
                                 id: comboBox
                                 visible: rowType === 4
-                                width: Math.min(titleRow.width, 220, Math.max(150,
+                                width: Math.min(220, Math.max(150,
                                                               comboText.implicitWidth + 36))
                                 height: 32
                                 radius: 8
@@ -307,7 +292,7 @@ Item {
                                     anchors.verticalCenter: parent.verticalCenter
                                     text: rowValue
                                     color: themePalette.text
-                                    font.pixelSize: 13
+                                    font.pixelSize: 12
                                     elide: Text.ElideRight
                                 }
                                 Text {
@@ -363,7 +348,7 @@ Item {
                                                 text: modelData
                                                 color: modelData === rowValue
                                                        ? themePalette.accent : themePalette.text
-                                                font.pixelSize: 13
+                                                font.pixelSize: 12
                                                 elide: Text.ElideRight
                                             }
                                             MouseArea {
@@ -408,7 +393,7 @@ Item {
                         text: rowValue
                         color: rowEnabled ? themePalette.text : themePalette.muted
                         font.pixelSize: 13
-                        wrapMode: Text.Wrap
+                        wrapMode: Text.WordWrap
                     }
 
                     // description / hint
@@ -416,9 +401,9 @@ Item {
                         visible: rowSubtitle.length > 0
                         width: parent.width
                         text: rowSubtitle
-                        color: Qt.lighter(themePalette.muted, 1.18)
-                        font.pixelSize: 13
-                        wrapMode: Text.Wrap
+                        color: themePalette.muted
+                        font.pixelSize: 12
+                        wrapMode: Text.WordWrap
                     }
 
                     // list items (saved ids)
@@ -443,8 +428,8 @@ Item {
                                     anchors.rightMargin: 6
                                     text: modelData
                                     color: rowEnabled ? themePalette.text : themePalette.muted
-                                    font.pixelSize: 13
-                                    wrapMode: Text.Wrap
+                                    font.pixelSize: 12
+                                    wrapMode: Text.WordWrap
                                 }
                                 MouseArea {
                                     anchors.fill: parent
@@ -457,28 +442,24 @@ Item {
                     }
 
                     // mini buttons
-                    Flow {
+                    Row {
                         id: buttonsRow
-                        width: parent.width
                         visible: rowButtons.length > 0
                         spacing: 8
                         Repeater {
                             model: rowButtons
                             delegate: Rectangle {
-                                width: Math.min(buttonsRow.width, buttonText.implicitWidth + 24)
-                                height: Math.max(32, buttonText.implicitHeight + 12)
+                                width: buttonText.implicitWidth + 24
+                                height: 30
                                 radius: 8
                                 color: themePalette.chip
                                 opacity: rowEnabled ? 1.0 : 0.5
                                 Text {
                                     id: buttonText
                                     anchors.centerIn: parent
-                                    width: parent.width - 24
-                                    horizontalAlignment: Text.AlignHCenter
-                                    wrapMode: Text.Wrap
                                     text: modelData
                                     color: themePalette.text
-                                    font.pixelSize: 13
+                                    font.pixelSize: 12
                                 }
                                 MouseArea {
                                     anchors.fill: parent
@@ -504,7 +485,7 @@ Item {
                             anchors.rightMargin: 10
                             verticalAlignment: TextInput.AlignVCenter
                             color: themePalette.text
-                            font.pixelSize: 13
+                            font.pixelSize: 12
                             selectByMouse: true
                             clip: true
                             onTextChanged: {
@@ -535,6 +516,6 @@ Item {
         color: themePalette.muted
         font.pixelSize: 13
         horizontalAlignment: Text.AlignHCenter
-        wrapMode: Text.Wrap
+        wrapMode: Text.WordWrap
     }
 }
