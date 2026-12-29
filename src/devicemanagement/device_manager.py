@@ -1255,13 +1255,28 @@ Returns (PreparedBackup, posterboard_db_ok). When the PosterBoard
         if templates is None:
             templates = tweaks[TweakID.Templates].templates
         from src.controllers.tweak_compiler import CompilationContext, compile_tweaks
+        preference_baseline = None
+        if Version(self.get_current_device_version()) < Version("27.0"):
+            # iOS 26.x uses a plain sparse restore (no protective backup). The
+            # compiler payloads only contain tweak keys, so capture the current
+            # preference plists to merge over instead of replacing whole files.
+            from src.devicemanagement.session import lockdown_session
+            from src.restore.preference_baseline import capture_preference_baseline
+            update_label(QCoreApplication.tr("Reading current preferences..."))
+            try:
+                async with lockdown_session(self.get_current_device_udid()) as pref_ld:
+                    preference_baseline = await capture_preference_baseline(
+                        pref_ld, self.get_current_device_udid())
+            except Exception as e:
+                log_warn(f"Could not capture preference baseline: {e}")
         context = CompilationContext(
             store=tweaks, version=self.get_current_device_version(),
             model=self.get_current_device_model(), templates=templates,
             force_pb_refresh=getattr(self.pref_manager, "auto_refresh_posterboard", True),
             prepare_setup=self.add_skip_setup, concat_file=self.concat_file,
             add_community_files=self._add_community_files, update_label=update_label,
-            udid=self.get_current_device_udid())
+            udid=self.get_current_device_udid(),
+            preference_baseline=preference_baseline)
         artifacts = await compile_tweaks(
             context, HotLoad(self.pref_manager.settings), self._disable_unavailable_controls(update_label))
         self._last_community_writes = artifacts.community_writes

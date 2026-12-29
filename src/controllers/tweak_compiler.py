@@ -54,6 +54,7 @@ class CompilationContext:
     add_community_files: Callable
     update_label: Callable
     udid: str = ''
+    preference_baseline: Mapping | None = None
 
 
 @dataclass
@@ -109,6 +110,32 @@ def _compiled_preference_payload(values, removed):
         changes = plistlib.dumps(values) if values else None
         return PreferenceKeyReset(removed, changes=changes)
     return plistlib.dumps(values)
+
+
+def _merge_preference_baseline(location, values, preference_baseline):
+    """Merge tweak keys onto the device's current plist baseline (iOS 26.x).
+
+    iOS 27+ merges preference tweaks through the protective backup
+    (_prepare_preference_merges). The iOS 26.x plain sparse restore has no
+    such baseline, so without this merge the whole plist is replaced by only
+    the tweak keys and unrelated user settings (time format, keyboard, first
+    weekday, ...) are reset to defaults.
+    """
+    baseline = (preference_baseline or {}).get(location.value)
+    if not isinstance(baseline, dict):
+        return values
+
+    def merge(base, patch):
+        out = dict(base)
+        for name, value in patch.items():
+            if (isinstance(out.get(name), dict) and isinstance(value, dict)
+                    and "$archiver" not in out[name] and "$archiver" not in value):
+                out[name] = merge(out[name], value)
+            else:
+                out[name] = value
+        return out
+
+    return merge(baseline, values)
 
 
 @singledispatch
@@ -255,6 +282,9 @@ async def compile_tweaks(context: CompilationContext, hotload, unavailable=()) -
             values = _prune_removed_keys(values, removed)
             if not values and not removed:
                 continue
+            if not is_ios27 and not removed:
+                values = _merge_preference_baseline(
+                    location, values, context.preference_baseline)
             payload = _compiled_preference_payload(values, removed)
             context.concat_file(contents=payload, path=location.value,
                                 files_to_restore=state.artifacts.files, owner=owner, group=owner)
@@ -280,8 +310,12 @@ async def compile_tweaks(context: CompilationContext, hotload, unavailable=()) -
             managed_values = {**community_values, **managed_values}
         managed_values = _prune_removed_keys(managed_values, managed_removed)
         if managed_values or managed_removed:
+            managed_payload_values = managed_values
+            if not is_ios27 and managed_values and not managed_removed:
+                managed_payload_values = _merge_preference_baseline(
+                    managed_gp, managed_values, context.preference_baseline)
             context.concat_file(
-                contents=_compiled_preference_payload(managed_values, managed_removed),
+                contents=_compiled_preference_payload(managed_payload_values, managed_removed),
                 path=managed_gp.value, files_to_restore=state.artifacts.files,
                 owner=managed_owner, group=managed_owner)
 
@@ -296,8 +330,12 @@ async def compile_tweaks(context: CompilationContext, hotload, unavailable=()) -
             native_removed | managed_removed)
         home_removed = native_removed | managed_removed
         if home_values or home_removed:
+            home_payload_values = home_values
+            if not is_ios27 and home_values and not home_removed:
+                home_payload_values = _merge_preference_baseline(
+                    native_gp, home_values, context.preference_baseline)
             context.concat_file(
-                contents=_compiled_preference_payload(home_values, home_removed),
+                contents=_compiled_preference_payload(home_payload_values, home_removed),
                 path=native_gp.value, files_to_restore=state.artifacts.files,
                 owner=501, group=501)
         for location, data in state.raw_files.items():
