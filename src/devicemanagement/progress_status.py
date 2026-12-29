@@ -12,9 +12,10 @@ def is_waiting_after_reboot(text: str) -> bool:
 
 
 class OperationStatus(str):
-    def __new__(cls, text, category):
+    def __new__(cls, text, category, *, reset_eta: bool = False):
         instance = super().__new__(cls, text)
         instance.category = category
+        instance.reset_eta = bool(reset_eta)
         return instance
 
 
