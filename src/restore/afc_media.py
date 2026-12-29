@@ -189,38 +189,77 @@ class _MediaServicePool:
                                 and not generation.closed)
                 if should_close:
                     generation.closed = True
+                    if generation in self._generations:
+                        self._generations.remove(generation)
             if should_close:
                 await self._close(generation)
 
+    def _find_generation(self, target_service):
+        for gen in self._generations:
+            if gen.service is target_service:
+                return gen
+        if self._current is not None and self._current.service is target_service:
+            return self._current
+        return None
+
+    async def retire(self, broken_service) -> None:
+        """Retire a broken generation without immediately reopening one."""
+        close_gen = None
+        async with self._lock:
+            gen = self._find_generation(broken_service)
+            if gen is None:
+                return
+            gen.retired = True
+            if self._current is gen:
+                self._current = None
+            if not gen.abandoned and gen.users == 0 and not gen.closed:
+                gen.closed = True
+                if gen in self._generations:
+                    self._generations.remove(gen)
+                close_gen = gen
+        if close_gen is not None:
+            await self._close(close_gen)
+
     async def refresh(self, broken_service) -> None:
+        close_old = False
+        old = None
         async with self._lock:
             if self._current is None or self._current.service is not broken_service:
                 # Another worker already opened a fresh generation.
                 return
             old = self._current
-            cm = _media_service(self._device)
-            service = await cm.__aenter__()
             old.retired = True
-            self._current = self._Generation(cm, service)
-            self._generations.append(self._current)
-            close_old = old.users == 0 and not old.closed
+            self._current = None
+            close_old = not old.abandoned and old.users == 0 and not old.closed
             if close_old:
                 old.closed = True
+                if old in self._generations:
+                    self._generations.remove(old)
+            try:
+                cm = _media_service(self._device)
+                service = await cm.__aenter__()
+            except BaseException:
+                if close_old:
+                    await self._close(old)
+                raise
+            self._current = self._Generation(cm, service)
+            self._generations.append(self._current)
         if close_old:
             await self._close(old)
 
     async def abandon(self, stuck_service) -> None:
         """Retire a generation whose native call is still blocked, without freeing it."""
         async with self._lock:
-            if self._current is None or self._current.service is not stuck_service:
+            gen = self._find_generation(stuck_service)
+            if gen is None:
                 return
-            old = self._current
-            old.retired = True
-            old.abandoned = True
-            if old in self._generations:
-                self._generations.remove(old)
-            _ABANDONED_MEDIA_SERVICES.append(old.cm)
-            self._current = None
+            gen.retired = True
+            gen.abandoned = True
+            if gen in self._generations:
+                self._generations.remove(gen)
+            _ABANDONED_MEDIA_SERVICES.append(gen.cm)
+            if self._current is gen:
+                self._current = None
 
     async def aclose(self) -> None:
         async with self._lock:
@@ -299,28 +338,58 @@ async def _run_workers(items, callback, count):
         raise
 
 
-async def _pull_one(afc, src: str, dst: str, stat) -> int:
+def _native_afc_handle(afc, method_name: str):
+    """Return the underlying native AFC service if it exposes ``method_name``."""
+    raw = getattr(afc, "_afc", None)
+    if hasattr(afc, "_require") and callable(getattr(raw, method_name, None)):
+        return afc._require()
+    return None
+
+
+async def _pull_one(afc, src: str, dst: str, stat, *, on_temp_path=None) -> int:
     """Stream an exact, stable file through a unique temporary file + rename."""
     size = int(stat["st_size"])
     if size < 0:
         raise NuggetException(f"AFC media: invalid size for {src}: {size}")
     tmp = None
     try:
-        async with _local_file(tempfile.NamedTemporaryFile, temporary=True,
+        native = _native_afc_handle(afc, "read_to_file")
+        if native is not None:
+            holder = await _disk_io(
+                tempfile.NamedTemporaryFile,
                 dir=os.path.dirname(dst), prefix=".afc-", suffix=".part",
-                delete=False) as output:
-            tmp = output.name
-            async with _afc_file_handle(afc, src) as handle:
-                written = 0
-                while written < size:
-                    to_read = min(MAXIMUM_READ_SIZE, size - written)
-                    chunk = await afc.fread(handle, to_read)
-                    if not chunk or len(chunk) > to_read:
-                        raise NuggetException(
-                            f"AFC media: incomplete read on {src} — "
-                            f"got {written} of {size} bytes")
-                    await _disk_io(output.write, chunk)
-                    written += len(chunk)
+                delete=False)
+            tmp = holder.name
+            # Close before calling into C so Windows fopen(tmp, "wb") never hits
+            # a sharing violation against our own open handle.
+            await _disk_io(holder.close)
+            if on_temp_path is not None:
+                on_temp_path(tmp)
+            remote_src = src if src.startswith("/") else "/" + src
+            await asyncio.to_thread(native.read_to_file, remote_src, tmp)
+            written = await _disk_io(os.path.getsize, tmp)
+            if written != size:
+                raise NuggetException(
+                    f"AFC media: incomplete read on {src} — "
+                    f"got {written} of {size} bytes")
+        else:
+            async with _local_file(tempfile.NamedTemporaryFile, temporary=True,
+                    dir=os.path.dirname(dst), prefix=".afc-", suffix=".part",
+                    delete=False) as output:
+                tmp = output.name
+                if on_temp_path is not None:
+                    on_temp_path(tmp)
+                async with _afc_file_handle(afc, src) as handle:
+                    written = 0
+                    while written < size:
+                        to_read = min(MAXIMUM_READ_SIZE, size - written)
+                        chunk = await afc.fread(handle, to_read)
+                        if not chunk or len(chunk) > to_read:
+                            raise NuggetException(
+                                f"AFC media: incomplete read on {src} — "
+                                f"got {written} of {size} bytes")
+                        await _disk_io(output.write, chunk)
+                        written += len(chunk)
         current = await afc.stat(src)
         if (current.get("st_ifmt") != "S_IFREG" or int(current["st_size"]) != size
                 or _afc_mtime(current) != _afc_mtime(stat)):
@@ -328,6 +397,8 @@ async def _pull_one(afc, src: str, dst: str, stat) -> int:
         await _disk_io(os.replace, tmp, dst)
         return written
     finally:
+        if on_temp_path is not None:
+            on_temp_path(None)
         if tmp is not None:
             try:
                 await _disk_io(os.remove, tmp)
@@ -394,7 +465,8 @@ async def _list_afc_tree(afc, dirpath: str, entries: list,
 async def backup_media_via_afc(lockdown_client, media_root: str,
                                progress_callback=None,
                                on_error: str = "raise",
-                               diff: bool = False) -> dict:
+                               diff: bool = False,
+                               on_progress=None) -> dict:
     """Pull the bulk photo trees over AFC into ``media_root``.
 
     Walks only the top-level Media trees named by ``AFC_MEDIA_TREES`` (DCIM,
@@ -422,11 +494,13 @@ async def backup_media_via_afc(lockdown_client, media_root: str,
                  f"{'diff refresh (pull only new/changed)' if diff else 'full refresh'}")
     return await _backup_media_tree(afc_lockdown_client=lockdown_client, root=root,
                                     diff=diff, on_error=on_error,
-                                    progress_callback=_log)
+                                    progress_callback=_log,
+                                    on_progress=on_progress)
 
 
 async def _backup_media_tree(afc_lockdown_client, root: str, diff: bool,
-                             on_error: str, progress_callback) -> BackupTransferResult:
+                             on_error: str, progress_callback,
+                             on_progress=None) -> BackupTransferResult:
     tally = {"files": 0, "bytes": 0, "skipped": 0}
     from simpleidevice.device import Device as _NativeDevice
     serial = (getattr(afc_lockdown_client, "identifier", None)
@@ -467,14 +541,27 @@ async def _backup_media_tree(afc_lockdown_client, root: str, diff: bool,
 
         done_files = 0
         done_bytes = 0
+        bytes_since_report = 0
         skipped = 0
-        in_flight: set[str] = set()
+        in_flight: dict[str, str | None] = {}
         validated_dirs: set[str] = set()
+
+        def _report_progress(delta_bytes: int) -> None:
+            nonlocal bytes_since_report
+            bytes_since_report += delta_bytes
+            if (done_files % 25 == 0 or done_files == total_files
+                    or bytes_since_report >= _AFC_PROGRESS_BYTES_STEP):
+                bytes_since_report = 0
+                progress_callback(_progress_str(
+                    "Backing up photos/videos over AFC", done_files,
+                    total_files, done_bytes, total_bytes))
+                if on_progress is not None:
+                    on_progress(done_files, total_files, done_bytes, total_bytes)
 
         async def pull(entry):
             nonlocal skipped, done_files, done_bytes
             rel, src = entry.relative, entry.source
-            in_flight.add(rel)
+            in_flight[rel] = None
             try:
                 st = {"st_size": entry.size, "st_mtime": entry.mtime}
                 dst = str(await _disk_io(_local_media_path, root, rel, validated_dirs))
@@ -485,11 +572,9 @@ async def _backup_media_tree(afc_lockdown_client, root: str, diff: bool,
                         if os.path.getsize(dst) == int(st.get("st_size", 0)):
                             skipped += 1
                             done_files += 1
-                            done_bytes += int(st["st_size"])
-                            if done_files % 25 == 0 or done_files == total_files:
-                                progress_callback(_progress_str(
-                                    "Backing up photos/videos over AFC", done_files,
-                                    total_files, done_bytes, total_bytes))
+                            size_n = int(st["st_size"])
+                            done_bytes += size_n
+                            _report_progress(size_n)
                             return
                     except OSError:
                         pass  # file missing locally -> pull it
@@ -504,11 +589,20 @@ async def _backup_media_tree(afc_lockdown_client, root: str, diff: bool,
                             try:
                                 timeout = _pull_timeout(entry.size)
                                 n = await asyncio.wait_for(
-                                    _pull_one(service, src, dst, st), timeout)
+                                    _pull_one(
+                                        service, src, dst, st,
+                                        on_temp_path=lambda p, _rel=rel: in_flight.__setitem__(_rel, p),
+                                    ),
+                                    timeout)
                             except TimeoutError as error:
                                 if getattr(error, "code", None) is not None:
                                     raise
                                 stalled = True
+                                # Abandon inside lease() so neither lease()'s
+                                # finally nor pool.aclose() can free the handle
+                                # while the C thread is still blocked (even on
+                                # the final attempt).
+                                await pool.abandon(service)
                                 raise _PullStalled(
                                     f"transfer stalled for {timeout:.0f}s") from error
                         last_error = None
@@ -522,18 +616,16 @@ async def _backup_media_tree(afc_lockdown_client, root: str, diff: bool,
                             log_warn(f"AFC media: {src}: {e} — abandoning the "
                                      f"stalled AFC session and retrying "
                                      f"({attempt}/{_AFC_PULL_ATTEMPTS - 1})")
-                            if service is not None:
-                                await pool.abandon(service)
                         else:
                             log_warn(f"AFC media: {src}: {e} — retrying on a fresh "
                                      f"AFC session ({attempt}/"
                                      f"{_AFC_PULL_ATTEMPTS - 1})")
                             if service is not None:
                                 try:
-                                    await pool.refresh(service)
-                                except Exception as refresh_error:
-                                    log_warn(f"AFC media: could not reopen AFC "
-                                             f"session for {src}: {refresh_error}")
+                                    await pool.retire(service)
+                                except Exception as retire_error:
+                                    log_warn(f"AFC media: could not close AFC "
+                                             f"session for {src}: {retire_error}")
                         await asyncio.sleep(min(2 ** (attempt - 1), 5))
                 if last_error is not None:
                     msg = f"AFC media: failed to pull {src}: {last_error}"
@@ -545,30 +637,39 @@ async def _backup_media_tree(afc_lockdown_client, root: str, diff: bool,
                         raise NuggetException(msg) from last_error
                 done_files += 1
                 done_bytes += n
-                if done_files % 25 == 0 or done_files == total_files:
-                    progress_callback(_progress_str(
-                        "Backing up photos/videos over AFC", done_files,
-                        total_files, done_bytes, total_bytes))
+                _report_progress(n)
             finally:
-                in_flight.discard(rel)
+                in_flight.pop(rel, None)
 
         async def heartbeat():
             last_done = -1
+            last_bytes = -1
             while True:
                 await asyncio.sleep(_AFC_HEARTBEAT_SEC)
-                active = sorted(in_flight)
+                snapshot = list(in_flight.items())
+                active = sorted(rel for rel, _tmp in snapshot)
+                in_flight_bytes = 0
+                for _rel, tmp_path in snapshot:
+                    if not tmp_path:
+                        continue
+                    try:
+                        in_flight_bytes += os.path.getsize(tmp_path)
+                    except OSError:
+                        pass
+                live_bytes = done_bytes + in_flight_bytes
                 detail = (
                     f"{done_files}/{total_files} files, "
-                    f"{done_bytes / (1024 * 1024):.1f}/"
+                    f"{live_bytes / (1024 * 1024):.1f}/"
                     f"{total_bytes / (1024 * 1024):.1f} MB"
                     + (f" — in flight: {', '.join(active[:3])}"
                        + (" …" if len(active) > 3 else "") if active else "")
                 )
-                if active and done_files == last_done:
+                if active and done_files == last_done and live_bytes == last_bytes:
                     log_warn(f"AFC media pull heartbeat (stalled): {detail}")
                 else:
                     log_info(f"AFC media pull heartbeat: {detail}")
                 last_done = done_files
+                last_bytes = live_bytes
 
         monitor = asyncio.create_task(heartbeat())
         try:
@@ -629,18 +730,28 @@ async def _device_media_inventory(afc) -> dict:
 
 async def _push_one(afc, src: str, remote_rel: str) -> int:
     """Stream and verify every write, including small and empty files."""
-    async with _local_file(open, src, "rb") as source:
-        size = os.fstat(source.fileno()).st_size
-        written = 0
-        async with _afc_file_handle(afc, remote_rel, "w") as handle:
-            while True:
-                chunk = await _disk_io(source.read, MAXIMUM_READ_SIZE)
-                if not chunk:
-                    break
-                await afc.fwrite(handle, chunk)
-                written += len(chunk)
-        if written != size or os.fstat(source.fileno()).st_size != size:
+    native = _native_afc_handle(afc, "write_from_file")
+    if native is not None:
+        before = await _disk_io(os.stat, src)
+        size = before.st_size
+        remote = remote_rel if remote_rel.startswith("/") else "/" + remote_rel
+        await asyncio.to_thread(native.write_from_file, remote, src)
+        after = await _disk_io(os.stat, src)
+        if after.st_size != size or after.st_mtime_ns != before.st_mtime_ns:
             raise NuggetException(f"AFC media: {src} changed during restoration")
+    else:
+        async with _local_file(open, src, "rb") as source:
+            size = os.fstat(source.fileno()).st_size
+            written = 0
+            async with _afc_file_handle(afc, remote_rel, "w") as handle:
+                while True:
+                    chunk = await _disk_io(source.read, MAXIMUM_READ_SIZE)
+                    if not chunk:
+                        break
+                    await afc.fwrite(handle, chunk)
+                    written += len(chunk)
+            if written != size or os.fstat(source.fileno()).st_size != size:
+                raise NuggetException(f"AFC media: {src} changed during restoration")
     # Verify after FILE_CLOSE: the final size may only become visible then.
     st = await afc.stat(remote_rel)
     got = st.get("st_size") if st else None
@@ -656,7 +767,7 @@ async def _push_one(afc, src: str, remote_rel: str) -> int:
 #: failed. The same rule applies to pulling media off the device: one timed-out
 #: photo must not abort the whole protective backup.
 _AFC_PUSH_ATTEMPTS = 3
-_AFC_PULL_ATTEMPTS = 3
+_AFC_PULL_ATTEMPTS = 4
 #: A single-file pull that hangs forever (a native AFC call that never returns)
 #: must not freeze the whole photo backup with no progress. Give each file a
 #: generous budget scaled by its size: photos time out after a minute, while a
@@ -664,6 +775,7 @@ _AFC_PULL_ATTEMPTS = 3
 _AFC_PULL_TIMEOUT_BASE = 60.0
 _AFC_PULL_MIN_BYTES_PER_SEC = 256 * 1024
 _AFC_HEARTBEAT_SEC = 60.0
+_AFC_PROGRESS_BYTES_STEP = 25 * 1024 * 1024
 
 
 class _PullStalled(Exception):

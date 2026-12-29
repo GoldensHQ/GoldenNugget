@@ -634,6 +634,8 @@ class DeviceManager:
             )
             if isinstance(progress, BackupStatus):
                 self._report_operation_stage("backup", progress.category)
+                if getattr(progress, "reset_eta", False):
+                    self._restore_eta.reset()
             elif isinstance(progress, OperationStatus):
                 stage = getattr(self, "_progress_stage", "restore")
                 self._report_operation_stage(stage, "" if progress.category == "transfer_ready" else progress.category)
@@ -685,9 +687,10 @@ class DeviceManager:
                 if isinstance(progress, OperationStatus):
                     category = "backup" if progress.category == "transfer_ready" else progress.category
                     self._report_operation_stage("backup", category)
-                    if category == "authentication":
+                    if category == "authentication" or getattr(progress, "reset_eta", False):
                         eta.reset()
-                current_stage[0] = progress
+                if "%" not in progress:
+                    current_stage[0] = progress
                 update_label(progress)
                 return
             if isinstance(progress, bool) or not isinstance(progress, (int, float)):

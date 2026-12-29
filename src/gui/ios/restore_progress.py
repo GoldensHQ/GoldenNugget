@@ -244,7 +244,8 @@ class RestoreProgressCard(QmlPage):
         self.show()
 
     def set_status(self, text):
-        match = re.search(r"(\d+(?:\.\d+)?)\s*%", text)
+        match = (re.search(r"\((\d+(?:\.\d+)?)\s*%\)", text)
+                 or re.search(r"(\d+(?:\.\d+)?)\s*%", text))
         if match:
             if self._category == "authentication":
                 self._category = ""

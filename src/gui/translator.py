@@ -67,39 +67,31 @@ class Translator:
         if app_tr is not None:
             self.app.installTranslator(app_tr)
             self._installed_translators.append(app_tr)
-        # UI additions are kept apart from catalogs replaced by i18n sync.
-        ui_tr = self._load_app_translations('GoldenNuggetUI', ':/ui_translations')
-        if ui_tr is not None:
-            self.app.installTranslator(ui_tr)
-            self._installed_translators.append(ui_tr)
 
     def _load_app_translations(self, prefix='Nugget', resource_prefix=':/translations') -> "QTranslator":
-        """Load the app's own ``translations/Nugget_<locale>.qm``.
+        """Load the app's own ``Nugget_<locale>.qm`` catalog.
 
-        Tries the on-disk translations folder first (bundled by PyInstaller
-        via ``--add-data=src/qt:src/qt`` or present in the source tree on
-        Windows dev runs), then falls back to the compiled-in Qt resource
-        (``:/translations``). Returns the live translator or None.
+        Prefers the compiled-in resource (``:/translations/translations/Nugget_<loc>.qm``)
+        built from the ``i18n/`` submodule into ``resources.rcc``, and falls back
+        to an on-disk ``.qm`` in ``i18n/`` if present. Returns the live translator or None.
         """
         translator = QTranslator(self.app)
-        disk = self._disk_translations_path()
-        if os.path.isdir(disk):
-            try:
-                # Files live as ``Nugget_<locale>.qm`` directly inside the
-                # directory (no extra "translations/" prefix component).
-                if translator.load(QLocale(), prefix, '_', disk):
-                    return translator
-            except Exception:
-                pass
         try:
             # Compiled-in resource: ``:/translations/translations/Nugget_<loc>.qm``
             if translator.load(QLocale(), 'translations/' + prefix, '_', resource_prefix):
                 return translator
         except Exception:
             pass
+        disk = self._disk_translations_path()
+        if os.path.isdir(disk):
+            try:
+                if translator.load(QLocale(), prefix, '_', disk):
+                    return translator
+            except Exception:
+                pass
         return None
 
     def _disk_translations_path(self) -> str:
-        """Directory holding the app's .qm files on disk (bundled or source)."""
+        """Directory holding the app's translation catalogs (``i18n/`` submodule)."""
         base = getattr(sys, "_MEIPASS", os.path.join(os.path.dirname(__file__), "..", ".."))
-        return os.path.join(base, "src", "qt", "translations")
+        return os.path.join(base, "i18n")

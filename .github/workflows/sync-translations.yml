@@ -56,66 +56,17 @@ jobs:
           git -C i18n fetch --no-tags origin main
           git -C i18n checkout --detach FETCH_HEAD
 
-      # gNugget-i18n is the single source of truth: mirror its .ts files
-      # exactly, so a language dropped upstream also disappears here.
-      - name: Refresh translation sources from submodule
-        run: |
-          mkdir -p src/qt/translations
-          rm -f src/qt/translations/Nugget_*.ts src/qt/translations/Nugget_*.qm
-          cp -f i18n/Nugget_*.ts src/qt/translations/
+      # gNugget-i18n is the single source of truth: compile its .ts files into
+      # a temp directory and embed them directly in src/qt/resources.rcc.
+      - name: Compile translations and regenerate resources.rcc
+        run: python tools/build_resources.py --require
 
-      - name: Compile translations
-        run: |
-          cd src/qt/translations
-          for f in *.ts; do
-            [ -f "$f" ] || continue
-            pyside6-lrelease "$f" -qm "${f%.ts}.qm"
-          done
-
-      # A new (or removed) language upstream must reach the embedded
-      # resources, and pyside6-rcc hard-fails on a listed file that is gone.
-      # Keep the /translations block in sync with the .qm files on disk.
-      - name: Sync translation file list in resources.qrc
-        run: |
-          python - <<'PY'
-          import pathlib
-          import re
-
-          qrc = pathlib.Path("src/qt/resources.qrc")
-          names = sorted(
-              p.name for p in pathlib.Path("src/qt/translations").glob("Nugget_*.qm")
-          )
-          if not names:
-              raise SystemExit("no compiled translations found")
-          block = "\n".join(f"        <file>translations/{n}</file>" for n in names)
-          text = qrc.read_text(encoding="utf-8")
-          patched, count = re.subn(
-              r'(<qresource prefix="/translations">).*?(</qresource>)',
-              lambda m: f"{m.group(1)}\n{block}\n    {m.group(2)}",
-              text,
-              flags=re.S,
-          )
-          if count != 1:
-              raise SystemExit("could not find the /translations qresource block")
-          qrc.write_text(patched, encoding="utf-8")
-          print(f"{len(names)} translation(s) listed in resources.qrc")
-          PY
-
-      - name: Regenerate resources.rcc
-        run: |
-          cd src/qt
-          pyside6-rcc --binary --compress-algo zlib resources.qrc -o resources.rcc
-
-      # The .ts/.qm copies are committed on purpose: PyInstaller ships
-      # src/qt/translations on disk (--add-data=src/qt:src/qt) and the
-      # Translator prefers that folder over the embedded :/translations
-      # resource, so stale copies here mean stale translations in the app.
       - name: Check for changes
         id: changes
         run: |
-          if [ -n "$(git status --porcelain -- i18n src/qt/resources.qrc src/qt/resources.rcc src/qt/translations)" ]; then
+          if [ -n "$(git status --porcelain -- i18n src/qt/resources.rcc)" ]; then
             echo "changed=true" >> $GITHUB_OUTPUT
-            git status --porcelain -- i18n src/qt/resources.qrc src/qt/resources.rcc src/qt/translations
+            git status --porcelain -- i18n src/qt/resources.rcc
           else
             echo "changed=false" >> $GITHUB_OUTPUT
           fi
@@ -123,7 +74,7 @@ jobs:
       - name: Commit and push
         if: steps.changes.outputs.changed == 'true'
         run: |
-          git add i18n src/qt/resources.qrc src/qt/resources.rcc src/qt/translations
+          git add i18n src/qt/resources.rcc
           git commit -m "chore: sync translations and bump i18n submodule"
           for i in 1 2 3; do
             # A failed rebase leaves rebase-merge/ in .git; without the abort

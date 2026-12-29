@@ -754,7 +754,8 @@ def _backfill_manifest_placeholders(backup_root: str) -> int:
 
 async def _backup_media_on_second_channel(lockdown_client, media_dir: str,
                                           progress_callback=None,
-                                          diff: bool = False):
+                                          diff: bool = False,
+                                          on_progress=None):
     """Pull bulk media over its OWN lockdown connection, in parallel with the backup.
 
     ``perform_protective_backup`` keeps ``lockdown_client`` for mobilebackup2.
@@ -768,14 +769,16 @@ async def _backup_media_on_second_channel(lockdown_client, media_dir: str,
         # No UDID-bearing client to fork from: keep the old single-channel call.
         return await backup_media_via_afc(
             lockdown_client, media_dir,
-            progress_callback=progress_callback, diff=diff)
+            progress_callback=progress_callback, diff=diff,
+            on_progress=on_progress)
     from src.devicemanagement.session import lockdown_session
     # autopair=False: a backup must never trigger a pairing dialog. The device
     # is already trusted on the main channel or the backup itself would fail.
     async with lockdown_session(udid, autopair=False) as media_client:
         return await backup_media_via_afc(
             media_client, media_dir,
-            progress_callback=progress_callback, diff=diff)
+            progress_callback=progress_callback, diff=diff,
+            on_progress=on_progress)
 
 
 async def perform_protective_backup(
@@ -833,6 +836,45 @@ async def perform_protective_backup(
     # media store, and with ``afc_media_diff=True`` the refresh only pulls
     # objects that are new/changed on the device (size and device modification
     # time compared against the previous verified pull).
+    loop = asyncio.get_running_loop()
+    mb_done = [False]
+    afc_latest = [None]
+
+    def _emit_afc_progress(done_files: int, total_files: int,
+                           done_bytes: int, total_bytes: int) -> None:
+        if report_progress is None:
+            return
+        if total_bytes > 0:
+            label = QCoreApplication.translate(
+                "Nugget",
+                "Backing up photos and videos ({0}/{1} files, {2}/{3} MB)…",
+            ).format(
+                done_files,
+                total_files,
+                f"{done_bytes / (1024 * 1024):.1f}",
+                f"{total_bytes / (1024 * 1024):.1f}",
+            )
+            pct = 100.0 * done_bytes / total_bytes
+        else:
+            label = QCoreApplication.translate(
+                "Nugget",
+                "Backing up photos and videos ({0}/{1} files)…",
+            ).format(done_files, total_files)
+            pct = (100.0 * done_files / total_files) if total_files > 0 else 100.0
+        pct = max(0.0, min(100.0, pct))
+        progress_callback(BackupStatus(label, "photos"))
+        progress_callback(pct)
+
+    def _on_afc_progress(done_files: int, total_files: int,
+                         done_bytes: int, total_bytes: int) -> None:
+        afc_latest[0] = (done_files, total_files, done_bytes, total_bytes)
+        if mb_done[0]:
+            _emit_afc_progress(done_files, total_files, done_bytes, total_bytes)
+
+    def _emit_mb_category(status: BackupStatus) -> None:
+        if not mb_done[0] and report_progress is not None:
+            progress_callback(status)
+
     afc_media_task = None
     if include_afc_media:
         media_dir = media_root or afc_media_dir_for(backup_root)
@@ -843,8 +885,9 @@ async def perform_protective_backup(
         afc_media_task = asyncio.create_task(_backup_media_on_second_channel(
             lockdown_client,
             media_dir,
-            progress_callback=progress_callback,
+            progress_callback=None,
             diff=afc_media_diff,
+            on_progress=_on_afc_progress,
         ))
         log_info("Photos/videos over AFC in parallel: pulling "
                  f"{sorted(AFC_MEDIA_TREES)} via AFC; mobilebackup2 keeps "
@@ -860,8 +903,10 @@ async def perform_protective_backup(
         category = backup_category_for(name)
         if category != _last_category[0]:
             _last_category[0] = category
-            if progress_callback:
-                progress_callback(BackupStatus(category + "…", category.category))
+            if report_progress is not None:
+                loop.call_soon_threadsafe(
+                    _emit_mb_category,
+                    BackupStatus(category + "…", category.category))
         keep = is_protective_device_file(
             name,
             include_photos=include_photos,
@@ -985,7 +1030,16 @@ async def perform_protective_backup(
                 pass
         raise
     else:
+        mb_done[0] = True
         if afc_media_task is not None:
+            if not afc_media_task.done() and report_progress is not None:
+                progress_callback(BackupStatus(
+                    QCoreApplication.translate("Nugget", "Backing up photos and videos…"),
+                    "photos",
+                    reset_eta=True,
+                ))
+                if afc_latest[0] is not None:
+                    _emit_afc_progress(*afc_latest[0])
             # The media pull either completed alongside the backup or raised on
             # a per-file/connection failure (photos are user data — fail loudly).
             try:
