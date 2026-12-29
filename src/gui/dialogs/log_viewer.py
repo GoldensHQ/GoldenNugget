@@ -289,7 +289,7 @@ class LogViewerDialog(QmlWindow):
     def _export_diagnostics(self):
         from src.controllers.settings import Settings
         from src.gui.dialogs.diagnostics import DiagnosticsDialog
-        owner = self.parentWidget()
+        owner = self._widget_parent
         while owner is not None and not hasattr(owner, 'device_manager'):
             owner = owner.parentWidget()
         manager = getattr(owner, 'device_manager', None)

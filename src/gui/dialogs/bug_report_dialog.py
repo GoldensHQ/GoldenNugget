@@ -164,7 +164,7 @@ class BugReportDialog(QmlWindow):
         self.apply_theme()
 
     def _target_window(self):
-        w = self.parentWidget()
+        w = self._widget_parent
         while w is not None and not w.isWindow():
             w = w.parentWidget()
         if w is not None and w.isWindow() and w is not self:

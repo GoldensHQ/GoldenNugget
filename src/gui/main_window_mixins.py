@@ -1600,6 +1600,9 @@ class ApplyMixin(_WindowBase):
             self.worker_thread.start()
 
     def alert_message(self, alert: Optional[ApplyAlertMessage], log_to_console: bool = True):
+        if getattr(self, "_close_after_operation", False):
+            # The user chose to close while an operation runs: no dialogs.
+            return
         if alert is None:
             # do sudo dialog input
             get_sudo_pwd() # clear if it is already there
@@ -1760,6 +1763,12 @@ class ApplyMixin(_WindowBase):
 
 
     def on_password_request(self, title: str, label: str, box):
+        if getattr(self, "_close_after_operation", False):
+            try:
+                box.put(None)
+            except Exception:
+                pass
+            return
         try:
             dialog = _show_message(
                 self,
@@ -1783,6 +1792,12 @@ class ApplyMixin(_WindowBase):
         """Main-thread Abort/Resume dialog (e.g. device locked too long after
         the security recovery). Built here — never on the worker thread — and
         the decision is boxed back to the waiting worker."""
+        if getattr(self, "_close_after_operation", False):
+            try:
+                box.put("abort")
+            except Exception:
+                pass
+            return
         try:
             dialog = _show_message(
                 self,

@@ -170,6 +170,8 @@ class MainWindow(QtWidgets.QMainWindow, DeviceBarMixin, SettingsMixin,
                            QtWidgets.QSizePolicy.Preferred)
         self.apply_in_progress = False
         self.refresh_in_progress = False
+        self._close_after_operation = False
+        self._closing_workers = []
         self._device_change_refresh_pending = False
         self._device_refresh_timer = QtCore.QTimer(self)
         self._device_refresh_timer.setSingleShot(True)
@@ -603,18 +605,31 @@ class MainWindow(QtWidgets.QMainWindow, DeviceBarMixin, SettingsMixin,
         the backup corrupted (the reported MBErrorDomain/205 fallout).
         """
         terminating = []
-        if getattr(self, "apply_in_progress", False):
-            terminating.append(QCoreApplication.translate("Nugget", "apply/reset"))
-        if getattr(self, "_cache_restore_in_progress", False):
-            terminating.append(QCoreApplication.translate("Nugget", "data restore"))
+        running_workers = []
         pt_worker = getattr(self.built_page("ios_passthemes"), "_worker", None)
-        if _still_running(pt_worker):
-            terminating.append(QCoreApplication.translate("Nugget", "passcode theme write"))
         pairing_worker = getattr(
             self.built_page("ios_settings"), "_reset_pairing_thread", None)
-        if _still_running(pairing_worker):
-            terminating.append(QCoreApplication.translate("Nugget", "pairing reset"))
+        candidates = (
+            (QCoreApplication.translate("Nugget", "apply/reset"),
+             getattr(self, "apply_in_progress", False),
+             getattr(self, "worker_thread", None)),
+            (QCoreApplication.translate("Nugget", "data restore"),
+             getattr(self, "_cache_restore_in_progress", False),
+             getattr(self, "_cache_restore_thread", None)),
+            (QCoreApplication.translate("Nugget", "passcode theme write"),
+             _still_running(pt_worker), pt_worker),
+            (QCoreApplication.translate("Nugget", "pairing reset"),
+             _still_running(pairing_worker), pairing_worker),
+        )
+        for label, active, worker in candidates:
+            if active:
+                terminating.append(label)
+                if _still_running(worker):
+                    running_workers.append(worker)
         if terminating:
+            if getattr(self, "_close_after_operation", False):
+                event.ignore()
+                return
             from src.gui.dialogs.confirmation import ask_confirmation
             confirmed = ask_confirmation(
                 self,
@@ -633,19 +648,13 @@ class MainWindow(QtWidgets.QMainWindow, DeviceBarMixin, SettingsMixin,
                 event.ignore()
                 return
             # User insisted: let the operation wind down on its own so the
-            # thread is not destroyed mid-run. Device loops all have bounded
-            # timeouts, so this terminates.
-            for worker in (
-                getattr(self, "worker_thread", None),
-                getattr(self, "_cache_restore_thread", None),
-                pairing_worker,
-                pt_worker,
-            ):
-                if _still_running(worker):
-                    try:
-                        worker.wait()
-                    except RuntimeError:
-                        pass
+            # thread is not destroyed mid-run. Never worker.wait() here: that
+            # froze the window for the rest of a long apply, and the worker's
+            # password/choice prompts could not be answered from the blocked
+            # main thread. Hide the window and close when the work is done.
+            self._defer_close_until_idle(running_workers)
+            event.ignore()
+            return
         self._device_selection_closing = True
         self._posterboard_waiting = {}
         for worker in list(getattr(self, "_posterboard_selection_workers", {}).values()):
@@ -681,3 +690,39 @@ class MainWindow(QtWidgets.QMainWindow, DeviceBarMixin, SettingsMixin,
                 pass
         self._flush_autosave()
         super().closeEvent(event)
+
+    def _defer_close_until_idle(self, workers):
+        """Hide the window now and finish closing once ``workers`` ended."""
+        self._close_after_operation = True
+        self._closing_workers = list(workers)
+        for worker in self._closing_workers:
+            control = getattr(worker, "find_my_wait", None)
+            if control is not None:
+                try:
+                    control.cancel()
+                except Exception:
+                    pass
+        self.hide()
+        for worker in self._closing_workers:
+            for name in ("finished_with_result", "finished"):
+                signal = getattr(worker, name, None)
+                if signal is None:
+                    continue
+                try:
+                    signal.connect(self._close_when_workers_done)
+                except (RuntimeError, TypeError):
+                    pass
+        QtCore.QTimer.singleShot(0, self._close_when_workers_done)
+
+    def _close_when_workers_done(self, *_args):
+        if not getattr(self, "_close_after_operation", False):
+            return
+        for worker in getattr(self, "_closing_workers", ()):
+            if _still_running(worker):
+                return
+        if (getattr(self, "apply_in_progress", False)
+                or getattr(self, "_cache_restore_in_progress", False)):
+            return
+        self._close_after_operation = False
+        self._closing_workers = []
+        self.close()
