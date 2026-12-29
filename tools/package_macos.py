@@ -9,6 +9,8 @@ import tempfile
 from pathlib import Path
 
 from PyInstaller.utils.osx import set_dylib_dependency_paths, sign_binary
+from macholib.mach_o import LC_BUILD_VERSION, LC_VERSION_MIN_MACOSX
+from macholib.MachO import MachO
 
 ROOT = Path(__file__).resolve().parents[1]
 DIST = ROOT / 'dist'
@@ -20,6 +22,76 @@ ICON_NAME = 'AppIcon'
 
 def run(*args):
     subprocess.run([str(a) for a in args], check=True)
+
+
+MACOS_FLOOR = '14.4'
+MACOS_FLOOR_ENCODED = 14 << 16 | 4 << 8
+MACH_O_MAGICS = {b'\xfe\xed\xfa\xce', b'\xce\xfa\xed\xfe', b'\xfe\xed\xfa\xcf',
+                 b'\xcf\xfa\xed\xfe', b'\xca\xfe\xba\xbe', b'\xbe\xba\xfe\xca',
+                 b'\xca\xfe\xba\xbf', b'\xbf\xba\xfe\xca'}
+
+
+def _exceeds_floor(path):
+    for header in MachO(str(path)).headers:
+        for cmd, obj, _data in header.commands:
+            version = (obj.minos if cmd.cmd == LC_BUILD_VERSION
+                       else obj.version if cmd.cmd == LC_VERSION_MIN_MACOSX else 0)
+            if version > MACOS_FLOOR_ENCODED:
+                return True
+    return False
+
+
+def _slice_sdk(path):
+    header = MachO(str(path)).headers[0]
+    for cmd, obj, _data in header.commands:
+        if cmd.cmd == LC_BUILD_VERSION:
+            value = obj.sdk
+            return f'{value >> 16}.{value >> 8 & 255}.{value & 255}'
+    return MACOS_FLOOR
+
+
+def enforce_macos_floor():
+    """Keep bundled binaries loadable on the 14.4 floor.
+
+    PyInstaller rewrites collected binaries with Xcode's install_name_tool.
+    On the macOS 26 runner that tool stamps 26.0 as the minimum OS on the
+    binaries it rewrites (the PySide6 binding modules), even though the shared
+    Qt wheels were built for 14.4. Reset each slice's minimum back to the floor
+    with vtool, keeping its SDK version, and re-sign it ad-hoc.
+    """
+    repaired = []
+    with tempfile.TemporaryDirectory() as directory:
+        work = Path(directory)
+        for path in sorted(APP.rglob('*')):
+            if path.is_symlink() or not path.is_file():
+                continue
+            with path.open('rb') as stream:
+                if stream.read(4) not in MACH_O_MAGICS:
+                    continue
+            if not _exceeds_floor(path):
+                continue
+            archs = subprocess.check_output(['lipo', '-archs', str(path)],
+                                            text=True).split()
+            slices = []
+            for index, arch in enumerate(archs):
+                thin = work / f'{len(repaired)}-{index}-{arch}'
+                run('lipo', path, '-thin', arch, '-output', thin)
+                if _exceeds_floor(thin):
+                    fixed = work / f'{len(repaired)}-{index}-{arch}-fixed'
+                    run('xcrun', 'vtool', '-set-build-version', 'macos',
+                        MACOS_FLOOR, _slice_sdk(thin), '-replace',
+                        '-output', fixed, thin)
+                    thin = fixed
+                slices.append(thin)
+            merged = work / f'{len(repaired)}-merged'
+            run('lipo', '-create', *slices, '-output', merged)
+            shutil.copymode(path, merged)
+            shutil.copy2(merged, path)
+            sign_binary(str(path), None, None)
+            repaired.append(str(path.relative_to(APP)))
+    if repaired:
+        print(f'[+] Lowered macOS minimum to {MACOS_FLOOR} on '
+              f'{len(repaired)} binaries: ' + ', '.join(repaired))
 
 
 def install_macos_icon_stack():
@@ -105,6 +177,7 @@ def main():
     data.update(CFBundleShortVersionString=namespace['App_Version'],
                 CFBundleVersion=namespace['App_Version'], LSMinimumSystemVersion='14.4')
     plist.write_bytes(plistlib.dumps(data))
+    enforce_macos_floor()
     install_macos_icon_stack()
     run('codesign', '--force', '--sign', '-', APP)
     validation = subprocess.run([sys.executable, str(ROOT / 'tools/validate_macos.py'),
