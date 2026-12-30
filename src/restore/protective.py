@@ -997,7 +997,8 @@ def _backfill_manifest_placeholders(backup_root: str, udid: Optional[str] = None
 async def _backup_media_on_second_channel(lockdown_client, media_dir: str,
                                           progress_callback=None,
                                           diff: bool = False,
-                                          on_progress=None):
+                                          on_progress=None,
+                                          deferred_wait_event=None):
     """Pull bulk media over its OWN lockdown connection, in parallel with the backup.
 
     ``perform_protective_backup`` keeps ``lockdown_client`` for mobilebackup2.
@@ -1012,7 +1013,8 @@ async def _backup_media_on_second_channel(lockdown_client, media_dir: str,
         return await backup_media_via_afc(
             lockdown_client, media_dir,
             progress_callback=progress_callback, diff=diff,
-            on_progress=on_progress)
+            on_progress=on_progress,
+            deferred_wait_event=deferred_wait_event)
     from src.devicemanagement.session import lockdown_session
     # autopair=False: a backup must never trigger a pairing dialog. The device
     # is already trusted on the main channel or the backup itself would fail.
@@ -1020,7 +1022,8 @@ async def _backup_media_on_second_channel(lockdown_client, media_dir: str,
         return await backup_media_via_afc(
             media_client, media_dir,
             progress_callback=progress_callback, diff=diff,
-            on_progress=on_progress)
+            on_progress=on_progress,
+            deferred_wait_event=deferred_wait_event)
 
 
 async def perform_protective_backup(
@@ -1117,6 +1120,7 @@ async def perform_protective_backup(
         if not mb_done[0] and report_progress is not None:
             progress_callback(status)
 
+    mb_finished = asyncio.Event()
     backup_cancel = threading.Event()
     active_mb: list[Optional[ProtectiveBackupService]] = [None]
     afc_media_task = None
@@ -1132,6 +1136,7 @@ async def perform_protective_backup(
             progress_callback=None,
             diff=afc_media_diff,
             on_progress=_on_afc_progress,
+            deferred_wait_event=mb_finished,
         ))
 
         def _on_afc_done(task: asyncio.Task) -> None:
@@ -1295,6 +1300,7 @@ async def perform_protective_backup(
                     continue
                 raise
     except BaseException:
+        mb_finished.set()
         # A failed run leaves its staging Snapshot behind. The next incremental
         # would enumerate those half-written items and try to move them out
         # again, so drop the scratch tree. Payloads the master already has live
@@ -1311,6 +1317,7 @@ async def perform_protective_backup(
                 pass
         raise
     else:
+        mb_finished.set()
         mb_done[0] = True
         if afc_media_task is not None:
             if not afc_media_task.done() and report_progress is not None:

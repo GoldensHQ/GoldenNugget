@@ -533,7 +533,8 @@ async def backup_media_via_afc(lockdown_client, media_root: str,
                                progress_callback=None,
                                on_error: str = "raise",
                                diff: bool = False,
-                               on_progress=None) -> dict:
+                               on_progress=None,
+                               deferred_wait_event: asyncio.Event | None = None) -> dict:
     """Pull the bulk photo trees over AFC into ``media_root``.
 
     Walks only the top-level Media trees named by ``AFC_MEDIA_TREES`` (DCIM,
@@ -562,12 +563,14 @@ async def backup_media_via_afc(lockdown_client, media_root: str,
     return await _backup_media_tree(afc_lockdown_client=lockdown_client, root=root,
                                     diff=diff, on_error=on_error,
                                     progress_callback=_log,
-                                    on_progress=on_progress)
+                                    on_progress=on_progress,
+                                    deferred_wait_event=deferred_wait_event)
 
 
 async def _backup_media_tree(afc_lockdown_client, root: str, diff: bool,
                              on_error: str, progress_callback,
-                             on_progress=None) -> BackupTransferResult:
+                             on_progress=None,
+                             deferred_wait_event: asyncio.Event | None = None) -> BackupTransferResult:
     tally = {"files": 0, "bytes": 0, "skipped": 0}
     from simpleidevice.device import Device as _NativeDevice
     serial = (getattr(afc_lockdown_client, "identifier", None)
@@ -635,6 +638,7 @@ async def _backup_media_tree(afc_lockdown_client, root: str, diff: bool,
         bytes_since_report = 0
         last_reported_live_bytes = 0
         skipped = 0
+        deferred_entries: list = []
         in_flight: dict[str, str | None] = {}
         in_flight_live_bytes: dict[str, int] = {}
         validated_dirs: set[str] = set()
@@ -668,7 +672,8 @@ async def _backup_media_tree(afc_lockdown_client, root: str, diff: bool,
                 if on_progress is not None:
                     on_progress(done_files, total_files, live, total_bytes)
 
-        async def pull(entry):
+        async def _pull_entry(entry, *, max_attempts: int, max_backoff: float,
+                              allow_defer: bool) -> None:
             nonlocal skipped, done_files, done_bytes
             rel, src = entry.relative, entry.source
             in_flight[rel] = None
@@ -692,7 +697,8 @@ async def _backup_media_tree(afc_lockdown_client, root: str, diff: bool,
                 await _disk_io(os.makedirs, os.path.dirname(dst), exist_ok=True)
                 n = 0
                 last_error: BaseException | None = None
-                for attempt in range(1, _AFC_PULL_ATTEMPTS + 1):
+                last_retryable = False
+                for attempt in range(1, max_attempts + 1):
                     service = None
                     stalled = False
                     in_flight_live_bytes[rel] = 0
@@ -715,25 +721,32 @@ async def _backup_media_tree(afc_lockdown_client, root: str, diff: bool,
                     except Exception as e:
                         last_error = e
                         stalled = isinstance(e, _PullStalled)
-                        retryable = stalled or _transient_afc_error(e)
-                        if attempt >= _AFC_PULL_ATTEMPTS or not retryable:
+                        last_retryable = stalled or _transient_afc_error(e)
+                        if attempt >= max_attempts or not last_retryable:
                             break
                         if stalled:
                             log_warn(f"AFC media: {src}: {e} — abandoning the "
                                      f"stalled AFC session and retrying "
-                                     f"({attempt}/{_AFC_PULL_ATTEMPTS - 1})")
+                                     f"({attempt}/{max_attempts - 1})")
                         else:
                             log_warn(f"AFC media: {src}: {e} — retrying on a fresh "
                                      f"AFC session ({attempt}/"
-                                     f"{_AFC_PULL_ATTEMPTS - 1})")
+                                     f"{max_attempts - 1})")
                             if service is not None:
                                 try:
                                     await pool.retire(service)
                                 except Exception as retire_error:
                                     log_warn(f"AFC media: could not close AFC "
                                              f"session for {src}: {retire_error}")
-                        await asyncio.sleep(min(2 ** (attempt - 1), 5))
+                        await asyncio.sleep(min(2 ** (attempt - 1), max_backoff))
                 if last_error is not None:
+                    if allow_defer and last_retryable:
+                        log_warn(
+                            f"AFC media: deferring {src} until backup transfer "
+                            f"settles ({last_error})"
+                        )
+                        deferred_entries.append(entry)
+                        return
                     msg = f"AFC media: failed to pull {src}: {last_error}"
                     if on_error == "warn":
                         log_warn(msg)
@@ -748,6 +761,22 @@ async def _backup_media_tree(afc_lockdown_client, root: str, diff: bool,
             finally:
                 in_flight.pop(rel, None)
                 in_flight_live_bytes.pop(rel, None)
+
+        async def pull(entry):
+            await _pull_entry(
+                entry,
+                max_attempts=_AFC_PULL_ATTEMPTS,
+                max_backoff=5.0,
+                allow_defer=True,
+            )
+
+        async def retry_deferred(entry):
+            await _pull_entry(
+                entry,
+                max_attempts=_AFC_DEFERRED_ATTEMPTS,
+                max_backoff=_AFC_RETRY_MAX_BACKOFF,
+                allow_defer=False,
+            )
 
         async def heartbeat():
             last_done = -1
@@ -783,6 +812,23 @@ async def _backup_media_tree(afc_lockdown_client, root: str, diff: bool,
         monitor = asyncio.create_task(heartbeat())
         try:
             await _run_workers(entries, pull, concurrency)
+            if deferred_entries:
+                if deferred_wait_event is not None and not deferred_wait_event.is_set():
+                    log_info(
+                        f"AFC media: waiting for device backup transfer to finish "
+                        f"before retrying {len(deferred_entries)} timed-out file(s) "
+                        f"without USB contention"
+                    )
+                    progress_callback(
+                        f"Waiting to retry {len(deferred_entries)} timed-out photo/video file(s)…"
+                    )
+                    await deferred_wait_event.wait()
+                await pool.aclose()
+                log_info(
+                    f"AFC media: retrying {len(deferred_entries)} deferred file(s) "
+                    f"on a dedicated AFC session"
+                )
+                await _run_workers(deferred_entries, retry_deferred, 1)
         finally:
             monitor.cancel()
             await asyncio.gather(monitor, return_exceptions=True)
@@ -862,6 +908,8 @@ async def _push_one(afc, src: str, remote_rel: str) -> int:
 #: photo must not abort the whole protective backup.
 _AFC_PUSH_ATTEMPTS = 3
 _AFC_PULL_ATTEMPTS = 4
+_AFC_DEFERRED_ATTEMPTS = 3
+_AFC_RETRY_MAX_BACKOFF = 15.0
 #: A single-file pull that hangs forever (a native AFC call that never returns)
 #: must not freeze the whole photo backup with no progress. Give each file a
 #: generous budget scaled by its size: photos time out after a minute, while a
