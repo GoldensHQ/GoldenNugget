@@ -183,12 +183,16 @@ Rectangle {
             // Vertical wheel scrolls the pill row sideways; horizontal wheel
             // and trackpad pans use their own delta.
             WheelHandler {
+                // Accept synthesized wheel events (Wayland and macOS trackpads)
+                // in addition to discrete mouse wheel events.
+                acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+
                 onWheel: (event) => {
                     const pixel = event.pixelDelta
                     const angle = event.angleDelta
-                    const delta = pixel.x !== 0 || pixel.y !== 0
-                                ? (pixel.x !== 0 ? pixel.x : pixel.y)
-                                : (angle.x !== 0 ? angle.x : angle.y) * 2
+                    const delta = (pixel.x !== 0 || pixel.y !== 0
+                                   ? (pixel.x !== 0 ? pixel.x : pixel.y)
+                                   : (angle.x !== 0 ? angle.x : angle.y)) * 2
                     const limit = Math.max(0, categoryFlick.contentWidth
                                               - categoryFlick.width)
                     const target = Math.max(0, Math.min(limit,

@@ -9,6 +9,11 @@ WheelHandler {
     property Flickable flickable: null
     property real step: 2
 
+    // WheelHandler defaults to Mouse only and drops synthesized wheel events.
+    // Wayland (and macOS trackpads) report smooth scrolling as synthesized
+    // events, so accept both device classes to animate every scroll source.
+    acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+
     // A Handler has no default property, so the animation is an object
     // property instead of a child.
     property NumberAnimation scroll: NumberAnimation {
@@ -28,9 +33,9 @@ WheelHandler {
     onWheel: (event) => {
         if (!flickable)
             return
-        const delta = event.pixelDelta.y !== 0
-                      ? event.pixelDelta.y
-                      : event.angleDelta.y * step
+        const delta = (event.pixelDelta.y !== 0
+                       ? event.pixelDelta.y
+                       : event.angleDelta.y) * step
         const base = scroll.running ? scroll.to : flickable.contentY
         const target = clamped(base - delta)
         const distance = Math.abs(target - flickable.contentY)
