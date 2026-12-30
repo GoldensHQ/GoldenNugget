@@ -22,3 +22,8 @@ class BackupDiskSpaceError(NuggetException):
 
 class PosterBoardBackupEncryptionError(NuggetException):
     """The PosterBoard reader cannot extract encrypted backup payloads."""
+
+
+class BackupStalledError(NuggetException):
+    """The device stopped sending backup data or responses within the inactivity budget."""
+

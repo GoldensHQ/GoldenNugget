@@ -346,7 +346,8 @@ def _native_afc_handle(afc, method_name: str):
     return None
 
 
-async def _pull_one(afc, src: str, dst: str, stat, *, on_temp_path=None) -> int:
+async def _pull_one(afc, src: str, dst: str, stat, *,
+                    on_temp_path=None, on_bytes=None) -> int:
     """Stream an exact, stable file through a unique temporary file + rename."""
     size = int(stat["st_size"])
     if size < 0:
@@ -390,6 +391,8 @@ async def _pull_one(afc, src: str, dst: str, stat, *, on_temp_path=None) -> int:
                                 f"got {written} of {size} bytes")
                         await _disk_io(output.write, chunk)
                         written += len(chunk)
+                        if on_bytes is not None:
+                            on_bytes(written)
         current = await afc.stat(src)
         if (current.get("st_ifmt") != "S_IFREG" or int(current["st_size"]) != size
                 or _afc_mtime(current) != _afc_mtime(stat)):
@@ -408,8 +411,131 @@ async def _pull_one(afc, src: str, dst: str, stat, *, on_temp_path=None) -> int:
                 log_warn(f"AFC media: could not remove temporary file {tmp}: {error}")
 
 
+async def _afc_meta_call(pool, op, description: str, *, timeout: float | None = None):
+    """Run a pooled AFC metadata operation with timeout, abandon, and retry."""
+    effective_timeout = _AFC_META_TIMEOUT if timeout is None else timeout
+    last_error: BaseException | None = None
+    for attempt in range(1, _AFC_PULL_ATTEMPTS + 1):
+        service = None
+        stalled = False
+        try:
+            async with pool.lease() as service:
+                try:
+                    return await asyncio.wait_for(op(service), effective_timeout)
+                except TimeoutError as error:
+                    if getattr(error, "code", None) is not None:
+                        raise
+                    stalled = True
+                    await pool.abandon(service)
+                    raise _PullStalled(
+                        f"{description} stalled for {effective_timeout:.0f}s"
+                    ) from error
+        except Exception as e:
+            last_error = e
+            retryable = stalled or _transient_afc_error(e)
+            if attempt >= _AFC_PULL_ATTEMPTS or not retryable:
+                raise
+            if stalled:
+                log_warn(
+                    f"AFC media: {e} — abandoning stalled AFC session and "
+                    f"retrying ({attempt}/{_AFC_PULL_ATTEMPTS - 1})"
+                )
+            else:
+                log_warn(
+                    f"AFC media: {description}: {e} — retrying on a fresh AFC "
+                    f"session ({attempt}/{_AFC_PULL_ATTEMPTS - 1})"
+                )
+                if service is not None:
+                    try:
+                        await pool.retire(service)
+                    except Exception as retire_error:
+                        log_warn(
+                            f"AFC media: could not close AFC session for "
+                            f"{description}: {retire_error}"
+                        )
+            await asyncio.sleep(min(2 ** (attempt - 1), 5))
+    if last_error is not None:
+        raise last_error
+
+
+async def _pull_with_stall_guard(
+    pool,
+    service,
+    src: str,
+    dst: str,
+    stat: dict,
+    *,
+    max_timeout: float,
+    stall_timeout: float,
+    poll_interval: float,
+    on_temp_path=None,
+    on_live_bytes=None,
+) -> int:
+    """Run ``_pull_one`` while abandoning the session if written bytes stop growing."""
+    started = time.monotonic()
+    last_growth = started
+    last_bytes = 0
+    current_tmp: list[str | None] = [None]
+    reported_bytes = [0]
+
+    def _track_tmp(path: str | None) -> None:
+        current_tmp[0] = path
+        if on_temp_path is not None:
+            on_temp_path(path)
+
+    def _track_bytes(count: int) -> None:
+        if count > reported_bytes[0]:
+            reported_bytes[0] = count
+
+    pull_task = asyncio.create_task(
+        _pull_one(
+            service, src, dst, stat,
+            on_temp_path=_track_tmp,
+            on_bytes=_track_bytes,
+        )
+    )
+    step = max(0.02, min(poll_interval, stall_timeout / 3.0, max_timeout))
+    try:
+        while True:
+            done, _ = await asyncio.wait({pull_task}, timeout=step)
+            if pull_task in done:
+                return pull_task.result()
+            live = reported_bytes[0]
+            tmp_path = current_tmp[0]
+            if tmp_path:
+                try:
+                    live = max(live, os.path.getsize(tmp_path))
+                except OSError:
+                    pass
+            now = time.monotonic()
+            if live > last_bytes:
+                last_bytes = live
+                last_growth = now
+                if on_live_bytes is not None:
+                    on_live_bytes(live)
+            elif now - last_growth >= stall_timeout:
+                pull_task.cancel()
+                await pool.abandon(service)
+                await asyncio.wait({pull_task}, timeout=2.0)
+                raise _PullStalled(
+                    f"transfer stalled with no progress for {stall_timeout:.0f}s"
+                )
+            if now - started >= max_timeout:
+                pull_task.cancel()
+                await pool.abandon(service)
+                await asyncio.wait({pull_task}, timeout=2.0)
+                raise _PullStalled(f"transfer exceeded {max_timeout:.0f}s ceiling")
+    except asyncio.CancelledError:
+        pull_task.cancel()
+        await asyncio.wait({pull_task}, timeout=2.0)
+        raise
+
+
 async def _list_afc_tree(afc, dirpath: str, entries: list,
-                         on_error: str, failed: list[str]) -> None:
+                         on_error: str, failed: list[str], *,
+                         pool=None, meta_timeout: float | None = None,
+                         concurrency: int | None = None,
+                         on_scan=None) -> None:
     """Recursively collect the regular files under ``dirpath`` into ``entries``.
 
     Mirrors the on-device layout: each item is (src, rel, stat) where ``rel``
@@ -418,7 +544,15 @@ async def _list_afc_tree(afc, dirpath: str, entries: list,
     directory contents cannot be excluded safely from the native backup.
     """
     try:
-        children = await afc.listdir(dirpath)
+        if pool is not None:
+            children = await _afc_meta_call(
+                pool,
+                lambda client: client.listdir(dirpath),
+                f"list {dirpath or '/'}",
+                timeout=meta_timeout,
+            )
+        else:
+            children = await afc.listdir(dirpath)
     except Exception as e:
         msg = f"AFC media: cannot list {dirpath or '/'}: {e}"
         if on_error == "warn":
@@ -428,14 +562,29 @@ async def _list_afc_tree(afc, dirpath: str, entries: list,
         raise NuggetException(msg) from e
     names = [name for name in sorted(children) if name not in (".", "..")]
     stats = {}
+
     async def inspect(name):
         if not safe_member(name) or '/' in name:
             raise NuggetException(f"AFC media: unsafe directory entry {name!r}")
+        full_path = posixpath.join(dirpath, name)
         try:
-            stats[name] = await afc.stat(posixpath.join(dirpath, name))
+            if pool is not None:
+                stats[name] = await _afc_meta_call(
+                    pool,
+                    lambda client, p=full_path: client.stat(p),
+                    f"stat {full_path}",
+                    timeout=meta_timeout,
+                )
+            else:
+                stats[name] = await afc.stat(full_path)
         except Exception as error:
             stats[name] = error
-    await _run_workers(names, inspect, _afc_concurrency(afc))
+
+    worker_count = (
+        concurrency if concurrency is not None
+        else (_afc_concurrency(afc) if afc is not None else 1)
+    )
+    await _run_workers(names, inspect, worker_count)
     for name in names:
         src = posixpath.join(dirpath, name)
         rel = src.lstrip("/")
@@ -447,11 +596,17 @@ async def _list_afc_tree(afc, dirpath: str, entries: list,
                 log_info(f"AFC media: skipping symlink {src}")
                 continue
             if st.get("st_ifmt") == "S_IFDIR":
-                await _list_afc_tree(afc, src, entries, on_error, failed)
+                await _list_afc_tree(
+                    afc, src, entries, on_error, failed,
+                    pool=pool, meta_timeout=meta_timeout,
+                    concurrency=concurrency, on_scan=on_scan,
+                )
             elif st.get("st_ifmt") == "S_IFREG":
                 if int(st["st_size"]) < 0:
                     raise ValueError("negative file size")
                 entries.append(MediaEntry(rel, int(st["st_size"]), _afc_mtime(st)))
+                if on_scan is not None:
+                    on_scan(len(entries))
             else:
                 raise ValueError(f"unsupported file type: {st.get('st_ifmt')}")
         except Exception as e:
@@ -518,23 +673,47 @@ async def _backup_media_tree(afc_lockdown_client, root: str, diff: bool,
     try:
         entries: list = []
         failed: list[str] = []
-        async with pool.lease() as afc:
-            concurrency = _afc_concurrency(afc)
-            root_children = await afc.listdir("/")
-            for name in sorted(root_children):
-                if name in (".", ".."):
-                    continue
-                if name not in AFC_MEDIA_TREES:
-                    log_info(f"AFC media: leaving {name} to the mobilebackup2 "
-                             "backup (out of AFC scope)")
-                    continue
-                st = await afc.stat(f"/{name}")
-                if _is_afc_link(st):
-                    log_info(f"AFC media: skipping symlink /{name}")
-                    continue
-                if st.get("st_ifmt") != "S_IFDIR":
-                    raise NuggetException(f"AFC media: /{name} is not a directory")
-                await _list_afc_tree(afc, f"/{name}", entries, on_error, failed)
+        concurrency = 1
+        scan_last_log = [time.monotonic()]
+        scan_last_count = [0]
+
+        def _on_scan(count: int) -> None:
+            now = time.monotonic()
+            if (count - scan_last_count[0] >= _AFC_SCAN_PROGRESS_STEP
+                    or now - scan_last_log[0] >= _AFC_SCAN_LOG_INTERVAL):
+                scan_last_count[0] = count
+                scan_last_log[0] = now
+                msg = f"Scanning photos/videos over AFC... ({count} files found)"
+                log_info(f"AFC media scan: {count} files found")
+                progress_callback(msg)
+
+        async def _read_root(client):
+            nonlocal concurrency
+            concurrency = _afc_concurrency(client)
+            return await client.listdir("/")
+
+        root_children = await _afc_meta_call(pool, _read_root, "list /")
+        for name in sorted(root_children):
+            if name in (".", ".."):
+                continue
+            if name not in AFC_MEDIA_TREES:
+                log_info(f"AFC media: leaving {name} to the mobilebackup2 "
+                         "backup (out of AFC scope)")
+                continue
+            st = await _afc_meta_call(
+                pool,
+                lambda client, p=f"/{name}": client.stat(p),
+                f"stat /{name}",
+            )
+            if _is_afc_link(st):
+                log_info(f"AFC media: skipping symlink /{name}")
+                continue
+            if st.get("st_ifmt") != "S_IFDIR":
+                raise NuggetException(f"AFC media: /{name} is not a directory")
+            await _list_afc_tree(
+                None, f"/{name}", entries, on_error, failed,
+                pool=pool, concurrency=concurrency, on_scan=_on_scan,
+            )
 
         total_files = len(entries)
         total_bytes = sum(entry.size for entry in entries)
@@ -542,26 +721,46 @@ async def _backup_media_tree(afc_lockdown_client, root: str, diff: bool,
         done_files = 0
         done_bytes = 0
         bytes_since_report = 0
+        last_reported_live_bytes = 0
         skipped = 0
         in_flight: dict[str, str | None] = {}
+        in_flight_live_bytes: dict[str, int] = {}
         validated_dirs: set[str] = set()
 
+        def _current_live_bytes() -> int:
+            return done_bytes + sum(in_flight_live_bytes.values())
+
         def _report_progress(delta_bytes: int) -> None:
-            nonlocal bytes_since_report
+            nonlocal bytes_since_report, last_reported_live_bytes
             bytes_since_report += delta_bytes
+            live = _current_live_bytes()
             if (done_files % 25 == 0 or done_files == total_files
                     or bytes_since_report >= _AFC_PROGRESS_BYTES_STEP):
                 bytes_since_report = 0
+                last_reported_live_bytes = live
                 progress_callback(_progress_str(
                     "Backing up photos/videos over AFC", done_files,
                     total_files, done_bytes, total_bytes))
                 if on_progress is not None:
                     on_progress(done_files, total_files, done_bytes, total_bytes)
 
+        def _report_live_progress(rel: str, file_bytes: int) -> None:
+            nonlocal last_reported_live_bytes
+            in_flight_live_bytes[rel] = file_bytes
+            live = _current_live_bytes()
+            if live - last_reported_live_bytes >= _AFC_PROGRESS_BYTES_STEP:
+                last_reported_live_bytes = live
+                progress_callback(_progress_str(
+                    "Backing up photos/videos over AFC", done_files,
+                    total_files, live, total_bytes))
+                if on_progress is not None:
+                    on_progress(done_files, total_files, live, total_bytes)
+
         async def pull(entry):
             nonlocal skipped, done_files, done_bytes
             rel, src = entry.relative, entry.source
             in_flight[rel] = None
+            in_flight_live_bytes[rel] = 0
             try:
                 st = {"st_size": entry.size, "st_mtime": entry.mtime}
                 dst = str(await _disk_io(_local_media_path, root, rel, validated_dirs))
@@ -584,31 +783,26 @@ async def _backup_media_tree(afc_lockdown_client, root: str, diff: bool,
                 for attempt in range(1, _AFC_PULL_ATTEMPTS + 1):
                     service = None
                     stalled = False
+                    in_flight_live_bytes[rel] = 0
                     try:
                         async with pool.lease() as service:
-                            try:
-                                timeout = _pull_timeout(entry.size)
-                                n = await asyncio.wait_for(
-                                    _pull_one(
-                                        service, src, dst, st,
-                                        on_temp_path=lambda p, _rel=rel: in_flight.__setitem__(_rel, p),
-                                    ),
-                                    timeout)
-                            except TimeoutError as error:
-                                if getattr(error, "code", None) is not None:
-                                    raise
-                                stalled = True
-                                # Abandon inside lease() so neither lease()'s
-                                # finally nor pool.aclose() can free the handle
-                                # while the C thread is still blocked (even on
-                                # the final attempt).
-                                await pool.abandon(service)
-                                raise _PullStalled(
-                                    f"transfer stalled for {timeout:.0f}s") from error
+                            n = await _pull_with_stall_guard(
+                                pool,
+                                service,
+                                src,
+                                dst,
+                                st,
+                                max_timeout=_pull_timeout(entry.size),
+                                stall_timeout=_AFC_PULL_STALL_TIMEOUT,
+                                poll_interval=_AFC_PULL_POLL_INTERVAL,
+                                on_temp_path=lambda p, _rel=rel: in_flight.__setitem__(_rel, p),
+                                on_live_bytes=lambda b, _rel=rel: _report_live_progress(_rel, b),
+                            )
                         last_error = None
                         break
                     except Exception as e:
                         last_error = e
+                        stalled = isinstance(e, _PullStalled)
                         retryable = stalled or _transient_afc_error(e)
                         if attempt >= _AFC_PULL_ATTEMPTS or not retryable:
                             break
@@ -635,11 +829,13 @@ async def _backup_media_tree(afc_lockdown_client, root: str, diff: bool,
                         n = 0
                     else:
                         raise NuggetException(msg) from last_error
+                in_flight_live_bytes.pop(rel, None)
                 done_files += 1
                 done_bytes += n
                 _report_progress(n)
             finally:
                 in_flight.pop(rel, None)
+                in_flight_live_bytes.pop(rel, None)
 
         async def heartbeat():
             last_done = -1
@@ -649,13 +845,14 @@ async def _backup_media_tree(afc_lockdown_client, root: str, diff: bool,
                 snapshot = list(in_flight.items())
                 active = sorted(rel for rel, _tmp in snapshot)
                 in_flight_bytes = 0
-                for _rel, tmp_path in snapshot:
-                    if not tmp_path:
-                        continue
-                    try:
-                        in_flight_bytes += os.path.getsize(tmp_path)
-                    except OSError:
-                        pass
+                for item_rel, tmp_path in snapshot:
+                    item_bytes = in_flight_live_bytes.get(item_rel, 0)
+                    if tmp_path:
+                        try:
+                            item_bytes = max(item_bytes, os.path.getsize(tmp_path))
+                        except OSError:
+                            pass
+                    in_flight_bytes += item_bytes
                 live_bytes = done_bytes + in_flight_bytes
                 detail = (
                     f"{done_files}/{total_files} files, "
@@ -774,6 +971,11 @@ _AFC_PULL_ATTEMPTS = 4
 #: multi-GB video is allowed hours before its session is abandoned.
 _AFC_PULL_TIMEOUT_BASE = 60.0
 _AFC_PULL_MIN_BYTES_PER_SEC = 256 * 1024
+_AFC_META_TIMEOUT = 60.0
+_AFC_PULL_STALL_TIMEOUT = 90.0
+_AFC_PULL_POLL_INTERVAL = 5.0
+_AFC_SCAN_PROGRESS_STEP = 250
+_AFC_SCAN_LOG_INTERVAL = 15.0
 _AFC_HEARTBEAT_SEC = 60.0
 _AFC_PROGRESS_BYTES_STEP = 25 * 1024 * 1024
 

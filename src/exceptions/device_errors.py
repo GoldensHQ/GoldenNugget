@@ -101,8 +101,12 @@ def is_connection_error(exc: BaseException | None) -> bool:
     """
     if not isinstance(exc, BaseException):
         return False
-    from src.exceptions.nugget_exception import PosterBoardBackupEncryptionError
-    if isinstance(exc, PosterBoardBackupEncryptionError) or is_icloud_restore_in_progress(exc):
+    from src.exceptions.nugget_exception import (
+        BackupStalledError,
+        PosterBoardBackupEncryptionError,
+    )
+    if (isinstance(exc, (PosterBoardBackupEncryptionError, BackupStalledError))
+            or is_icloud_restore_in_progress(exc)):
         return False
     msg = str(exc).lower()
     return isinstance(exc, (

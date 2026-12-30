@@ -38,12 +38,14 @@ import os
 import shutil
 import sqlite3
 import tempfile
+import threading
 import time
 import uuid as _uuid
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Optional
 
+import simpleidevice as _simpleidevice
 from simpleidevice import Mobilebackup2Service
 from simpleidevice.exceptions import NotEnoughDiskSpaceError
 from simpleidevice.lockdown import LockdownClient
@@ -52,6 +54,7 @@ from src.devicemanagement.progress_status import BackupStatus
 from src.exceptions.device_errors import is_connection_error
 from src.exceptions.nugget_exception import (
     BackupDiskSpaceError,
+    BackupStalledError,
     BackupStorageError,
     NuggetException,
 )
@@ -624,6 +627,67 @@ def is_protective_device_file(device_name: str, include_photos: bool = True,
     return False
 
 
+BACKUP_STALL_TIMEOUT_SECS = 300.0
+BACKUP_AUTH_HINT_SECS = 30.0
+BACKUP_CANCEL_GRACE_SECS = 45.0
+
+_BACKUP_AUTH_LOG_MARKERS = ("waiting for passcode",)
+_BACKUP_ACTIVE_LOG_MARKERS = (
+    "receiving files",
+    "moving ",
+    "removing ",
+    "copying ",
+    "backup filter skipped",
+    "dlmessagegetfreediskspace",
+)
+_BACKUP_STARTUP_LOG_MARKERS = (
+    "starting backup",
+    "requesting backup",
+    'started "',
+    "negotiated protocol",
+    "reading info.plist",
+    "full backup mode",
+    "incremental backup mode",
+    "enforcing full backup",
+)
+
+
+def backup_stall_timeout_secs() -> float:
+    """Inactivity budget before a silent protective backup is aborted."""
+    raw = os.environ.get("GOLDENNUGGET_BACKUP_STALL_SECS", "").strip()
+    if raw:
+        try:
+            value = float(raw)
+        except ValueError:
+            value = BACKUP_STALL_TIMEOUT_SECS
+    else:
+        value = BACKUP_STALL_TIMEOUT_SECS
+    return max(1.0, value)
+
+
+def _backup_stall_message(
+    *,
+    transfer_started: bool,
+    auth_waiting: bool,
+    last_progress: float,
+    idle_secs: float,
+) -> str:
+    idle_int = max(1, int(idle_secs))
+    if not transfer_started or auth_waiting:
+        return QCoreApplication.translate(
+            "Nugget",
+            "The protective backup waited {0}s without starting data transfer from the iPhone. "
+            "Unlock the iPhone, enter its passcode if prompted, keep the screen awake, and try again. "
+            "Nothing on the iPhone was modified.",
+        ).format(idle_int)
+    return QCoreApplication.translate(
+        "Nugget",
+        "The iPhone stopped sending backup data at {0:.0f}% for {1}s. "
+        "Unlock the iPhone, plug the USB cable directly into the computer without a hub, and try again. "
+        "Nothing on the iPhone was modified.",
+    ).format(last_progress, idle_int)
+
+
 class ProtectiveBackupService:
     """Mobilebackup2Service tuned for fast protective backups.
 
@@ -632,8 +696,8 @@ class ProtectiveBackupService:
       ``filter_callback`` through ``sid_backup2_options_t.filter``), so Phase 1
       talks to the C library directly and never spawns or drives a
       pymobiledevice3 ``DeviceLink``.
-    - ``connect`` retries transient failures with exponential backoff —
-      iOS 27+ devices can take a while to spin up mobilebackup2.
+    - Native logs/progress feed an inactivity watchdog and passcode-prompt
+      detector so a silent iPhone cannot hang Stage 1 forever.
     """
 
     SERVICE_NAME = "com.apple.mobilebackup2"
@@ -647,6 +711,7 @@ class ProtectiveBackupService:
         self.include_posterboard = include_posterboard
         self.authentication_callback = authentication_callback
         self._native: Optional[Mobilebackup2Service] = None
+        self._cancel_event = threading.Event()
         self.transfer_started = False
 
     # -- native engine access ---------------------------------------------
@@ -655,6 +720,16 @@ class ProtectiveBackupService:
         if self._native is None and self._device is not None:
             self._native = Mobilebackup2Service(self._device)
         return self._native
+
+    def cancel(self) -> None:
+        """Signal the running backup engine to stop."""
+        self._cancel_event.set()
+        service = self._native
+        if service is not None and hasattr(service, "cancel"):
+            try:
+                service.cancel()
+            except Exception:
+                pass
 
     async def __aenter__(self) -> "ProtectiveBackupService":
         return self
@@ -684,34 +759,233 @@ class ProtectiveBackupService:
         progress_callback=None,
         filter_callback=None,
         password: str = "",
+        cancel_event: Optional[threading.Event] = None,
+        stall_timeout: Optional[float] = None,
+        auth_hint_delay: Optional[float] = None,
     ) -> None:
         service = self.native_service
         if service is None:
             raise NuggetException(
                 "no native device handle available for the protective backup")
-        # Mobilebackup2Service.backup is synchronous (it drives the native
-        # engine and blocks); run it off the event loop. Progress arrives from
-        # the engine's thread, so marshal it back to the loop like the package's
-        # own async wrapper does.
+        effective_cancel = cancel_event if cancel_event is not None else self._cancel_event
+        if cancel_event is None:
+            effective_cancel.clear()
+        elif effective_cancel.is_set():
+            raise NuggetException(
+                QCoreApplication.translate("Nugget", "Protective backup cancelled before start."))
+
         loop = asyncio.get_running_loop()
+        loop_thread_id = threading.get_ident()
+        auth_lock = threading.Lock()
+        last_activity = [time.monotonic()]
+        auth_waiting = [False]
+        consecutive_timeouts = [0]
+        last_progress = [0.0]
+        stalled = [False]
+        stall_reason = [""]
+
+        def _set_auth(presented: bool) -> None:
+            with auth_lock:
+                if auth_waiting[0] == presented:
+                    return
+                auth_waiting[0] = presented
+            callback = self.authentication_callback
+            if callback is None:
+                return
+            if threading.get_ident() == loop_thread_id:
+                callback(presented)
+            else:
+                try:
+                    loop.call_soon_threadsafe(callback, presented)
+                except RuntimeError:
+                    pass
+
+        def _touch_activity(*, clear_auth: bool = False) -> None:
+            last_activity[0] = time.monotonic()
+            consecutive_timeouts[0] = 0
+            if clear_auth:
+                _set_auth(False)
+
+        def _wrapped_filter(backup_file) -> bool:
+            self.transfer_started = True
+            _touch_activity(clear_auth=True)
+            if filter_callback is None:
+                return True
+            return bool(filter_callback(backup_file))
 
         def _progress(value: float) -> None:
+            last_progress[0] = value
             # The worker may finish before the loop delivers queued progress.
             if value > 0:
                 self.transfer_started = True
+            _touch_activity(clear_auth=value > 0)
             if progress_callback is not None:
-                loop.call_soon_threadsafe(progress_callback, value)
+                try:
+                    loop.call_soon_threadsafe(progress_callback, value)
+                except RuntimeError:
+                    pass
 
-        await asyncio.to_thread(
-            service.backup_sync,
-            full=full,
-            backup_directory=backup_directory,
-            progress_callback=_progress,
-            filter_callback=filter_callback,
-            password=password,
+        def _on_log(message: str) -> None:
+            for raw_line in (message or "").splitlines():
+                line = raw_line.strip()
+                if not line:
+                    continue
+                log_info(f"Phase 1 [native] {line}")
+                low = line.casefold()
+                if any(marker in low for marker in _BACKUP_AUTH_LOG_MARKERS):
+                    _touch_activity(clear_auth=False)
+                    _set_auth(True)
+                elif any(marker in low for marker in _BACKUP_ACTIVE_LOG_MARKERS):
+                    _touch_activity(clear_auth=True)
+                elif any(marker in low for marker in _BACKUP_STARTUP_LOG_MARKERS):
+                    _touch_activity(clear_auth=False)
+
+        def _on_info(message: str) -> None:
+            low = (message or "").strip().casefold()
+            if not low:
+                return
+            if "device is not ready yet" in low:
+                consecutive_timeouts[0] += 1
+                if consecutive_timeouts[0] % 2 == 0:
+                    idle = int(time.monotonic() - last_activity[0])
+                    log_warn(
+                        f"Phase 1 [native] device still silent ({idle}s, "
+                        f"waiting_for_passcode={auth_waiting[0]})"
+                    )
+            elif "receiving batch:" in low:
+                _touch_activity(clear_auth=True)
+
+        def _cancel_native() -> None:
+            effective_cancel.set()
+            if hasattr(service, "cancel"):
+                try:
+                    service.cancel()
+                except Exception:
+                    pass
+
+        def _run_native() -> None:
+            if hasattr(service, "run"):
+                cmd_enum = getattr(_simpleidevice, "Command", None)
+                backup_cmd = cmd_enum.BACKUP if cmd_enum is not None else 0
+                service.run(
+                    backup_cmd,
+                    backup_directory,
+                    force_full=full,
+                    verbose=True,
+                    progress=_progress,
+                    log=_on_log,
+                    info=_on_info,
+                    cancel_event=effective_cancel,
+                    filter_callback=_wrapped_filter,
+                    password=password or None,
+                )
+            else:
+                service.backup_sync(
+                    full=full,
+                    backup_directory=backup_directory,
+                    progress_callback=_progress,
+                    filter_callback=_wrapped_filter,
+                    password=password,
+                )
+
+        effective_timeout = (
+            max(0.05, float(stall_timeout))
+            if stall_timeout is not None
+            else backup_stall_timeout_secs()
         )
+        effective_hint_delay = (
+            max(0.0, float(auth_hint_delay))
+            if auth_hint_delay is not None
+            else BACKUP_AUTH_HINT_SECS
+        )
+        poll_step = max(0.05, min(5.0, effective_timeout / 4.0))
 
-def _backfill_manifest_placeholders(backup_root: str) -> int:
+        worker_task = asyncio.create_task(asyncio.to_thread(_run_native))
+
+        async def _watchdog() -> None:
+            while not worker_task.done():
+                await asyncio.sleep(poll_step)
+                if worker_task.done():
+                    break
+                idle = time.monotonic() - last_activity[0]
+                if (not self.transfer_started and not auth_waiting[0]
+                        and effective_hint_delay < effective_timeout
+                        and idle >= effective_hint_delay):
+                    log_info(
+                        f"Phase 1: no backup data after {int(idle)}s — "
+                        "prompting user to check iPhone passcode/unlock"
+                    )
+                    _set_auth(True)
+                if idle >= effective_timeout:
+                    stalled[0] = True
+                    stall_reason[0] = _backup_stall_message(
+                        transfer_started=self.transfer_started,
+                        auth_waiting=auth_waiting[0],
+                        last_progress=last_progress[0],
+                        idle_secs=idle,
+                    )
+                    log_error(
+                        f"Phase 1: protective backup stalled for {int(idle)}s "
+                        f"(transfer_started={self.transfer_started}, "
+                        f"waiting_for_passcode={auth_waiting[0]}, "
+                        f"progress={last_progress[0]:.1f}%) — cancelling"
+                    )
+                    _cancel_native()
+                    break
+
+        watchdog_task = asyncio.create_task(_watchdog())
+        try:
+            done, _ = await asyncio.wait(
+                {worker_task, watchdog_task},
+                return_when=asyncio.FIRST_COMPLETED,
+            )
+            if worker_task in done:
+                watchdog_task.cancel()
+                await asyncio.gather(watchdog_task, return_exceptions=True)
+                try:
+                    worker_task.result()
+                except Exception as exc:
+                    if stalled[0]:
+                        raise BackupStalledError(stall_reason[0]) from exc
+                    raise
+                if stalled[0]:
+                    raise BackupStalledError(stall_reason[0])
+            else:
+                try:
+                    await asyncio.wait_for(
+                        asyncio.shield(worker_task),
+                        timeout=BACKUP_CANCEL_GRACE_SECS,
+                    )
+                except TimeoutError:
+                    log_warn(
+                        f"Phase 1: native backup engine did not exit within "
+                        f"{BACKUP_CANCEL_GRACE_SECS:.0f}s after cancel"
+                    )
+                except Exception as exc:
+                    if not stalled[0]:
+                        raise
+                    raise BackupStalledError(stall_reason[0]) from exc
+                if stalled[0]:
+                    raise BackupStalledError(stall_reason[0])
+        except asyncio.CancelledError:
+            _cancel_native()
+            watchdog_task.cancel()
+            await asyncio.gather(watchdog_task, return_exceptions=True)
+            if not worker_task.done():
+                try:
+                    await asyncio.wait_for(asyncio.shield(worker_task), timeout=5.0)
+                except (TimeoutError, Exception):
+                    pass
+            raise
+        finally:
+            if not watchdog_task.done():
+                watchdog_task.cancel()
+                await asyncio.gather(watchdog_task, return_exceptions=True)
+            if auth_waiting[0]:
+                _set_auth(False)
+
+
+def _backfill_manifest_placeholders(backup_root: str, udid: Optional[str] = None) -> int:
     """Create zero-byte payloads for manifest rows the filter drained earlier.
 
     The device validates the new Manifest.db against the files in the backup
@@ -722,7 +996,11 @@ def _backfill_manifest_placeholders(backup_root: str) -> int:
     storing the data.
     """
     root = Path(backup_root)
-    manifest = root / "Manifest.db"
+    if udid and (root / udid / "Manifest.db").is_file():
+        device_dir = root / udid
+    else:
+        device_dir = root
+    manifest = device_dir / "Manifest.db"
     if not manifest.is_file():
         return 0
     try:
@@ -740,7 +1018,7 @@ def _backfill_manifest_placeholders(backup_root: str) -> int:
             continue
         if flags == 2:  # directory row
             continue
-        payload = root / file_id[:2] / file_id
+        payload = device_dir / file_id[:2] / file_id
         if payload.exists():
             continue
         try:
@@ -875,6 +1153,8 @@ async def perform_protective_backup(
         if not mb_done[0] and report_progress is not None:
             progress_callback(status)
 
+    backup_cancel = threading.Event()
+    active_mb: list[Optional[ProtectiveBackupService]] = [None]
     afc_media_task = None
     if include_afc_media:
         media_dir = media_root or afc_media_dir_for(backup_root)
@@ -889,6 +1169,19 @@ async def perform_protective_backup(
             diff=afc_media_diff,
             on_progress=_on_afc_progress,
         ))
+
+        def _on_afc_done(task: asyncio.Task) -> None:
+            if task.cancelled():
+                return
+            exc = task.exception()
+            if exc is not None:
+                log_warn(f"AFC media pull failed ({exc}); cancelling protective backup")
+                backup_cancel.set()
+                current = active_mb[0]
+                if current is not None:
+                    current.cancel()
+
+        afc_media_task.add_done_callback(_on_afc_done)
         log_info("Photos/videos over AFC in parallel: pulling "
                  f"{sorted(AFC_MEDIA_TREES)} via AFC; mobilebackup2 keeps "
                  "PhotoData and the rest of the protective scope")
@@ -935,7 +1228,11 @@ async def perform_protective_backup(
 
     # Off the event loop: this scans the whole manifest and stats every row,
     # while the AFC media pull started above runs its workers on this loop.
-    backfilled = await asyncio.to_thread(_backfill_manifest_placeholders, str(backup_root))
+    backfilled = await asyncio.to_thread(
+        _backfill_manifest_placeholders,
+        str(backup_root),
+        getattr(lockdown_client, "udid", None),
+    )
     if backfilled:
         log_info(f"Backfilled {backfilled} drained payload placeholder(s) "
                  f"so the device's manifest check succeeds")
@@ -975,18 +1272,28 @@ async def perform_protective_backup(
                     # Name the mode explicitly: "the cache did nothing" reports all
                     # traced back to an encrypted master that was silently rejected by
                     # locate(), so every apply ran a full backup instead of a diff.
-                    log_info(f"Protective backup mode: {'incremental' if incremental_ok else 'full'} "
-                             f"| root={backup_root} | encrypted={is_encrypted}")
+                    log_info(
+                        f"Protective backup mode: {'incremental' if incremental_ok else 'full'} "
+                        f"| root={backup_root} | encrypted={is_encrypted} "
+                        f"| stall_timeout={backup_stall_timeout_secs():g}s"
+                    )
+                    active_mb[0] = mb
                     try:
-                        await mb.backup(full=not incremental_ok, backup_directory=backup_root,
-                                        progress_callback=progress_callback,
-                                        filter_callback=_filter_callback)
+                        await mb.backup(
+                            full=not incremental_ok,
+                            backup_directory=backup_root,
+                            progress_callback=progress_callback,
+                            filter_callback=_filter_callback,
+                            cancel_event=backup_cancel,
+                        )
                     except NotEnoughDiskSpaceError as e:
                         message = str(e).strip() or backup_disk_space_message(backup_root)
                         log_warn(message)
                         if progress_callback:
                             progress_callback(message)
                         raise BackupDiskSpaceError(message) from e
+                    finally:
+                        active_mb[0] = None
                 break
             except Exception as e:
                 # The native engine maps a failed local stat() to the same
@@ -997,10 +1304,20 @@ async def perform_protective_backup(
                         "Nugget", "The backup engine cannot access the backup folder: {0}. "
                         "Check the path and folder permissions.").format(backup_root)) from e
                 media_failed = (afc_media_task is not None and afc_media_task.done()
-                                and not afc_media_task.cancelled())
+                                and not afc_media_task.cancelled()
+                                and afc_media_task.exception() is not None)
+                if media_failed:
+                    afc_exc = afc_media_task.exception()
+                    if isinstance(afc_exc, NuggetException):
+                        raise afc_exc from e
+                    raise NuggetException(
+                        QCoreApplication.translate(
+                            "Nugget",
+                            "Could not back up photos/videos over AFC: {0}")
+                        .format(afc_exc)) from afc_exc
                 if (backup_attempt < max_startup_attempts and not _totals["seen"]
                         and (mb is None or not mb.transfer_started)
-                        and is_connection_error(e) and not media_failed):
+                        and is_connection_error(e)):
                     delay = min(2 ** backup_attempt, 8)
                     log_warn(f"Protective backup could not start "
                              f"(attempt {backup_attempt}/{max_startup_attempts}): "
