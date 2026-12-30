@@ -14,12 +14,24 @@ takes the same path. OS plumbing that cannot be shared (data-folder
 locations, native window handles) stays behind a single abstraction and must
 never change what the user sees or can do.
 
-**No themes and no UI customization.** One fixed dark palette
+## No themes and no UI customization. One fixed dark palette
 (`src/gui/theme/`) and one fixed layout. Do not add theme or accent pickers,
 appearance/interface options, per-user UI preferences, reorderable or
 hideable chrome, or any other feature that lets the user customize the app's
 look. Settings carry functional configuration only (device, backup,
 language, safety).
+
+## Submodule edit
+i18n **IS A SUBMODULE**.
+You should not change it right in repo.
+Instead: Find already cloned copy or clone it.
+Do changes you need, push, bump submodule
+
+## simpleidevice
+GoldenNugget uses simpleidevice as a prebuilt wheel.
+So if any error happens in backup/restore or anywhere else.
+Check simpleidevice source code!
+And don't implement local magic shit when you can edit simpleidevice directly
 
 ## Tests (agent-written, never in the repo)
 
