@@ -40,17 +40,10 @@ permissions:
   contents: read
 
 jobs:
-  build-macos-qt:
-    if: ${{ github.event_name == 'push' || inputs.build_for_macos }}
-    name: Shared Qt 6.12 / Python 3.15 (Universal2)
-    uses: GoldensHQ/QTBuildMacOS/.github/workflows/download.yml@569c7905bcee43e664a91dd790069e7aff5053ed
-    with:
-      release: qt-6.12.0-python-3.15-macos-14.4-v2
-
   build-macos:
-    needs: [build-macos-qt]
+    if: ${{ github.event_name == 'push' || inputs.build_for_macos }}
     name: macOS Universal2 / Python 3.15 / Qt 6.12
-    runs-on: macos-15
+    runs-on: macos-latest
     timeout-minutes: 90
     env:
       MACOSX_DEPLOYMENT_TARGET: "14.4"
@@ -61,10 +54,17 @@ jobs:
       - uses: actions/checkout@v5
         with:
           submodules: recursive
-      - uses: actions/download-artifact@v7
-        with:
-          name: macOS-Qt-universal2
-          path: .macos-qt-wheels
+      - name: Download shared Qt 6.12 Universal2 wheels
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p .macos-qt-wheels
+          gh release download "qt-6.12.0-python-3.15-macos-14.4-v2" \
+            --repo GoldenNugget-Team/QTBuildMacOS \
+            --pattern '*.whl' --pattern SHA256SUMS.txt --dir .macos-qt-wheels
+          cd .macos-qt-wheels
+          shasum -a 256 --check SHA256SUMS.txt
+          test "$(find . -maxdepth 1 -name '*.whl' | wc -l | tr -d ' ')" -eq 2
       - name: Install universal Python 3.15
         run: |
           curl --fail --location --retry 3 --output "$RUNNER_TEMP/python.pkg" \
