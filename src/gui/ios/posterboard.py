@@ -483,7 +483,7 @@ class IOSPosterboardPage(QmlPage):
 
     def _show_tendie_preview(self, tendie):
         from src.gui.dialogs.tendie_preview_dialog import TendiePreviewDialog
-        TendiePreviewDialog(tendie, self).exec()
+        TendiePreviewDialog(tendie, self.window).exec()
 
     def show_add_tendies_dialog(self):
         from zipfile import BadZipFile

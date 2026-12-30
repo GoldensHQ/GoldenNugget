@@ -42,7 +42,7 @@ Item {
 
             // Check Package…
             Rectangle {
-                width: checkLabel.implicitWidth + 26
+                width: checkPackageLabel.implicitWidth + 26
                 height: 34
                 radius: 10
                 color: checkHover.containsMouse
@@ -51,7 +51,7 @@ Item {
                 border.color: themePalette.border
 
                 Text {
-                    id: checkLabel
+                    id: checkPackageLabel
                     anchors.centerIn: parent
                     text: texts.checkPackage
                     color: themePalette.text
