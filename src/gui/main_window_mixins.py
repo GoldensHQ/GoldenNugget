@@ -1362,10 +1362,6 @@ class ApplyMixin(_WindowBase):
             return False
         return self._confirm_tweak_conflicts()
 
-    def show_device_twin(self, parent=None):
-        from src.gui.dialogs.device_twin import show_current_twin
-        show_current_twin(self, parent if isinstance(parent, QtWidgets.QWidget) else self)
-
     def _risk_report(self):
         """Risk verdict for the current selection, or None if it cannot be built."""
         try:

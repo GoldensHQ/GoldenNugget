@@ -276,7 +276,6 @@ Rectangle {
                 Repeater {
                     model: [
                         { label: texts.load, action: "load", danger: false },
-                        { label: texts.preview, action: "preview", danger: false },
                         { label: texts.delete, action: "delete", danger: true },
                         { label: texts.refresh, action: "refresh", danger: false }
                     ]

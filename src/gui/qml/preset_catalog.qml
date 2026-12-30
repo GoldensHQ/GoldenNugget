@@ -323,36 +323,6 @@ Rectangle {
                     Item { Layout.fillWidth: true }
 
                     Rectangle {
-                        visible: catalogController.previewVisible
-                        Layout.preferredWidth: previewLabel.implicitWidth + 32
-                        Layout.preferredHeight: 44
-                        radius: 12
-                        enabled: catalogController.importEnabled
-                        opacity: enabled ? 1.0 : 0.5
-                        color: previewHover.containsMouse && enabled
-                               ? themePalette.surfaceHover : themePalette.card
-                        border.width: 1
-                        border.color: themePalette.border
-
-                        Text {
-                            id: previewLabel
-                            anchors.centerIn: parent
-                            text: texts.preview
-                            color: themePalette.text
-                            font.pixelSize: 14
-                            font.weight: Font.DemiBold
-                        }
-                        MouseArea {
-                            id: previewHover
-                            anchors.fill: parent
-                            enabled: catalogController.importEnabled
-                            hoverEnabled: true
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: catalogController.preview()
-                        }
-                    }
-
-                    Rectangle {
                         Layout.preferredWidth: importLabel.implicitWidth + 40
                         Layout.preferredHeight: 44
                         radius: 12

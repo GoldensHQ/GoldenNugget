@@ -78,7 +78,7 @@ class _PresetsController(QObject):
     draftCleared = Signal()
 
     _ACTIONS = (
-        "save", "load", "preview", "delete", "refresh", "export",
+        "save", "load", "delete", "refresh", "export",
         "partialExport", "import", "share", "importCode", "submitToCatalog",
         "browseCatalog",
     )
@@ -145,7 +145,6 @@ class _PresetsController(QObject):
         handler = {
             "save": self._page._save,
             "load": self._page._load,
-            "preview": self._page._preview,
             "delete": self._page._delete,
             "refresh": self._page.refresh,
             "export": self._page._export,
@@ -179,7 +178,6 @@ class IOSPresetsPage(QmlPage):
             "savePreset": _tr("Save Preset"),
             "sectionSaved": _tr("Saved presets"),
             "load": _tr("Load"),
-            "preview": _tr("Preview"),
             "delete": _tr("Delete"),
             "refresh": _tr("Refresh"),
             "export": _tr("Export"),
@@ -278,16 +276,6 @@ class IOSPresetsPage(QmlPage):
         if name:
             from src.gui.dialogs.preset_catalog import submit_preset_flow
             submit_preset_flow(self.window, self.preset_manager, name, self.window)
-
-    def _preview(self):
-        name = self._require_selection("Preview")
-        data = self.preset_manager.read_preset(name) if name else None
-        if data is None:
-            return
-        from src.gui.dialogs.device_twin import show_twin
-        manager = self.window.device_manager
-        show_twin(self, data["tweaks"], manager.get_current_device_version() or "",
-                  manager.get_current_device_model() or "", title=name)
 
     def _retheme(self):
         self.apply_theme()

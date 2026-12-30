@@ -182,10 +182,6 @@ class _ImportCodeController(QObject):
         self._dialog._paste()
 
     @Slot()
-    def preview(self) -> None:
-        self._dialog._preview()
-
-    @Slot()
     def importCode(self) -> None:
         self._dialog._import()
 
@@ -220,7 +216,6 @@ class ImportCodeDialog(QmlWindow):
                 "pasteText": _tr("Paste"),
                 "namePlaceholder": _tr("Preset name"),
                 "cancelText": _tr("Cancel"),
-                "previewText": QCoreApplication.translate("DeviceTwin", "Preview on iPhone"),
                 "importText": _tr("Import"),
             },
             parent=parent,
@@ -292,13 +287,6 @@ class ImportCodeDialog(QmlWindow):
                         "RiskAssessment", "…and {0} more").format(len(factors) - 4))
         self._controller.set_risk(risk_title, risk_color, risk_factors)
         self._controller.update()
-
-    def _preview(self):
-        if self.data is None:
-            return
-        from src.gui.dialogs.device_twin import show_twin
-        show_twin(self, self.data["tweaks"], self.device_version, self.device_model,
-                  title=self._name_text.strip())
 
     def _import(self):
         if self.data is None:

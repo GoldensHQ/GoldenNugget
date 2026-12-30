@@ -3,7 +3,7 @@
 //   themePalette, importController (statusText/statusVisible/hasData/nameText/
 //   riskTitle/riskColor/riskFactors), headingText, hintText, codePlaceholder,
 //   codeAccessible, pasteText, namePlaceholder, cancelText,
-//   previewText, importText.
+//   importText.
 
 import QtQuick
 import QtQuick.Controls
@@ -215,33 +215,6 @@ Rectangle {
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
                     onClicked: importController.cancel()
-                }
-            }
-
-            Rectangle {
-                Layout.fillWidth: true
-                Layout.preferredHeight: 44
-                radius: 12
-                enabled: importController.hasData
-                opacity: enabled ? 1.0 : 0.5
-                color: previewHover.containsMouse && enabled
-                       ? themePalette.surfaceHover : themePalette.card
-                border.width: 1
-                border.color: themePalette.border
-
-                Text {
-                    anchors.centerIn: parent
-                    text: previewText
-                    color: themePalette.text
-                    font.pixelSize: 14
-                    font.weight: Font.DemiBold
-                }
-                MouseArea {
-                    id: previewHover
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: importController.preview()
                 }
             }
 

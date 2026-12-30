@@ -159,10 +159,6 @@ class _CatalogController(QObject):
     def importEnabled(self):
         return bool(self._dialog._detail["actions"])
 
-    @Property(bool, notify=changed)
-    def previewVisible(self):
-        return bool(self._dialog._detail["preview"])
-
     @Property(str, notify=changed)
     def riskTitle(self):
         return self._dialog._detail["risk"][0]
@@ -204,10 +200,6 @@ class _CatalogController(QObject):
     @Slot()
     def refresh(self):
         self._dialog.fetch()
-
-    @Slot()
-    def preview(self):
-        self._dialog._preview()
 
     @Slot()
     def importEntry(self):
@@ -282,7 +274,7 @@ class CatalogDialog(QObject):
         self._status_visible = False
         self._detail = {
             "title": "", "meta": "", "description": "", "writes": "",
-            "import": _tr("Import"), "preview": False, "actions": False,
+            "import": _tr("Import"), "actions": False,
             "risk": ("", "", []),
         }
         self._title = _tr("Community Catalog")
@@ -319,7 +311,6 @@ class CatalogDialog(QObject):
             "refresh": _tr("Refresh"),
             "howToSubmit": _tr("How to Submit…"),
             "close": _tr("Close"),
-            "preview": QCoreApplication.translate("DeviceTwin", "Preview on iPhone"),
             "noPresets": _tr("No presets found"),
             "noTemplates": _tr("No templates found"),
         }
@@ -509,7 +500,7 @@ class CatalogDialog(QObject):
             import_text = _tr("Download and Add") if templates else _tr("Import")
         detail = {
             "title": "", "meta": "", "description": "", "writes": "",
-            "import": import_text, "preview": not templates,
+            "import": import_text,
             "actions": entry is not None and self._download is None,
             "risk": ("", "", []),
         }
@@ -559,14 +550,6 @@ class CatalogDialog(QObject):
         return share_code.decode(entry.code)["tweaks"]
 
     # ---------- actions ----------
-
-    def _preview(self):
-        entry = self.selected_entry()
-        if entry is None:
-            return
-        from src.gui.dialogs.device_twin import show_twin
-        show_twin(self._ui_parent(), self._tweaks(entry), self.device_version,
-                  self.device_model, title=entry.name)
 
     def _import(self):
         entry = self.selected_entry()
