@@ -19,7 +19,6 @@ import sys
 import traceback
 from typing import Optional
 
-import simpleidevice.service_connection as _sc
 from simpleidevice.device import list_devices as _sid_list_devices
 from simpleidevice.exceptions import (
     AccessDeniedError,
@@ -46,9 +45,6 @@ from src.restore.skip_setup27 import build_cloud_config
 from src.tweaks.compatibility import hardware_reasons
 from src.utils.i18n import QCoreApplication
 from src.utils.settings import Settings
-
-# Bump SSL handshake timeout from 10s to 60s for all lockdown services.
-_sc.DEFAULT_SSL_HANDSHAKE_TIMEOUT = 60
 
 # Temporarily allow writing up to this many PosterBoard tendies in a single
 # restore. Applying more than one tendie at once can race PosterBoard's sqlite

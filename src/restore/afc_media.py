@@ -51,7 +51,7 @@ from simpleidevice.errors import (
     SID_E_TIMEOUT,
     SID_E_UNKNOWN,
 )
-from simpleidevice.services.afc import MAXIMUM_READ_SIZE, async_afc_service
+from simpleidevice.services.afc import async_afc_service
 
 from src.controllers.archive_safety import safe_member
 from src.devicemanagement.progress_status import OperationStatus
@@ -96,23 +96,6 @@ def _progress_str(action: str, done_files: int, total_files: int,
         return (f"{action}... {pct:.0f}% ({done_files}/{total_files} files, "
                 f"{mb:.1f} MB)")
     return f"{action}... {done_files}/{total_files} files"
-
-
-@asynccontextmanager
-async def _afc_file_handle(afc, path: str, mode: str = "r"):
-    """Close handles on cancellation without replacing a transfer failure."""
-    handle = await afc.fopen(path, mode)
-    try:
-        yield handle
-    except BaseException:
-        try:
-            await afc.fclose(handle)
-        except Exception as error:
-            log_warn(f"AFC media: could not close {path}: {error}")
-        raise
-    else:
-        # A failed close after a successful write is itself a transfer failure.
-        await afc.fclose(handle)
 
 
 @asynccontextmanager
@@ -285,40 +268,6 @@ def _afc_mtime(stat: dict) -> str | None:
     return str(value) if value is not None else None
 
 
-@asynccontextmanager
-async def _local_file(factory, *args, temporary=False, **kwargs):
-    opening = asyncio.create_task(asyncio.to_thread(factory, *args, **kwargs))
-    try:
-        stream = await asyncio.shield(opening)
-    except BaseException:
-        await asyncio.gather(opening, return_exceptions=True)
-        if not opening.cancelled() and opening.exception() is None:
-            stream = opening.result()
-            try:
-                await _disk_io(stream.close)
-            except Exception as error:
-                log_warn(f"AFC media: could not close cancelled local open: {error}")
-            if temporary:
-                try:
-                    await _disk_io(os.remove, stream.name)
-                except OSError as error:
-                    log_warn(f"AFC media: could not remove cancelled local open: {error}")
-        raise
-    failed = False
-    try:
-        yield stream
-    except BaseException:
-        failed = True
-        raise
-    finally:
-        try:
-            await _disk_io(stream.close)
-        except Exception as error:
-            if not failed:
-                raise
-            log_warn(f"AFC media: could not close local file: {error}")
-
-
 def _afc_concurrency(service):
     return service_concurrency(service)
 
@@ -338,61 +287,30 @@ async def _run_workers(items, callback, count):
         raise
 
 
-def _native_afc_handle(afc, method_name: str):
-    """Return the underlying native AFC service if it exposes ``method_name``."""
-    raw = getattr(afc, "_afc", None)
-    if hasattr(afc, "_require") and callable(getattr(raw, method_name, None)):
-        return afc._require()
-    return None
-
-
 async def _pull_one(afc, src: str, dst: str, stat, *,
-                    on_temp_path=None, on_bytes=None) -> int:
-    """Stream an exact, stable file through a unique temporary file + rename."""
+                    on_temp_path=None) -> int:
+    """Download an exact, stable file through a unique temporary file + rename."""
     size = int(stat["st_size"])
     if size < 0:
         raise NuggetException(f"AFC media: invalid size for {src}: {size}")
     tmp = None
     try:
-        native = _native_afc_handle(afc, "read_to_file")
-        if native is not None:
-            holder = await _disk_io(
-                tempfile.NamedTemporaryFile,
-                dir=os.path.dirname(dst), prefix=".afc-", suffix=".part",
-                delete=False)
-            tmp = holder.name
-            # Close before calling into C so Windows fopen(tmp, "wb") never hits
-            # a sharing violation against our own open handle.
-            await _disk_io(holder.close)
-            if on_temp_path is not None:
-                on_temp_path(tmp)
-            remote_src = src if src.startswith("/") else "/" + src
-            await asyncio.to_thread(native.read_to_file, remote_src, tmp)
-            written = await _disk_io(os.path.getsize, tmp)
-            if written != size:
-                raise NuggetException(
-                    f"AFC media: incomplete read on {src} — "
-                    f"got {written} of {size} bytes")
-        else:
-            async with _local_file(tempfile.NamedTemporaryFile, temporary=True,
-                    dir=os.path.dirname(dst), prefix=".afc-", suffix=".part",
-                    delete=False) as output:
-                tmp = output.name
-                if on_temp_path is not None:
-                    on_temp_path(tmp)
-                async with _afc_file_handle(afc, src) as handle:
-                    written = 0
-                    while written < size:
-                        to_read = min(MAXIMUM_READ_SIZE, size - written)
-                        chunk = await afc.fread(handle, to_read)
-                        if not chunk or len(chunk) > to_read:
-                            raise NuggetException(
-                                f"AFC media: incomplete read on {src} — "
-                                f"got {written} of {size} bytes")
-                        await _disk_io(output.write, chunk)
-                        written += len(chunk)
-                        if on_bytes is not None:
-                            on_bytes(written)
+        holder = await _disk_io(
+            tempfile.NamedTemporaryFile,
+            dir=os.path.dirname(dst), prefix=".afc-", suffix=".part",
+            delete=False)
+        tmp = holder.name
+        # Close before calling into C so Windows fopen(tmp, "wb") never hits
+        # a sharing violation against our own open handle.
+        await _disk_io(holder.close)
+        if on_temp_path is not None:
+            on_temp_path(tmp)
+        await afc.read_to_file(src, tmp)
+        written = await _disk_io(os.path.getsize, tmp)
+        if written != size:
+            raise NuggetException(
+                f"AFC media: incomplete read on {src} — "
+                f"got {written} of {size} bytes")
         current = await afc.stat(src)
         if (current.get("st_ifmt") != "S_IFREG" or int(current["st_size"]) != size
                 or _afc_mtime(current) != _afc_mtime(stat)):
@@ -476,22 +394,16 @@ async def _pull_with_stall_guard(
     last_growth = started
     last_bytes = 0
     current_tmp: list[str | None] = [None]
-    reported_bytes = [0]
 
     def _track_tmp(path: str | None) -> None:
         current_tmp[0] = path
         if on_temp_path is not None:
             on_temp_path(path)
 
-    def _track_bytes(count: int) -> None:
-        if count > reported_bytes[0]:
-            reported_bytes[0] = count
-
     pull_task = asyncio.create_task(
         _pull_one(
             service, src, dst, stat,
             on_temp_path=_track_tmp,
-            on_bytes=_track_bytes,
         )
     )
     step = max(0.02, min(poll_interval, stall_timeout / 3.0, max_timeout))
@@ -500,11 +412,11 @@ async def _pull_with_stall_guard(
             done, _ = await asyncio.wait({pull_task}, timeout=step)
             if pull_task in done:
                 return pull_task.result()
-            live = reported_bytes[0]
+            live = 0
             tmp_path = current_tmp[0]
             if tmp_path:
                 try:
-                    live = max(live, os.path.getsize(tmp_path))
+                    live = os.path.getsize(tmp_path)
                 except OSError:
                     pass
             now = time.monotonic()
@@ -926,29 +838,14 @@ async def _device_media_inventory(afc) -> dict:
 
 
 async def _push_one(afc, src: str, remote_rel: str) -> int:
-    """Stream and verify every write, including small and empty files."""
-    native = _native_afc_handle(afc, "write_from_file")
-    if native is not None:
-        before = await _disk_io(os.stat, src)
-        size = before.st_size
-        remote = remote_rel if remote_rel.startswith("/") else "/" + remote_rel
-        await asyncio.to_thread(native.write_from_file, remote, src)
-        after = await _disk_io(os.stat, src)
-        if after.st_size != size or after.st_mtime_ns != before.st_mtime_ns:
-            raise NuggetException(f"AFC media: {src} changed during restoration")
-    else:
-        async with _local_file(open, src, "rb") as source:
-            size = os.fstat(source.fileno()).st_size
-            written = 0
-            async with _afc_file_handle(afc, remote_rel, "w") as handle:
-                while True:
-                    chunk = await _disk_io(source.read, MAXIMUM_READ_SIZE)
-                    if not chunk:
-                        break
-                    await afc.fwrite(handle, chunk)
-                    written += len(chunk)
-            if written != size or os.fstat(source.fileno()).st_size != size:
-                raise NuggetException(f"AFC media: {src} changed during restoration")
+    """Upload one file and verify the size that landed on the device."""
+    before = await _disk_io(os.stat, src)
+    size = before.st_size
+    remote = remote_rel if remote_rel.startswith("/") else "/" + remote_rel
+    await afc.write_from_file(remote, src)
+    after = await _disk_io(os.stat, src)
+    if after.st_size != size or after.st_mtime_ns != before.st_mtime_ns:
+        raise NuggetException(f"AFC media: {src} changed during restoration")
     # Verify after FILE_CLOSE: the final size may only become visible then.
     st = await afc.stat(remote_rel)
     got = st.get("st_size") if st else None

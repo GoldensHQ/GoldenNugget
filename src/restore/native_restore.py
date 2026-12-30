@@ -95,16 +95,9 @@ def _translate(error: BaseException) -> Exception:
     lowered = text.casefold()
     if code == sid_errors.SID_E_NOT_FOUND and ("device" in lowered or "usbmux" in lowered):
         return NativeConnectionError(text)
-    # The mobilebackup2 loop leaves result_code at its -1 sentinel when it ends
-    # without a device verdict, so "device error code 1" means the transport
-    # died mid-restore (USB drop, reboot, backupd crash) rather than the device
-    # rejecting the backup. An ErrorCode 1 sent by the device itself (SpringBoard
-    # not ready for a restore) is the same wait-and-retry situation.
     if code == sid_errors.SID_E_IO and "restore failed (device error code 1)" in lowered:
         return NativeConnectionError(text)
-    if code == sid_errors.SID_E_DEVICE_LOCKED or "password protected" in lowered:
-        # The caller catches pymobiledevice3's PasswordRequiredError to offer
-        # the "unlock and resume" prompt; keep that contract.
+    if code in (sid_errors.SID_E_DEVICE_LOCKED, sid_errors.SID_E_PASSWORD_REQUIRED) or "password protected" in lowered:
         from simpleidevice.exceptions import PasswordRequiredError
 
         return PasswordRequiredError(text)
@@ -114,19 +107,12 @@ def _translate(error: BaseException) -> Exception:
 
         return ApplyCancelledError(text)
 
-    service_unavailable = (
-        "could not start" in lowered
-        or ("start" in lowered and "service" in lowered)
-    )
-    if service_unavailable:
+    if code == sid_errors.SID_E_NOT_SUPPORTED or "could not start" in lowered or ("start" in lowered and "service" in lowered):
         from simpleidevice.exceptions import InvalidServiceError
 
-        # Phase 3 treats InvalidServiceError as "mobilebackup2 is not up yet".
-        # The identifier is the only one this path can start; the version is
-        # already in ``text`` when the device supplied it.
         try:
             return InvalidServiceError(text, "com.apple.mobilebackup2", "")
-        except TypeError:  # older pymobiledevice3 signatures
+        except TypeError:
             return InvalidServiceError(text)
 
     return NativeRestoreError(text)

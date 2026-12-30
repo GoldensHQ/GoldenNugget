@@ -1,0 +1,24 @@
+# not working shit
+## TWEAKS
+- Hide Glass Icon Outlines
+- Outer Home Screen Glass Effect
+- Less-Frosted Glass Without Blur
+- Hidden Glass Option
+- Glass Without Hardware Check
+- Use Flat App Icons
+- Mac-Style Pointer Glass
+- Stop Glass in Hidden views
+- Combined Glass Layers
+- Combined Glass Blur
+- Single Glass Container
+- Smaller Glass Controls And Standard-Size Glass Controls
+- Softer Glass Backgrounds
+- Tilt-Based Glass Lighting
+- Glass Tint Layer
+- Glass Background Filter
+- Stronger Background Distortion
+- Clearer Glass
+- Blur Around Glass Edges
+- Glass That Adapts To Brightness 
+- Keyboard Glass Effects
+- Camera Control Glass Effects

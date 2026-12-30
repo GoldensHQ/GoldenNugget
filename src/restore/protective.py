@@ -45,8 +45,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Optional
 
-import simpleidevice as _simpleidevice
 from simpleidevice import Mobilebackup2Service
+from simpleidevice.backup2 import BackupEvent, Command
 from simpleidevice.exceptions import NotEnoughDiskSpaceError
 from simpleidevice.lockdown import LockdownClient
 
@@ -631,27 +631,6 @@ BACKUP_STALL_TIMEOUT_SECS = 300.0
 BACKUP_AUTH_HINT_SECS = 30.0
 BACKUP_CANCEL_GRACE_SECS = 45.0
 
-_BACKUP_AUTH_LOG_MARKERS = ("waiting for passcode",)
-_BACKUP_ACTIVE_LOG_MARKERS = (
-    "receiving files",
-    "moving ",
-    "removing ",
-    "copying ",
-    "backup filter skipped",
-    "dlmessagegetfreediskspace",
-)
-_BACKUP_STARTUP_LOG_MARKERS = (
-    "starting backup",
-    "requesting backup",
-    'started "',
-    "negotiated protocol",
-    "reading info.plist",
-    "full backup mode",
-    "incremental backup mode",
-    "enforcing full backup",
-)
-
-
 def backup_stall_timeout_secs() -> float:
     """Inactivity budget before a silent protective backup is aborted."""
     raw = os.environ.get("GOLDENNUGGET_BACKUP_STALL_SECS", "").strip()
@@ -704,10 +683,6 @@ class ProtectiveBackupService:
 
     def __init__(self, lockdown, include_posterboard: bool = False, authentication_callback=None):
         self._lockdown = lockdown
-        # Accepts a native backend device or a pymobiledevice3-shaped
-        # lockdown client (idevice_bindings.compat.golden_nugget adapter) and
-        # resolves the native handle underneath.
-        self._device = Mobilebackup2Service._coerce(lockdown)
         self.include_posterboard = include_posterboard
         self.authentication_callback = authentication_callback
         self._native: Optional[Mobilebackup2Service] = None
@@ -717,8 +692,8 @@ class ProtectiveBackupService:
     # -- native engine access ---------------------------------------------
     @property
     def native_service(self) -> Optional[Mobilebackup2Service]:
-        if self._native is None and self._device is not None:
-            self._native = Mobilebackup2Service(self._device)
+        if self._native is None and self._lockdown is not None:
+            self._native = Mobilebackup2Service(self._lockdown)
         return self._native
 
     def cancel(self) -> None:
@@ -825,26 +800,16 @@ class ProtectiveBackupService:
                 except RuntimeError:
                     pass
 
-        def _on_log(message: str) -> None:
-            for raw_line in (message or "").splitlines():
-                line = raw_line.strip()
-                if not line:
-                    continue
-                log_info(f"Phase 1 [native] {line}")
-                low = line.casefold()
-                if any(marker in low for marker in _BACKUP_AUTH_LOG_MARKERS):
-                    _touch_activity(clear_auth=False)
-                    _set_auth(True)
-                elif any(marker in low for marker in _BACKUP_ACTIVE_LOG_MARKERS):
-                    _touch_activity(clear_auth=True)
-                elif any(marker in low for marker in _BACKUP_STARTUP_LOG_MARKERS):
-                    _touch_activity(clear_auth=False)
-
-        def _on_info(message: str) -> None:
-            low = (message or "").strip().casefold()
-            if not low:
-                return
-            if "device is not ready yet" in low:
+        def _on_event(code: int, detail: str) -> None:
+            # Structured events from the native engine replace log scraping.
+            if code == BackupEvent.AUTH_PRESENTED:
+                _touch_activity(clear_auth=False)
+                _set_auth(True)
+            elif code == BackupEvent.AUTH_DISMISSED:
+                _set_auth(False)
+            elif code == BackupEvent.ACTIVITY:
+                _touch_activity(clear_auth=True)
+            elif code == BackupEvent.WAITING:
                 consecutive_timeouts[0] += 1
                 if consecutive_timeouts[0] % 2 == 0:
                     idle = int(time.monotonic() - last_activity[0])
@@ -852,8 +817,17 @@ class ProtectiveBackupService:
                         f"Phase 1 [native] device still silent ({idle}s, "
                         f"waiting_for_passcode={auth_waiting[0]})"
                     )
-            elif "receiving batch:" in low:
-                _touch_activity(clear_auth=True)
+
+        def _on_log(message: str) -> None:
+            for raw_line in (message or "").splitlines():
+                line = raw_line.strip()
+                if not line:
+                    continue
+                log_info(f"Phase 1 [native] {line}")
+
+        def _on_info(message: str) -> None:
+            # Kept for compatibility; structured events carry the status now.
+            return
 
         def _cancel_native() -> None:
             effective_cancel.set()
@@ -864,29 +838,19 @@ class ProtectiveBackupService:
                     pass
 
         def _run_native() -> None:
-            if hasattr(service, "run"):
-                cmd_enum = getattr(_simpleidevice, "Command", None)
-                backup_cmd = cmd_enum.BACKUP if cmd_enum is not None else 0
-                service.run(
-                    backup_cmd,
-                    backup_directory,
-                    force_full=full,
-                    verbose=True,
-                    progress=_progress,
-                    log=_on_log,
-                    info=_on_info,
-                    cancel_event=effective_cancel,
-                    filter_callback=_wrapped_filter,
-                    password=password or None,
-                )
-            else:
-                service.backup_sync(
-                    full=full,
-                    backup_directory=backup_directory,
-                    progress_callback=_progress,
-                    filter_callback=_wrapped_filter,
-                    password=password,
-                )
+            service.run(
+                Command.BACKUP,
+                backup_directory,
+                force_full=full,
+                verbose=True,
+                progress=_progress,
+                log=_on_log,
+                info=_on_info,
+                event=_on_event,
+                cancel_event=effective_cancel,
+                filter_callback=_wrapped_filter,
+                password=password or None,
+            )
 
         effective_timeout = (
             max(0.05, float(stall_timeout))

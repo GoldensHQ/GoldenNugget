@@ -39,50 +39,17 @@ import shutil
 import sys
 from pathlib import Path
 
-# Host pair-record storage locations used by libimobiledevice (simpleidevice).
-# The record is a plist named ``<udid>.plist`` in one of these folders; we
-# probe each in turn, since a record may have been stored by macOS/iTunes,
-# by the usbmuxd daemon, or by a previous GoldenNugget run.
-_HOST_PAIR_RECORD_DIRS = (
-    ("/var/db/lockdown",),                       # macOS
-    ("/var/lib/lockdown",),                      # Linux
-)
-
-
-def _host_pair_record_paths(udid: str) -> list[Path]:
-    """Candidate on-disk locations of the host pair record for ``udid``."""
-    paths: list[Path] = []
-    if sys.platform == "win32":
-        import os
-        base = os.environ.get("PROGRAMDATA") or os.environ.get("ALLUSERSPROFILE")
-        if base:
-            paths.append(Path(base) / "Apple" / "Lockdown" / f"{udid}.plist")
-    else:
-        for (base,) in _HOST_PAIR_RECORD_DIRS:
-            paths.append(Path(base) / f"{udid}.plist")
-    # pymobiledevice3's own cache folder (home directory).
-    paths.append(Path.home() / f"{udid}.plist")
-    return paths
-
-
 def _read_host_pair_record(udid: str) -> dict:
-    """Read the host's stored pair record for ``udid`` from disk.
+    """Read the host's stored pair record for ``udid`` via simpleidevice.
 
-    simpleidevice does not expose the pair record through its lockdown
-    adapter, so we read the same plist libimobiledevice writes. Returns an
-    empty dict when no record is available.
+    Returns an empty dict when no record is available.
     """
-    for path in _host_pair_record_paths(udid):
-        try:
-            with path.open("rb") as f:
-                data = plistlib.load(f)
-        except (FileNotFoundError, PermissionError, OSError,
-                plistlib.InvalidFileException, ValueError):
-            continue
-        if isinstance(data, dict) and data:
-            log.debug("loaded host pair record from %s", path)
-            return data
-    return {}
+    from simpleidevice.pairing import load_host_pair_record
+
+    record = load_host_pair_record(udid)
+    if record:
+        log.debug("loaded host pair record for %s", udid)
+    return record
 
 
 from typing import Any
@@ -620,7 +587,7 @@ async def send_pairing_to_app(udid: str, xml: bytes,
       installed apps;
     * ``VendDocuments`` on this app serves an AFC root every operation fails
       on (READ_DIR / FILE_OPEN status 10), seen even when ``Documents``
-      exists — so the WHOLE container is vended (``VendContainer``) and the
+      exists — so the WHOLE container is vended (``vend_container``) and the
       file is delivered under its ``Documents/`` prefix instead.
     """
     if bundle_id is None:
@@ -634,7 +601,7 @@ async def send_pairing_to_app(udid: str, xml: bytes,
     async with lockdown_session(udid) as ld:
         house = HouseArrestService(lockdown=ld, documents_only=False)
         try:
-            await house.send_command(bundle_id, "VendContainer")
+            await house.vend_container(bundle_id)
             listing = await house.listdir(".")
             if "Documents" not in listing:
                 await house.mkdir("Documents")

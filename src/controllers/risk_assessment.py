@@ -59,8 +59,6 @@ TWEAK_RISKS = {
         "RiskAssessment", "Forces the layout direction in every app, which can make some screens hard to use.")),
     "ClearScreenTimeAgentPlist": (RiskLevel.MEDIUM, QT_TRANSLATE_NOOP(
         "RiskAssessment", "Clears a Screen Time settings file. Resetting the tweak does not bring its old contents back.")),
-    "IgnoreSolariumHardwareCheck": (RiskLevel.MEDIUM, QT_TRANSLATE_NOOP(
-        "RiskAssessment", "Turns on effects Apple did not enable for this hardware; expect lag or app crashes.")),
     "SBHideLowPowerAlerts": (RiskLevel.LOW, QT_TRANSLATE_NOOP(
         "RiskAssessment", "You will not be warned when the battery is almost empty.")),
     "SBDontDimOrLockOnAC": (RiskLevel.LOW, QT_TRANSLATE_NOOP(

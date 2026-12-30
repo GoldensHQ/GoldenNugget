@@ -25,7 +25,6 @@ from simpleidevice.exceptions import (
 )
 from simpleidevice.lockdown import LockdownClient, create_using_usbmux
 from simpleidevice.services.installation_proxy import InstallationProxyService
-from simpleidevice.services.lockdown_service import LockdownService
 from simpleidevice.services.mobilebackup2 import Mobilebackup2Service
 from simpleidevice.usbmux import wait_for_reboot
 
@@ -573,28 +572,13 @@ async def recovery_lockdown_session(udid: str, progress_callback,
         yield client
 
 
-class _Mobilebackup2NoEscrow(Mobilebackup2Service):
-    """mobilebackup2 started WITHOUT the escrow bag.
-
-    After the iOS 27 safe-state wipe, _wait_for_device() re-pairs the
-    device. The fresh pair record carries no EscrowBag (one is only
-    issued when pairing a passcode-protected device), so the stock
-    Mobilebackup2Service — which hardcodes include_escrow_bag=True —
-    dies with KeyError: 'EscrowBag'.
-    """
-
-    def __init__(self, lockdown: LockdownClient) -> None:
-        LockdownService.__init__(self, lockdown, self.SERVICE_NAME,
-                                 include_escrow_bag=False)
-
-
 def _start_mobilebackup2(lc: LockdownClient) -> Mobilebackup2Service:
-    """Pick the mobilebackup2 variant matching the pair record's escrow state."""
-    pair_record = getattr(lc, "pair_record", None)
-    if pair_record is not None and "EscrowBag" not in pair_record:
-        log_warn("Pair record has no EscrowBag (fresh re-pair after the "
-                 "wipe) — starting mobilebackup2 without it")
-        return _Mobilebackup2NoEscrow(lc)
+    """mobilebackup2 for the non-native restore path.
+
+    The native engine starts mobilebackup2 without the EscrowBag when a
+    fresh re-pair carries none (simpleidevice backup2.c), so no app-side
+    subclass is needed here.
+    """
     return Mobilebackup2Service(lc)
 
 
