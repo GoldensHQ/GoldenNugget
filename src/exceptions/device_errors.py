@@ -67,6 +67,30 @@ def is_icloud_restore_in_progress(exc: BaseException | None) -> bool:
     return False
 
 
+def is_backup_not_ready_error(exc: BaseException | None) -> bool:
+    """True when the device cannot report its iCloud Restore state yet.
+
+    mobilebackup2 answers MBErrorDomain/1 ("Failed to determine iCloud Restore
+    state") while the phone is still settling after a boot, unlock or restore.
+    Nothing has been transferred at that point, so a fresh attempt is safe.
+    """
+    if not isinstance(exc, BaseException):
+        return False
+    pending = [exc]
+    seen = set()
+    while pending:
+        current = pending.pop()
+        if not isinstance(current, BaseException) or id(current) in seen:
+            continue
+        seen.add(id(current))
+        text = str(current).casefold()
+        if "failed to determine icloud restore state" in text:
+            return True
+        pending.extend(error for error in (current.__cause__, current.__context__, *current.args)
+                       if isinstance(error, BaseException))
+    return False
+
+
 def is_device_locked_error(exc: BaseException | None) -> bool:
     """Check if an exception indicates the device is locked (ErrorCode 208)."""
     if not isinstance(exc, BaseException):
@@ -189,6 +213,8 @@ def is_transient_restore_error(error: BaseException | None) -> bool:
         return False
     if is_find_my_error(error) or is_icloud_restore_in_progress(error):
         return False
+    if is_backup_not_ready_error(error):
+        return True
     name = type(error).__name__
     msg = str(error)
     # ssl.SSLError subclasses OSError, so this covers SSL drops too.

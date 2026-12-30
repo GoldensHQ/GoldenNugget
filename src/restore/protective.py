@@ -51,7 +51,7 @@ from simpleidevice.exceptions import NotEnoughDiskSpaceError
 from simpleidevice.lockdown import LockdownClient
 
 from src.devicemanagement.progress_status import BackupStatus
-from src.exceptions.device_errors import is_connection_error
+from src.exceptions.device_errors import is_backup_not_ready_error, is_connection_error
 from src.exceptions.nugget_exception import (
     BackupDiskSpaceError,
     BackupStalledError,
@@ -1317,7 +1317,7 @@ async def perform_protective_backup(
                         .format(afc_exc)) from afc_exc
                 if (backup_attempt < max_startup_attempts and not _totals["seen"]
                         and (mb is None or not mb.transfer_started)
-                        and is_connection_error(e)):
+                        and (is_connection_error(e) or is_backup_not_ready_error(e))):
                     delay = min(2 ** backup_attempt, 8)
                     log_warn(f"Protective backup could not start "
                              f"(attempt {backup_attempt}/{max_startup_attempts}): "

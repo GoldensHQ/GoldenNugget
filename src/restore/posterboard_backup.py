@@ -85,6 +85,7 @@ async def targeted_posterboard_database_backup(udid: str, update_label=lambda x:
     a broken device — so an incomplete snapshot is retried exactly like a lost
     connection instead of failing the wizard on the first try.
     """
+    from src.exceptions.device_errors import is_backup_not_ready_error as _is_backup_not_ready_error
     from src.exceptions.device_errors import is_connection_error as _is_connection_error
     from src.exceptions.device_errors import (
         is_device_locked_error as _is_device_locked_error,
@@ -150,7 +151,8 @@ async def targeted_posterboard_database_backup(udid: str, update_label=lambda x:
 
     return await async_retry(
         _attempt, max_retries,
-        retry_if=lambda e: _is_connection_error(e) or isinstance(e, IncompletePosterBoardSnapshot),
+        retry_if=lambda e: (_is_connection_error(e) or _is_backup_not_ready_error(e)
+                            or isinstance(e, IncompletePosterBoardSnapshot)),
         exp_cap=15, on_retry=_on_retry)
 
 
@@ -202,6 +204,7 @@ async def pull_posterboard_container(udid: str, out_dir: str,
     Used by the "Rebuild Database" flow so the on-device wallpaper packages can
     be repacked and pushed back. Returns ``(out_dir, structure_version)``.
     """
+    from src.exceptions.device_errors import is_backup_not_ready_error as _is_backup_not_ready_error
     from src.exceptions.device_errors import is_connection_error as _is_connection_error
     from src.exceptions.device_errors import (
         is_device_locked_error as _is_device_locked_error,
@@ -287,5 +290,6 @@ async def pull_posterboard_container(udid: str, out_dir: str,
 
     return await async_retry(
         _attempt, max_retries,
-        retry_if=lambda e: _is_connection_error(e) or isinstance(e, IncompletePosterBoardSnapshot),
+        retry_if=lambda e: (_is_connection_error(e) or _is_backup_not_ready_error(e)
+                            or isinstance(e, IncompletePosterBoardSnapshot)),
         exp_cap=15, on_retry=_on_retry)

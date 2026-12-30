@@ -102,7 +102,13 @@ def show_apply_error(e: Exception, update_label=lambda x: None, files_list: list
         r"Protective backup kept at:\s*(.+)", traceback_text)
     backup_path = backup_match.group(1).strip() if backup_match else None
     update_label("Failed to restore")
-    from src.exceptions.device_errors import is_icloud_restore_in_progress
+    from src.exceptions.device_errors import is_backup_not_ready_error, is_icloud_restore_in_progress
+    if is_backup_not_ready_error(e):
+        return ApplyAlertMessage(
+            QCoreApplication.tr('The iPhone is not ready for a backup yet. Unlock it, keep it connected, and try again.'),
+            title=QCoreApplication.tr('iPhone not ready'),
+            detailed_txt=QCoreApplication.tr('Nothing on the iPhone was modified. The device could not report its iCloud Restore state; unlock the phone, keep the screen on, and try again.') + '\n\n' + traceback_text,
+            icon=AlertIcon.WARNING)
     if is_icloud_restore_in_progress(e):
         return ApplyAlertMessage(
             QCoreApplication.tr('The iPhone reports that an iCloud restore is still in progress. Wait for it to finish before applying or restoring changes.'),
@@ -1153,7 +1159,7 @@ Returns (PreparedBackup, posterboard_db_ok). When the PosterBoard
                 "The backup cache is disabled. Enable 'Use Fast Backup Cache "
                 "(Experimental)' in Settings → Backup first.")
 
-        from src.exceptions.device_errors import is_connection_error
+        from src.exceptions.device_errors import is_backup_not_ready_error, is_connection_error
         from src.restore.protective import ProtectiveBackupCache, is_backup_encrypted
         from src.utils.async_retry import async_retry
 
@@ -1186,7 +1192,8 @@ Returns (PreparedBackup, posterboard_db_ok). When the PosterBoard
                 "Device connection interrupted — retrying backup cache refresh…"))
 
         return await async_retry(
-            _attempt_refresh, 3, retry_if=is_connection_error,
+            _attempt_refresh, 3,
+            retry_if=lambda e: is_connection_error(e) or is_backup_not_ready_error(e),
             exp_cap=8, on_retry=_on_retry)
 
     async def _backup_posterboard_database(self, update_label=lambda x: None, force: bool = False):
