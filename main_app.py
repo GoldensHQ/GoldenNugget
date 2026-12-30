@@ -444,6 +444,25 @@ def main() -> int:
     except Exception:
         pass
 
+    # Exit guard: make Ctrl+C work and guarantee the process dies after close.
+    from src.gui.exit_guard import request_exit, start_watchdog
+    start_watchdog()
+
+    import signal as _signal
+
+    def _sigint_handler(_signum, _frame):
+        request_exit()
+
+    try:
+        _signal.signal(_signal.SIGINT, _sigint_handler)
+    except (ValueError, OSError):
+        pass
+
+    # Let Python process signals while Qt runs the event loop.
+    _signal_timer = QTimer(app)
+    _signal_timer.timeout.connect(lambda: None)
+    _signal_timer.start(200)
+
     sys.exit(app.exec())
 
 

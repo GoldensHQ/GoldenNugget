@@ -654,9 +654,19 @@ class MainWindow(QtWidgets.QMainWindow, DeviceBarMixin, SettingsMixin,
             # froze the window for the rest of a long apply, and the worker's
             # password/choice prompts could not be answered from the blocked
             # main thread. Hide the window and close when the work is done.
+            try:
+                from src.gui.exit_guard import request_exit
+                request_exit(quit_now=False)
+            except Exception:
+                pass
             self._defer_close_until_idle(running_workers)
             event.ignore()
             return
+        try:
+            from src.gui.exit_guard import request_exit
+            request_exit()
+        except Exception:
+            pass
         self._device_selection_closing = True
         self._posterboard_waiting = {}
         for worker in list(getattr(self, "_posterboard_selection_workers", {}).values()):
@@ -690,6 +700,11 @@ class MainWindow(QtWidgets.QMainWindow, DeviceBarMixin, SettingsMixin,
                 monitor_worker.wait(10000)
             except RuntimeError:
                 pass
+        try:
+            from src.gui.exit_guard import request_exit
+            request_exit()
+        except Exception:
+            pass
         self._flush_autosave()
         super().closeEvent(event)
 
