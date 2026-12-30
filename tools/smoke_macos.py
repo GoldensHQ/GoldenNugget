@@ -74,6 +74,6 @@ quick.resize(800,800)
 quick.show()
 app.processEvents()
 quick.close()
-print(json.dumps({'frozen':getattr(sys,'frozen',False),'numpy':numpy.__version__,'av':av.__version__,'pillow':PIL.__version__,'gui':'ok','crypto':'ok','simpleidevice':os.path.basename(sid_detail)}))
+print(json.dumps({'frozen':getattr(sys,'frozen',False),'numpy':numpy.__version__,'av':av.__version__,'pillow':PIL.__version__,'gui':'ok','crypto':'ok','simpleidevice':os.path.basename(sid_detail)}), flush=True)
 
-print("MACOS_SMOKE_OK")
+print("MACOS_SMOKE_OK", flush=True)

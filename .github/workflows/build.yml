@@ -108,8 +108,39 @@ jobs:
           # artifact at the common parent, and a file outside dist/ would nest
           # the ZIP and DMG under dist/ where the smoke test cannot find them.
           cp macOS-dependencies.txt dist/
-          QT_QPA_PLATFORM=offscreen dist/GoldenNugget.app/Contents/MacOS/GoldenNugget tools/smoke_macos.py > smoke.log 2>&1
-          cat smoke.log
+      - name: Smoke test frozen macOS app
+        run: |
+          # Software Qt Quick: an offscreen QQuickWidget must not create a GPU
+          # context on the headless runner (that hung the build forever).
+          # Run under a hard timeout so a hang fails in minutes, not at the
+          # 90-minute job limit, and keep the whole output in smoke.log.
+          python - <<'PY'
+          import os
+          import pathlib
+          import subprocess
+          import sys
+
+          env = dict(os.environ,
+                     QT_QPA_PLATFORM="offscreen",
+                     QT_QUICK_BACKEND="software",
+                     PYTHONUNBUFFERED="1")
+          cmd = ["dist/GoldenNugget.app/Contents/MacOS/GoldenNugget",
+                 "tools/smoke_macos.py"]
+          try:
+              done = subprocess.run(cmd, env=env, stdout=subprocess.PIPE,
+                                    stderr=subprocess.STDOUT, text=True,
+                                    timeout=600)
+              log, status = done.stdout or "", done.returncode
+          except subprocess.TimeoutExpired as exc:
+              log = exc.stdout or ""
+              if isinstance(log, bytes):
+                  log = log.decode("utf-8", "replace")
+              log += "\n[!] macOS smoke test timed out after 600 s\n"
+              status = 1
+          pathlib.Path("smoke.log").write_text(log)
+          print(log, end="", flush=True)
+          sys.exit(status)
+          PY
           grep -q 'MACOS_SMOKE_OK' smoke.log
       - name: Upload macOS failure diagnostics
         if: failure()
