@@ -120,10 +120,14 @@ jobs:
           import subprocess
           import sys
 
+          # GOLDENNUGGET_IN_CONSOLE stops the frozen .app from re-launching
+          # itself inside Terminal.app to get a console; that relaunch left
+          # the smoke process waiting forever.
           env = dict(os.environ,
                      QT_QPA_PLATFORM="offscreen",
                      QT_QUICK_BACKEND="software",
-                     PYTHONUNBUFFERED="1")
+                     PYTHONUNBUFFERED="1",
+                     GOLDENNUGGET_IN_CONSOLE="1")
           cmd = ["dist/GoldenNugget.app/Contents/MacOS/GoldenNugget",
                  "tools/smoke_macos.py"]
           try:
