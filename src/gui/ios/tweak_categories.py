@@ -173,11 +173,6 @@ def _catalog_category(spec):
         return next((title for title, names in SPRINGBOARD_GROUPS.items() if name in names),
                     "Other System Options")
     if spec.section == Section.INTERNAL:
-        if spec.id.name in ('DisableCollectionViewPrefetching', 'TableViewCellPrefetchingModeResearch'):
-            return 'Experimental Performance'
-        if spec.id.name in ('SpotlightMetricsWritingResearch',
-                            'ICloudBackgroundTaskSchedulingResearch'):
-            return 'Research Leads'
         return next((title for title, names in INTERNAL_GROUPS.items() if name in names),
                     "Other Internal Options")
     if spec.section == Section.SUPERVISION:
