@@ -122,10 +122,23 @@ class ThemedIconProvider(QQuickImageProvider):
             pixels = int(sized) if sized else 20
         except ValueError:
             pixels = 20
-        key = (path, color, pixels)
+        # QML passes the physical pixel size it wants for the current window
+        # DPR in ``requested_size``. Honour it instead of the size baked into
+        # the URL: the URL is evaluated once, possibly before a fractional
+        # Wayland window gets its real scale factor (screen DPR 2 vs window
+        # DPR 1.2), and QML divides the returned bitmap by the live DPR for
+        # its implicit size. Returning a stale-resolution bitmap made dock
+        # icons render too large (44px / 1.2 = 36.7 logical instead of 22).
+        target = pixels
+        if isinstance(requested_size, QSize):
+            width = requested_size.width()
+            height = requested_size.height()
+            if width > 0 or height > 0:
+                target = max(1, width, height)
+        key = (path, color, target)
         image = self._cache.get(key)
         if image is None:
-            image = _render_icon(path, color, pixels)
+            image = _render_icon(path, color, target)
             self._cache[key] = image
         if isinstance(size, QSize):
             size.setWidth(image.width())
