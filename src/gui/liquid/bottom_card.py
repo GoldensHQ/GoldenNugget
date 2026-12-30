@@ -6,7 +6,14 @@ paints above every page on every platform without widget stacking hacks.
 
 import re
 
-from PySide6.QtCore import QCoreApplication, QEventLoop, QRegularExpression, Qt, Slot
+from PySide6.QtCore import (
+    QCoreApplication,
+    QEventLoop,
+    QMetaObject,
+    QRegularExpression,
+    Qt,
+    Slot,
+)
 from PySide6.QtGui import QColor
 
 from src.gui.qml_support import QmlPage
@@ -531,9 +538,17 @@ class BottomCard(QmlPage):
         self._content_item = None
         self._content_close_callback = None
         self._content_destroy_on_close = True
+
+        # QObject.setProperty(..., None) reaches a QML var property as
+        # undefined. Reset through QML so contentItem becomes a real null and
+        # the card's visibility bindings return to the standard rows.
+        try:
+            QMetaObject.invokeMethod(self.item, "clearContentItem")
+        except RuntimeError:
+            pass
+
         if item is not None:
             try:
-                self.item.setProperty("contentItem", None)
                 item.setParentItem(None)
                 if destroy:
                     item.deleteLater()

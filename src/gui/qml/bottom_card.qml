@@ -31,6 +31,11 @@ Item {
     property string choiceQuery: ""
 
     property var contentItem: null
+    // Python's setProperty(..., None) reaches QML as undefined. Treat both
+    // null and undefined as "no custom content" so a reset card cannot leave
+    // the standard prompt/choice/button rows hidden.
+    readonly property bool hasContent: root.contentItem !== null
+        && root.contentItem !== undefined
 
     property bool colorVisible: false
     property int colorR: 255
@@ -70,6 +75,12 @@ Item {
             contentItem.width = Qt.binding(function() { return contentHost.width })
             contentItem.height = Qt.binding(function() { return contentHost.height })
         }
+    }
+
+    // Called by Python: assigning null from QML stores a real JS null, while
+    // QObject.setProperty("contentItem", None) stores undefined for this var.
+    function clearContentItem() {
+        root.contentItem = null
     }
 
     Shortcut {
@@ -150,7 +161,7 @@ Item {
         // the card to its own height instead of the fixed 75%; other content
         // keeps the full-height sheet it expects. +80 covers the card's own
         // margins (20 top/bottom), header row and spacing.
-        readonly property bool fitToContent: root.contentItem !== null
+        readonly property bool fitToContent: root.hasContent
             && root.contentItem.fitHeight === true
         height: fitToContent
             ? Math.min(Math.round(parent.height * 0.75),
@@ -226,7 +237,7 @@ Item {
                 Item {
                     id: contentHost
                     anchors.fill: parent
-                    visible: root.contentItem !== null
+                    visible: root.hasContent
                 }
 
                 // ---- text field / colour editor --------------------------
@@ -234,7 +245,7 @@ Item {
                     anchors.centerIn: parent
                     width: Math.min(parent.width, 480)
                     spacing: 12
-                    visible: !root.choiceVisible && root.contentItem === null
+                    visible: !root.choiceVisible && !root.hasContent
 
                     Text {
                         Layout.fillWidth: true
@@ -410,7 +421,7 @@ Item {
                 ColumnLayout {
                     anchors.fill: parent
                     spacing: 10
-                    visible: root.choiceVisible && root.contentItem === null
+                    visible: root.choiceVisible && !root.hasContent
 
                     Text {
                         Layout.fillWidth: true
@@ -499,7 +510,7 @@ Item {
 
             RowLayout {
                 Layout.fillWidth: true
-                visible: root.buttons.length > 0 && root.contentItem === null
+                visible: root.buttons.length > 0 && !root.hasContent
                 spacing: 10
 
                 Repeater {
