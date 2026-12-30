@@ -21,6 +21,9 @@ hideable chrome, or any other feature that lets the user customize the app's
 look. Settings carry functional configuration only (device, backup,
 language, safety).
 
+## No useless feature nobody asked for.
+Example of this features are Command Pallete (who need this in one-time use app?), Liquid Glass UI (UI was made more flat on purpose), No useless features polishing.
+DO NOT EDIT WHAT WORKS ALREADY!
 ## Submodule edit
 i18n **IS A SUBMODULE**.
 You should not change it right in repo.
