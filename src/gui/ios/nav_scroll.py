@@ -31,7 +31,8 @@ class NavScrollSync:
         if window is None:
             return
         pages = getattr(window, "ios_pages", None)
-        if pages is None or pages.currentWidget() is not self:
+        current_widget = getattr(pages, "currentWidget", None)
+        if not callable(current_widget) or current_widget() is not self:
             return
         nav = getattr(window, "ios_nav", None)
         if nav is None:

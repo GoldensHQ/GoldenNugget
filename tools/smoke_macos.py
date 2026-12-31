@@ -64,7 +64,7 @@ quick=QQuickWidget()
 window=SimpleNamespace(
     settings=None,
     device_manager=None,
-    ios_pages=SimpleNamespace(qml_engine=quick.engine))
+    ios_pages=SimpleNamespace(qml_engine=quick.engine, currentWidget=lambda: None))
 widget=IOSDaemonsContent(window)
 assert widget.item is not None
 widget.item.setWidth(800)
