@@ -191,7 +191,6 @@ class Daemon(Enum):
     appstored = ['com.apple.appstored']
     asp_carry_log = ['com.apple.aspCarryLog']
     awdd = ['com.apple.awdd']
-    backupd = ['com.apple.backupd']
     bosreporter = ['com.apple.bosreporter']
     boswatcher = ['com.apple.boswatcher']
     contactsdonationagent_direct = ['com.apple.contactsdonationagent']
@@ -625,7 +624,6 @@ ADDITIONAL_DAEMONS = (
     Daemon.appstored,
     Daemon.asp_carry_log,
     Daemon.awdd,
-    Daemon.backupd,
     Daemon.bosreporter,
     Daemon.boswatcher,
     Daemon.contactsdonationagent_direct,
@@ -1429,10 +1427,6 @@ ADDITIONAL_DAEMON_CONTROLS = {
         "Disable Wireless Analytics Daemon",
         "Stops wireless analytics collection.",
     ),
-    "backupd": (
-        "Disable Backup Daemon",
-        "Disrupts local and iCloud backups.",
-    ),
     "bosreporter": (
         "Disable BOS Reporter",
         "Stops a background diagnostic reporter.",
@@ -1818,7 +1812,6 @@ RISKY_DAEMON_NAMES = frozenset({
     'storekitd',
     'tzlinkd',
     'watchconnectivityd',
-    'backupd',
     'appstored',
     'homed',
     'homehubd',

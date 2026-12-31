@@ -338,6 +338,7 @@ class TweakID(Enum):
     HWKeyboardCapsLockRomanSwitch = auto()
     GesturesEnabled = auto()
     RivenKeyboard = auto()
+    RivenLayoutSize = auto()
     KeyboardContinuousPathEnabled = auto()
     LogFileStorageCount = auto()
     HarvestTraceOnDiskOnly = auto()

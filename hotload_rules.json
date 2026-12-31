@@ -12,9 +12,10 @@
     },
     {
       "tweak": "Daemons",
-      "reason": "Example rule (inert): a version-scoped daemons flag.",
+      "reason": "backupd daemon",
       "min_version": "27.0",
       "max_version": "27.9",
+      "max_app_version": "10.2.99",
       "only_models": [],
       "disabled": false
     },

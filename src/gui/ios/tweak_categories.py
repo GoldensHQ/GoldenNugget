@@ -44,6 +44,7 @@ SPRINGBOARD_GROUPS = {
         "SBHomeShouldShowLibraryEducationView",
         "SBNeverBreadcrumb", "SBAlwaysShowSystemApertureInSnapshots", "HideDICompletely",
          "UseFloatingTabBar",
+        "RivenKeyboard", "RivenLayoutSize",
         "KeyboardShouldSplitInDefaultContext",
         "KeyboardShouldSplitInSplitPreferringContext",
         "UIKeyboardPersistentSplitProgress",
