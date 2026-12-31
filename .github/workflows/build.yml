@@ -198,7 +198,12 @@ jobs:
       - name: Verify bundled simpleidevice engine
         shell: pwsh
         run: |
-          $sid = Get-ChildItem dist/GoldenNugget -Recurse -Filter 'libimobiledevice-1.0*.dll' |
+          $sid = Get-ChildItem dist/GoldenNugget -Recurse -File |
+            Where-Object {
+              $_.Name -like 'libsimpleidevice-1.0*.dll' -or
+              $_.Name -like 'simpleidevice-1.0*.dll' -or
+              $_.Name -like 'libimobiledevice-1.0*.dll'
+            } |
             Select-Object -First 1
           if (-not $sid) {
             Write-Host "::error::simpleidevice engine was not bundled into the frozen app"
@@ -273,7 +278,7 @@ jobs:
 
       - name: Verify bundled simpleidevice engine
         run: |
-          sid=$(find dist/GoldenNugget -name 'libimobiledevice-1.0.so' | head -1)
+          sid=$(find dist/GoldenNugget \( -name 'libsimpleidevice-1.0.so*' -o -name 'libimobiledevice-1.0.so*' \) | head -1)
           if [ -z "$sid" ]; then
             echo "::error::simpleidevice engine was not bundled into the frozen app"
             exit 1
@@ -340,7 +345,7 @@ jobs:
 
       - name: Verify bundled simpleidevice engine
         run: |
-          sid=$(find dist/GoldenNugget -name 'libimobiledevice-1.0.so' | head -1)
+          sid=$(find dist/GoldenNugget \( -name 'libsimpleidevice-1.0.so*' -o -name 'libimobiledevice-1.0.so*' \) | head -1)
           if [ -z "$sid" ]; then
             echo "::error::simpleidevice engine was not bundled into the frozen app"
             exit 1

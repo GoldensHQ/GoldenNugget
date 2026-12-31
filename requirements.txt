@@ -1,5 +1,5 @@
 certifi
-PyYAML==6.0.4
+PyYAML==6.0.5
 PySide6-Essentials==6.12.0
 PyInstaller==6.22.1
 av==19.1.0

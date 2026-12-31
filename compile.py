@@ -284,13 +284,18 @@ _bundle_roots = [
     os.path.join("dist", "GoldenNugget.app"),
     os.path.join("dist", "GoldenNugget"),
 ]
+_engine_prefixes = (
+    "libsimpleidevice-1.0",
+    "simpleidevice-1.0",
+    "libimobiledevice-1.0",
+)
 _engine_lib = None
 for _root in _bundle_roots:
     if not os.path.isdir(_root):
         continue
     for _dirpath, _dirnames, _filenames in os.walk(_root):
         for _filename in _filenames:
-            if _filename.startswith("libimobiledevice-1.0"):
+            if _filename.startswith(_engine_prefixes):
                 _engine_lib = os.path.join(_dirpath, _filename)
                 break
         if _engine_lib:
@@ -300,8 +305,8 @@ for _root in _bundle_roots:
 if not _engine_lib:
     raise SystemExit(
         "[!] the simpleidevice native engine was not found in the built bundle "
-        "(expected libimobiledevice-1.0* under simpleidevice/_lib); the release "
-        "would launch but fail on the first device operation."
+        "(expected libsimpleidevice-1.0* or libimobiledevice-1.0* under simpleidevice/_lib); "
+        "the release would launch but fail on the first device operation."
     )
 print(f"[+] Verified simpleidevice engine in bundle: {_engine_lib}")
 
