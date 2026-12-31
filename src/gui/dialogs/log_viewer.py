@@ -291,10 +291,12 @@ class LogViewerDialog(QmlWindow):
         from src.gui.dialogs.diagnostics import DiagnosticsDialog
         owner = self._widget_parent
         while owner is not None and not hasattr(owner, 'device_manager'):
-            owner = owner.parentWidget()
+            parent_widget = getattr(owner, 'parentWidget', None)
+            owner = parent_widget() if callable(parent_widget) else None
         manager = getattr(owner, 'device_manager', None)
         settings = getattr(owner, 'settings', None) or Settings('settings')
-        DiagnosticsDialog(settings, manager, parent=self).exec()
+        DiagnosticsDialog(
+            settings, manager, parent=owner if owner is not None else self).exec()
 
     def reload(self):
         """Discard the cached buffer and render from scratch."""

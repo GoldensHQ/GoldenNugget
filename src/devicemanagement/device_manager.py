@@ -147,6 +147,10 @@ def show_apply_error(e: Exception, update_label=lambda x: None, files_list: list
     elif "MBErrorDomain/208" in str(e):
         return ApplyAlertMessage(QCoreApplication.tr("The device is locked. Unlock it and enter its passcode before retrying the backup. Tweaks were not applied."),
                                  detailed_txt="TRACEBACK:\n\n" + traceback_text)
+    elif "MBErrorDomain/102" in str(e):
+        return ApplyAlertMessage(
+            QCoreApplication.tr("The iPhone could not start the backup. Restart the iPhone, unlock it, and try again. Tweaks were not applied."),
+            detailed_txt=QCoreApplication.tr("The device reported that it could not open its backup operation journal. This is usually left over from an unfinished backup or restore. Restart the iPhone and try again.") + "\n\n" + traceback_text)
     elif isinstance(e, InvalidServiceError):
         return ApplyAlertMessage(QCoreApplication.tr("The requested device service is unavailable. This error alone does not establish whether Developer Mode is enabled."),
                                  detailed_txt="TRACEBACK:\n\n" + traceback_text)

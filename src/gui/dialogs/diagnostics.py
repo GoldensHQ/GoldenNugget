@@ -145,7 +145,7 @@ class DiagnosticsDialog(QmlWindow):
             if not isinstance(report, dict):
                 raise ValueError(_tr('Report must be a JSON object.'))
             path, _ = QFileDialog.getSaveFileName(
-                self, self.windowTitle(), 'GoldenNugget-diagnostics.zip', 'ZIP (*.zip)')
+                self._widget_parent, self.windowTitle(), 'GoldenNugget-diagnostics.zip', 'ZIP (*.zip)')
             if path:
                 write_diagnostics(path, report)
                 self.accept()
