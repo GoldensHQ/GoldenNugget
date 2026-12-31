@@ -38,11 +38,12 @@
     },
     {
       "action": "disable_daemon",
-      "daemons": ["ScreenTime", "OTA"],
+      "daemons": ["backupd"],
       "reason": "Example rule (inert): Screen Time and OTA daemons are force-disabled on iOS 27.x devices until a fix ships.",
       "min_version": "27.0",
       "max_version": "27.9",
-      "disabled": false
+      "max_app_version": "10.2.99",
+      "disabled": true
     },
     {
       "action": "hide_feature",
