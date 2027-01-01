@@ -596,19 +596,30 @@ class QmlStatusBarContent(NavScrollSync, QmlPage):
     # ---------- shared list plumbing ----------
 
     def _loaded_root(self):
-        root = self.item
-        if root is None:
+        # Never read ``loader.property("item")``: PySide hands back the
+        # QQuickItem as a Python-owned wrapper, so the loaded list gets
+        # deleted as soon as the temporary wrapper is collected. The Loader
+        # owns its item, so childItems() returns it without ownership.
+        try:
+            root = self._live_item()
+            if root is None:
+                return None
+            loader = root.findChild(QQuickItem, "controlLoader")
+            if loader is None:
+                return None
+            items = loader.childItems()
+        except RuntimeError:
             return None
-        loader = root.findChild(QQuickItem, "controlLoader")
-        if loader is None:
-            return None
-        return loader.property("item")
+        return items[0] if items else None
 
     def _list_view(self):
         root = self._loaded_root()
         if root is None:
             return None
-        return root.findChild(QQuickItem, "controlList")
+        try:
+            return root.findChild(QQuickItem, "controlList")
+        except RuntimeError:
+            return None
 
     def save_scroll(self) -> float:
         lst = self._list_view()
@@ -616,7 +627,7 @@ class QmlStatusBarContent(NavScrollSync, QmlPage):
             return 0.0
         try:
             return float(lst.property("contentY"))
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, RuntimeError):
             return 0.0
 
     def restore_scroll(self, y: float) -> None:
