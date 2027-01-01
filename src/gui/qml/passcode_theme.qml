@@ -25,6 +25,9 @@ Rectangle {
 
         Text {
             anchors.centerIn: parent
+            width: Math.max(0, parent.width - 16)
+            horizontalAlignment: Text.AlignHCenter
+            elide: Text.ElideRight
             text: button.label
             color: button.primary ? themePalette.onAccent : themePalette.text
             font.pixelSize: 14

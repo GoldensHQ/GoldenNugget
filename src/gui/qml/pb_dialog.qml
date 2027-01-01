@@ -122,6 +122,9 @@ Rectangle {
                 Text {
                     id: cancelLabel
                     anchors.centerIn: parent
+                    width: Math.max(0, parent.width - 16)
+                    horizontalAlignment: Text.AlignHCenter
+                    elide: Text.ElideRight
                     text: qsTr("Cancel")
                     color: themePalette.text
                     font.pixelSize: 14
@@ -149,6 +152,9 @@ Rectangle {
                 Text {
                     id: nextLabel
                     anchors.centerIn: parent
+                    width: Math.max(0, parent.width - 16)
+                    horizontalAlignment: Text.AlignHCenter
+                    elide: Text.ElideRight
                     text: pbController.nextText
                     color: themePalette.onAccent
                     font.pixelSize: 14

@@ -112,6 +112,9 @@ Rectangle {
 
                 Text {
                     anchors.centerIn: parent
+                    width: Math.max(0, parent.width - 16)
+                    horizontalAlignment: Text.AlignHCenter
+                    elide: Text.ElideRight
                     text: root.operationStatusText
                     color: themePalette.text
                     font.pixelSize: 14

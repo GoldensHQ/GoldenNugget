@@ -179,6 +179,9 @@ Rectangle {
             Text {
                 id: exportLabel
                 anchors.centerIn: parent
+                width: Math.max(0, parent.width - 16)
+                horizontalAlignment: Text.AlignHCenter
+                elide: Text.ElideRight
                 text: exportText
                 color: themePalette.text
                 font.pixelSize: 13
@@ -208,6 +211,9 @@ Rectangle {
             Text {
                 id: closeLabel
                 anchors.centerIn: parent
+                width: Math.max(0, parent.width - 16)
+                horizontalAlignment: Text.AlignHCenter
+                elide: Text.ElideRight
                 text: closeText
                 color: themePalette.text
                 font.pixelSize: 13
@@ -237,6 +243,9 @@ Rectangle {
             Text {
                 id: addLabel
                 anchors.centerIn: parent
+                width: Math.max(0, parent.width - 16)
+                horizontalAlignment: Text.AlignHCenter
+                elide: Text.ElideRight
                 text: addText
                 color: themePalette.onAccent
                 font.pixelSize: 13

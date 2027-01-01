@@ -52,6 +52,9 @@ Item {
                 Text {
                     id: actionLabel
                     anchors.centerIn: parent
+                    width: Math.max(0, parent.width - 16)
+                    horizontalAlignment: Text.AlignHCenter
+                    elide: Text.ElideRight
                     text: modelData.label
                     color: modelData.primary
                            ? themePalette.onAccent : themePalette.text

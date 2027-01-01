@@ -146,6 +146,9 @@ Rectangle {
                         Text {
                             id: browseLabel
                             anchors.centerIn: parent
+                            width: Math.max(0, parent.width - 16)
+                            horizontalAlignment: Text.AlignHCenter
+                            elide: Text.ElideRight
                             text: texts.browseCatalog
                             color: themePalette.text
                             font.pixelSize: 13
@@ -242,6 +245,9 @@ Rectangle {
 
                         Text {
                             anchors.centerIn: parent
+                            width: Math.max(0, parent.width - 16)
+                            horizontalAlignment: Text.AlignHCenter
+                            elide: Text.ElideRight
                             text: texts.savePreset
                             color: themePalette.onAccent
                             font.pixelSize: 15
@@ -292,6 +298,9 @@ Rectangle {
                         Text {
                             id: rowLabel
                             anchors.centerIn: parent
+                            width: Math.max(0, parent.width - 16)
+                            horizontalAlignment: Text.AlignHCenter
+                            elide: Text.ElideRight
                             text: modelData.label
                             color: modelData.danger
                                    ? themePalette.dangerText : themePalette.text
@@ -336,6 +345,9 @@ Rectangle {
                         Text {
                             id: xferLabel
                             anchors.centerIn: parent
+                            width: Math.max(0, parent.width - 16)
+                            horizontalAlignment: Text.AlignHCenter
+                            elide: Text.ElideRight
                             text: modelData.label
                             color: themePalette.text
                             font.pixelSize: 13

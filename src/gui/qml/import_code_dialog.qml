@@ -80,6 +80,9 @@ Rectangle {
                 Text {
                     id: pasteLabel
                     anchors.centerIn: parent
+                    width: Math.max(0, parent.width - 16)
+                    horizontalAlignment: Text.AlignHCenter
+                    elide: Text.ElideRight
                     text: pasteText
                     color: themePalette.text
                     font.pixelSize: 14
@@ -204,6 +207,9 @@ Rectangle {
 
                 Text {
                     anchors.centerIn: parent
+                    width: Math.max(0, parent.width - 16)
+                    horizontalAlignment: Text.AlignHCenter
+                    elide: Text.ElideRight
                     text: cancelText
                     color: themePalette.text
                     font.pixelSize: 14
@@ -229,6 +235,9 @@ Rectangle {
 
                 Text {
                     anchors.centerIn: parent
+                    width: Math.max(0, parent.width - 16)
+                    horizontalAlignment: Text.AlignHCenter
+                    elide: Text.ElideRight
                     text: importText
                     color: themePalette.onAccent
                     font.pixelSize: 14

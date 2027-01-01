@@ -53,6 +53,9 @@ Item {
                 Text {
                     id: checkPackageLabel
                     anchors.centerIn: parent
+                    width: Math.max(0, parent.width - 16)
+                    horizontalAlignment: Text.AlignHCenter
+                    elide: Text.ElideRight
                     text: texts.checkPackage
                     color: themePalette.text
                     font.pixelSize: 12

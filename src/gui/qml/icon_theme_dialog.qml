@@ -142,6 +142,9 @@ Rectangle {
                 Text {
                     id: cancelLabel
                     anchors.centerIn: parent
+                    width: Math.max(0, parent.width - 16)
+                    horizontalAlignment: Text.AlignHCenter
+                    elide: Text.ElideRight
                     text: texts.cancel
                     color: themePalette.text
                     font.pixelSize: 13
@@ -166,6 +169,9 @@ Rectangle {
                 Text {
                     id: acceptLabel
                     anchors.centerIn: parent
+                    width: Math.max(0, parent.width - 16)
+                    horizontalAlignment: Text.AlignHCenter
+                    elide: Text.ElideRight
                     text: texts.accept
                     color: themePalette.onAccent
                     font.pixelSize: 13

@@ -39,6 +39,9 @@ Rectangle {
             Text {
                 id: variantLabel
                 anchors.centerIn: parent
+                width: Math.max(0, parent.width - 16)
+                horizontalAlignment: Text.AlignHCenter
+                elide: Text.ElideRight
                 text: previewController.variantText
                 color: themePalette.text
                 font.pixelSize: 13
@@ -67,6 +70,9 @@ Rectangle {
             Text {
                 id: closeLabel
                 anchors.centerIn: parent
+                width: Math.max(0, parent.width - 16)
+                horizontalAlignment: Text.AlignHCenter
+                elide: Text.ElideRight
                 text: previewController.closeText
                 color: themePalette.text
                 font.pixelSize: 13

@@ -106,7 +106,8 @@ Rectangle {
             Rectangle {
                 visible: dialogController.cancelVisible
                 Layout.fillWidth: true
-                Layout.preferredHeight: 48
+                Layout.minimumHeight: 48
+                Layout.preferredHeight: Math.max(48, cancelLabel.implicitHeight + 20)
                 radius: 14
                 color: cancelHover.containsMouse
                        ? themePalette.surfaceHover : themePalette.card
@@ -114,7 +115,12 @@ Rectangle {
                 border.color: themePalette.border
 
                 Text {
+                    id: cancelLabel
                     anchors.centerIn: parent
+                    width: Math.max(0, parent.width - 20)
+                    horizontalAlignment: Text.AlignHCenter
+                    wrapMode: Text.WordWrap
+                    maximumLineCount: 2
                     text: dialogController.cancelText
                     color: themePalette.text
                     font.pixelSize: 15
@@ -132,7 +138,8 @@ Rectangle {
             Rectangle {
                 visible: dialogController.confirmVisible
                 Layout.fillWidth: true
-                Layout.preferredHeight: 48
+                Layout.minimumHeight: 48
+                Layout.preferredHeight: Math.max(48, confirmLabel.implicitHeight + 20)
                 radius: 14
                 color: confirmHover.containsMouse
                        ? (dialogController.destructive
@@ -143,7 +150,12 @@ Rectangle {
                           : themePalette.accent)
 
                 Text {
+                    id: confirmLabel
                     anchors.centerIn: parent
+                    width: Math.max(0, parent.width - 20)
+                    horizontalAlignment: Text.AlignHCenter
+                    wrapMode: Text.WordWrap
+                    maximumLineCount: 2
                     text: dialogController.confirmText
                     color: dialogController.destructive
                            ? "white" : themePalette.onAccent

@@ -60,6 +60,9 @@ Rectangle {
                 Text {
                     id: allLabel
                     anchors.centerIn: parent
+                    width: Math.max(0, parent.width - 16)
+                    horizontalAlignment: Text.AlignHCenter
+                    elide: Text.ElideRight
                     text: selectAllText
                     color: themePalette.text
                     font.pixelSize: 12
@@ -88,6 +91,9 @@ Rectangle {
                 Text {
                     id: clearLabel
                     anchors.centerIn: parent
+                    width: Math.max(0, parent.width - 16)
+                    horizontalAlignment: Text.AlignHCenter
+                    elide: Text.ElideRight
                     text: clearText
                     color: themePalette.text
                     font.pixelSize: 12
@@ -225,6 +231,7 @@ Rectangle {
 
                     // ----- tweak row -----
                     Rectangle {
+                        id: tweakCard
                         visible: rowItem.rowKind === 1
                         anchors.fill: parent
                         anchors.leftMargin: 26
@@ -245,6 +252,7 @@ Rectangle {
                             anchors.verticalCenter: parent.verticalCenter
                             anchors.left: parent.left
                             anchors.leftMargin: 8
+                            width: Math.max(0, tweakCard.width - 16)
                             spacing: 10
 
                             Rectangle {
@@ -270,6 +278,7 @@ Rectangle {
 
                             Text {
                                 anchors.verticalCenter: parent.verticalCenter
+                                width: Math.max(0, parent.width - 28)
                                 text: rowItem.rowLabel
                                 color: themePalette.text
                                 font.pixelSize: 13
@@ -306,6 +315,9 @@ Rectangle {
                 Text {
                     id: cancelLabel
                     anchors.centerIn: parent
+                    width: Math.max(0, parent.width - 16)
+                    horizontalAlignment: Text.AlignHCenter
+                    elide: Text.ElideRight
                     text: cancelText
                     color: themePalette.text
                     font.pixelSize: 14
@@ -331,6 +343,9 @@ Rectangle {
                 Text {
                     id: exportLabel
                     anchors.centerIn: parent
+                    width: Math.max(0, parent.width - 16)
+                    horizontalAlignment: Text.AlignHCenter
+                    elide: Text.ElideRight
                     text: exportText
                     color: themePalette.onAccent
                     font.pixelSize: 14

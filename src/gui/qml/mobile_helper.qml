@@ -114,6 +114,9 @@ Rectangle {
 
                     Text {
                         anchors.centerIn: parent
+                        width: Math.max(0, parent.width - 16)
+                        horizontalAlignment: Text.AlignHCenter
+                        elide: Text.ElideRight
                         text: qsTr("Download && Install")
                         color: themePalette.onAccent
                         font.pixelSize: 13
@@ -138,6 +141,9 @@ Rectangle {
 
                     Text {
                         anchors.centerIn: parent
+                        width: Math.max(0, parent.width - 16)
+                        horizontalAlignment: Text.AlignHCenter
+                        elide: Text.ElideRight
                         text: qsTr("Install from .ipa File\u2026")
                         color: themePalette.text
                         font.pixelSize: 13
@@ -227,6 +233,9 @@ Rectangle {
 
                 Text {
                     anchors.centerIn: parent
+                    width: Math.max(0, parent.width - 16)
+                    horizontalAlignment: Text.AlignHCenter
+                    elide: Text.ElideRight
                     text: qsTr("Send Pairing File")
                     color: themePalette.onAccent
                     font.pixelSize: 13

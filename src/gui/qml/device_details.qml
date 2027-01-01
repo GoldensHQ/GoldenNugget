@@ -97,6 +97,9 @@ Item {
 
                             Text {
                                 anchors.centerIn: parent
+                                width: Math.max(0, parent.width - 16)
+                                horizontalAlignment: Text.AlignHCenter
+                                elide: Text.ElideRight
                                 visible: detailsController.batteryLevel >= 0
                                 text: detailsController.batteryLevel < 0
                                       ? "" : Math.round(detailsController.batteryLevel)

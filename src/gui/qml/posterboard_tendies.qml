@@ -43,7 +43,7 @@ Item {
                 x: 0
                 y: 0
                 width: parent.width
-                height: 88
+                height: Math.max(88, downloadRow.implicitHeight + 24)
                 radius: 14
                 color: downloadHover.hovered ? themePalette.surfaceHover
                                              : themePalette.card
@@ -51,6 +51,7 @@ Item {
                 border.color: themePalette.border
 
                 Row {
+                    id: downloadRow
                     anchors.left: parent.left
                     anchors.right: parent.right
                     anchors.verticalCenter: parent.verticalCenter
@@ -122,7 +123,7 @@ Item {
                 x: 0
                 y: 8
                 width: parent.width
-                height: 88
+                height: Math.max(88, importRow.implicitHeight + 24)
                 radius: 14
                 color: importHover.hovered ? themePalette.surfaceHover
                                            : themePalette.card
@@ -130,6 +131,7 @@ Item {
                 border.color: themePalette.border
 
                 Row {
+                    id: importRow
                     anchors.left: parent.left
                     anchors.right: parent.right
                     anchors.verticalCenter: parent.verticalCenter
@@ -330,6 +332,9 @@ Item {
                             Text {
                                 id: checkText
                                 anchors.centerIn: parent
+                                width: Math.max(0, parent.width - 16)
+                                horizontalAlignment: Text.AlignHCenter
+                                elide: Text.ElideRight
                                 text: checkLabel
                                 color: themePalette.text
                                 font.pixelSize: 12

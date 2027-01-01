@@ -82,6 +82,9 @@ Item {
 
                 Text {
                     anchors.centerIn: parent
+                    width: Math.max(0, parent.width - 16)
+                    horizontalAlignment: Text.AlignHCenter
+                    elide: Text.ElideRight
                     text: rowTitle
                     color: "#ffffff"
                     font.pixelSize: 15
@@ -120,6 +123,9 @@ Item {
                         color: themePalette.accent
                         Text {
                             anchors.centerIn: parent
+                            width: Math.max(0, parent.width - 16)
+                            horizontalAlignment: Text.AlignHCenter
+                            elide: Text.ElideRight
                             text: "\u270E"
                             color: "#ffffff"
                             font.pixelSize: 22
@@ -225,6 +231,9 @@ Item {
                             anchors.verticalCenter: parent.verticalCenter
                             Text {
                                 anchors.centerIn: parent
+                                width: Math.max(0, parent.width - 16)
+                                horizontalAlignment: Text.AlignHCenter
+                                elide: Text.ElideRight
                                 text: rowExpanded ? "\u25BE" : "\u25B8"
                                 color: themePalette.muted
                                 font.pixelSize: 14
@@ -265,9 +274,11 @@ Item {
                     }
                     Text {
                         visible: rowSubtitle.length > 0
+                        width: parent.width
                         text: rowSubtitle
                         color: themePalette.muted
                         font.pixelSize: 11
+                        wrapMode: Text.WordWrap
                     }
                 }
             }
@@ -350,6 +361,7 @@ Item {
                 height: 40
                 Text {
                     anchors.left: parent.left
+                    anchors.right: parent.right
                     anchors.verticalCenter: parent.verticalCenter
                     text: rowTitle
                     color: themePalette.muted
@@ -357,6 +369,7 @@ Item {
                     font.letterSpacing: 0.7
                     font.capitalization: Font.AllUppercase
                     font.weight: Font.DemiBold
+                    elide: Text.ElideRight
                 }
                 Rectangle {
                     anchors.left: parent.left
@@ -598,6 +611,9 @@ Item {
                                 Text {
                                     id: fileButtonLabel
                                     anchors.centerIn: parent
+                                    width: Math.max(0, parent.width - 16)
+                                    horizontalAlignment: Text.AlignHCenter
+                                    elide: Text.ElideRight
                                     text: rowChecked && rowItems.length > 1
                                           ? rowItems[1] : rowSubtitle
                                     color: themePalette.text
@@ -678,6 +694,8 @@ Item {
                                         color: themePalette.text
                                         font.pixelSize: 12
                                         anchors.verticalCenter: parent.verticalCenter
+                                        width: Math.max(0, parent.width - 24)
+                                        elide: Text.ElideRight
                                     }
                                 }
                                 MouseArea {

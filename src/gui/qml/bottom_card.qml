@@ -111,7 +111,8 @@ Item {
             text: channel.label
             color: themePalette.muted
             font.pixelSize: 13
-            Layout.preferredWidth: 56
+            Layout.preferredWidth: 76
+            elide: Text.ElideRight
         }
         Slider {
             id: channelSlider
@@ -402,6 +403,9 @@ Item {
                         Text {
                             id: clearLabel
                             anchors.centerIn: parent
+                            width: Math.max(0, parent.width - 16)
+                            horizontalAlignment: Text.AlignHCenter
+                            elide: Text.ElideRight
                             text: qsTr("Clear")
                             color: themePalette.text
                             font.pixelSize: 13
@@ -527,7 +531,9 @@ Item {
                             !(primary && !root.confirmEnabled)
 
                         Layout.fillWidth: true
-                        Layout.preferredHeight: 44
+                        Layout.fillHeight: true
+                        Layout.minimumHeight: 44
+                        Layout.preferredHeight: Math.max(44, cardButtonLabel.implicitHeight + 18)
                         radius: 14
                         enabled: buttonEnabled
                         opacity: buttonEnabled ? 1.0 : 0.45
@@ -545,7 +551,12 @@ Item {
                         border.color: themePalette.border
 
                         Text {
+                            id: cardButtonLabel
                             anchors.centerIn: parent
+                            width: Math.max(0, parent.width - 20)
+                            horizontalAlignment: Text.AlignHCenter
+                            wrapMode: Text.WordWrap
+                            maximumLineCount: 2
                             text: cardButton.modelData.label
                             color: cardButton.primary
                                    ? themePalette.onAccent

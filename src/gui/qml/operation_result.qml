@@ -97,6 +97,9 @@ Rectangle {
 
             Text {
                 anchors.centerIn: parent
+                width: Math.max(0, parent.width - 16)
+                horizontalAlignment: Text.AlignHCenter
+                elide: Text.ElideRight
                 text: resultController.expandLabel
                 color: themePalette.text
                 font.pixelSize: 13
@@ -201,6 +204,9 @@ Rectangle {
                 Text {
                     id: logLabel
                     anchors.centerIn: parent
+                    width: Math.max(0, parent.width - 16)
+                    horizontalAlignment: Text.AlignHCenter
+                    elide: Text.ElideRight
                     text: resultController.logsLabel
                     color: themePalette.text
                     font.pixelSize: 13
@@ -228,6 +234,9 @@ Rectangle {
                 Text {
                     id: dismissLabel
                     anchors.centerIn: parent
+                    width: Math.max(0, parent.width - 16)
+                    horizontalAlignment: Text.AlignHCenter
+                    elide: Text.ElideRight
                     text: resultController.dismissLabel
                     color: themePalette.text
                     font.pixelSize: 13

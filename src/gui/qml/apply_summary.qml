@@ -196,6 +196,7 @@ Rectangle {
             onToggled: summaryController.setAcknowledged(checked)
             contentItem: Text {
                 text: parent.text
+                width: parent.availableWidth
                 color: themePalette.text
                 font.pixelSize: 13
                 wrapMode: Text.WordWrap
@@ -227,7 +228,8 @@ Rectangle {
 
             Rectangle {
                 Layout.fillWidth: true
-                Layout.preferredHeight: 48
+                Layout.minimumHeight: 48
+                Layout.preferredHeight: Math.max(48, confirmLabel.implicitHeight + 20)
                 radius: 14
                 opacity: summaryController.confirmEnabled ? 1.0 : 0.45
                 color: summaryController.confirmEnabled
@@ -237,6 +239,10 @@ Rectangle {
                 Text {
                     id: confirmLabel
                     anchors.centerIn: parent
+                    width: Math.max(0, parent.width - 24)
+                    horizontalAlignment: Text.AlignHCenter
+                    wrapMode: Text.WordWrap
+                    maximumLineCount: 2
                     text: summaryController.confirmText
                     color: themePalette.onAccent
                     font.pixelSize: 15

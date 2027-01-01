@@ -108,6 +108,9 @@ Rectangle {
                 Text {
                     id: captureLabel
                     anchors.centerIn: parent
+                    width: Math.max(0, parent.width - 16)
+                    horizontalAlignment: Text.AlignHCenter
+                    elide: Text.ElideRight
                     text: captureText
                     color: themePalette.text
                     font.pixelSize: 13
@@ -134,6 +137,9 @@ Rectangle {
                 Text {
                     id: saveLabel
                     anchors.centerIn: parent
+                    width: Math.max(0, parent.width - 16)
+                    horizontalAlignment: Text.AlignHCenter
+                    elide: Text.ElideRight
                     text: saveText
                     color: themePalette.text
                     font.pixelSize: 13
@@ -160,6 +166,9 @@ Rectangle {
                 Text {
                     id: copyImageLabel
                     anchors.centerIn: parent
+                    width: Math.max(0, parent.width - 16)
+                    horizontalAlignment: Text.AlignHCenter
+                    elide: Text.ElideRight
                     text: copyImageText
                     color: themePalette.text
                     font.pixelSize: 13
@@ -198,6 +207,9 @@ Rectangle {
 
             Text {
                 anchors.centerIn: parent
+                width: Math.max(0, parent.width - 16)
+                horizontalAlignment: Text.AlignHCenter
+                elide: Text.ElideRight
                 visible: !bugReportController.hasScreenshot
                 text: noScreenshotText
                 color: themePalette.muted
@@ -242,6 +254,9 @@ Rectangle {
                 Text {
                     id: copyReportLabel
                     anchors.centerIn: parent
+                    width: Math.max(0, parent.width - 16)
+                    horizontalAlignment: Text.AlignHCenter
+                    elide: Text.ElideRight
                     text: copyReportText
                     color: themePalette.text
                     font.pixelSize: 14
@@ -269,6 +284,9 @@ Rectangle {
                 Text {
                     id: sendLabel
                     anchors.centerIn: parent
+                    width: Math.max(0, parent.width - 16)
+                    horizontalAlignment: Text.AlignHCenter
+                    elide: Text.ElideRight
                     text: sendText
                     color: themePalette.onAccent
                     font.pixelSize: 14
@@ -298,6 +316,9 @@ Rectangle {
                 Text {
                     id: closeLabel
                     anchors.centerIn: parent
+                    width: Math.max(0, parent.width - 16)
+                    horizontalAlignment: Text.AlignHCenter
+                    elide: Text.ElideRight
                     text: closeText
                     color: themePalette.text
                     font.pixelSize: 14

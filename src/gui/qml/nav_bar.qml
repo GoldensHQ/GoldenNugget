@@ -13,6 +13,7 @@ Rectangle {
     property int leadingInset: 0
     property int trailingInset: 0
     property bool backVisible: true
+    property string backText: "Back"
     property string title: ""
     property string iconPath: ""
     property var categories: []
@@ -44,10 +45,25 @@ Rectangle {
         spacing: 2
 
         RowLayout {
+            id: topRow
             Layout.fillWidth: true
             Layout.leftMargin: root.leadingInset
             Layout.rightMargin: root.trailingInset
             spacing: 12
+
+            // Long translated titles must elide inside the heading capsule
+            // instead of pushing the right-hand actions off the window. The
+            // budget is computed from the row width and the natural width of
+            // the actions, so the binding never depends on the laid-out title
+            // width (which would be a loop).
+            readonly property real headingChrome:
+                24 + 4
+                + (root.backVisible ? backCapsule.width + 8 + 1 + 8 : 0)
+                + (root.iconPath.length > 0 ? 30 + 8 : 0)
+            readonly property real titleBudget: Math.max(
+                72,
+                topRow.width - 24 - actionsRow.implicitWidth
+                - topRow.headingChrome)
 
             Rectangle {
                 id: heading
@@ -90,7 +106,7 @@ Rectangle {
                             }
 
                             Text {
-                                text: "Back"
+                                text: root.backText
                                 color: themePalette.text
                                 font.pixelSize: 15
                                 font.weight: Font.DemiBold
@@ -124,11 +140,14 @@ Rectangle {
                     }
 
                     Text {
+                        id: pageTitle
                         anchors.verticalCenter: parent.verticalCenter
+                        width: Math.min(implicitWidth, topRow.titleBudget)
                         text: root.title
                         color: themePalette.text
                         font.pixelSize: 27
                         font.weight: Font.DemiBold
+                        elide: Text.ElideRight
                     }
                 }
             }
@@ -136,6 +155,7 @@ Rectangle {
             Item { Layout.fillWidth: true }
 
             RowLayout {
+                id: actionsRow
                 spacing: 4
 
                 Repeater {
@@ -143,7 +163,8 @@ Rectangle {
 
                     Rectangle {
                         implicitHeight: 36
-                        implicitWidth: actionLabel.implicitWidth + 28
+                        implicitWidth: Math.min(220, actionLabel.implicitWidth + 28)
+                        Layout.maximumWidth: 220
                         radius: 10
                         color: actionMouse.containsMouse
                                ? themePalette.surfaceHover : "transparent"
@@ -151,6 +172,9 @@ Rectangle {
                         Text {
                             id: actionLabel
                             anchors.centerIn: parent
+                            width: Math.max(0, parent.width - 16)
+                            horizontalAlignment: Text.AlignHCenter
+                            elide: Text.ElideRight
                             text: modelData.text
                             color: modelData.danger
                                    ? themePalette.error : themePalette.text
@@ -223,6 +247,9 @@ Rectangle {
                         Text {
                             id: categoryLabel
                             anchors.centerIn: parent
+                            width: Math.max(0, parent.width - 16)
+                            horizontalAlignment: Text.AlignHCenter
+                            elide: Text.ElideRight
                             text: modelData.label
                             color: selected ? themePalette.onAccent
                                             : themePalette.text

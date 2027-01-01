@@ -219,6 +219,9 @@ Rectangle {
                 Text {
                     id: cancelLabel
                     anchors.centerIn: parent
+                    width: Math.max(0, parent.width - 16)
+                    horizontalAlignment: Text.AlignHCenter
+                    elide: Text.ElideRight
                     text: resetController.cancelText
                     color: themePalette.text
                     font.pixelSize: 15
@@ -250,6 +253,9 @@ Rectangle {
                 Text {
                     id: restoreLabel
                     anchors.centerIn: parent
+                    width: Math.max(0, parent.width - 16)
+                    horizontalAlignment: Text.AlignHCenter
+                    elide: Text.ElideRight
                     text: resetController.restoreText
                     color: restoreButton.enabled
                            ? themePalette.onAccent : themePalette.muted

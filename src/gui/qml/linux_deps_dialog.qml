@@ -116,6 +116,9 @@ Rectangle {
                 Text {
                     id: closeLabel
                     anchors.centerIn: parent
+                    width: Math.max(0, parent.width - 16)
+                    horizontalAlignment: Text.AlignHCenter
+                    elide: Text.ElideRight
                     text: closeText
                     color: themePalette.onAccent
                     font.pixelSize: 14

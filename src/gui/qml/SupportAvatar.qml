@@ -56,6 +56,9 @@ Item {
         Text {
             visible: root.kind === "letter"
             anchors.centerIn: parent
+            width: Math.max(0, parent.width - 16)
+            horizontalAlignment: Text.AlignHCenter
+            elide: Text.ElideRight
             text: root.initial
             color: themePalette.muted
             font.pixelSize: Math.round(root.diameter * 0.34)

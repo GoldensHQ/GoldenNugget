@@ -25,6 +25,10 @@ Item {
     property bool deviceConnected: false
     property bool reduceMotion: false
 
+    // A single pathologically long translation is elided at this width; the
+    // whole row is additionally scaled to fit narrow windows (see dockRow).
+    readonly property real labelMaxWidth: 160
+
     signal navigateRequested(int page)
     signal presetsRequested()
     signal moreRequested()
@@ -71,10 +75,12 @@ Item {
 
             Text {
                 visible: !entry.vertical && root.expanded
+                width: Math.min(implicitWidth, root.labelMaxWidth)
                 text: entry.modelData.label
                 color: themePalette.text
                 font.pixelSize: 13
                 font.weight: modelData.selected ? Font.DemiBold : Font.Medium
+                elide: Text.ElideRight
             }
         }
 
@@ -129,10 +135,12 @@ Item {
 
             Text {
                 visible: !root.vertical && root.expanded
+                width: Math.min(implicitWidth, root.labelMaxWidth)
                 text: utility.label
                 color: themePalette.text
                 font.pixelSize: 13
                 font.weight: Font.Medium
+                elide: Text.ElideRight
             }
         }
 
@@ -187,7 +195,8 @@ Item {
                 color: themePalette.text
                 font.pixelSize: 13
                 font.weight: Font.DemiBold
-                width: Math.min(implicitWidth, 150)
+                width: Math.min(implicitWidth,
+                                Math.max(44, root.labelMaxWidth - 16))
                 elide: Text.ElideRight
             }
 
@@ -230,10 +239,16 @@ Item {
     Rectangle {
         id: dock
         objectName: "dockPanel"
-        width: root.vertical ? 64 : dockRow.implicitWidth + 16
+        width: root.vertical ? 64
+               : Math.min(root.width - 24, dockRow.implicitWidth + 16)
         height: root.vertical ? dockColumn.implicitHeight + 16 : 56
         radius: 24
         color: "transparent"
+
+        // Shrink the whole entry row uniformly when translated labels make it
+        // wider than the window, instead of letting labels spill past the pill.
+        readonly property real rowFitScale: root.vertical ? 1
+            : Math.min(1, (width - 16) / Math.max(1, dockRow.implicitWidth))
 
         Behavior on width {
             NumberAnimation {
@@ -271,6 +286,7 @@ Item {
             visible: !root.vertical
             anchors.centerIn: parent
             spacing: 3
+            scale: dock.rowFitScale
 
             DeviceEntry { }
 
@@ -324,13 +340,20 @@ Item {
     }
 
     // The popup hangs off the More button (not the dock's centre) so it reads
-    // as a menu for that entry.
+    // as a menu for that entry. The horizontal row may be scale-to-fit, so the
+    // entry's centre is mapped through that scale about the dock's centre.
     readonly property Item moreEntry: root.vertical ? verticalMore : horizontalMore
-    readonly property Item moreRow: root.vertical ? dockColumn : dockRow
-    readonly property real moreLeft: dock.x + moreRow.x + moreEntry.x
-    readonly property real moreRight: moreLeft + moreEntry.width
-    readonly property real moreBottom: dock.y + moreRow.y + moreEntry.y
-                          + moreEntry.height
+    readonly property Item moreContainer: root.vertical ? dockColumn : dockRow
+    readonly property real moreScale: root.vertical ? 1 : dock.rowFitScale
+    readonly property real moreCenterX:
+        dock.x + dock.width / 2
+        + (moreEntry.x + moreEntry.width / 2 - moreContainer.width / 2) * moreScale
+    readonly property real moreCenterY:
+        dock.y + dock.height / 2
+        + (moreEntry.y + moreEntry.height / 2 - moreContainer.height / 2) * moreScale
+    readonly property real moreLeft: moreCenterX - moreEntry.width * moreScale / 2
+    readonly property real moreRight: moreCenterX + moreEntry.width * moreScale / 2
+    readonly property real moreBottom: moreCenterY + moreEntry.height * moreScale / 2
     readonly property bool popupOnLeft: root.vertical
                           && dock.x + dock.width / 2 > root.width / 2
 
@@ -418,6 +441,7 @@ Item {
                     color: themePalette.text
                     font.pixelSize: 15
                     font.weight: Font.DemiBold
+                    wrapMode: Text.WordWrap
                     leftPadding: 4
                     topPadding: 4
                     bottomPadding: 4
@@ -442,12 +466,16 @@ Item {
                         }
 
                         Row {
+                            id: popupEntryRow
                             anchors.left: parent.left
+                            anchors.right: parent.right
                             anchors.leftMargin: 10
+                            anchors.rightMargin: 10
                             anchors.verticalCenter: parent.verticalCenter
                             spacing: 8
 
                             Image {
+                                id: popupEntryIcon
                                 anchors.verticalCenter: parent.verticalCenter
                                 visible: (modelData.icon || "").length > 0
                                 source: (modelData.icon || "").length > 0
@@ -459,9 +487,12 @@ Item {
 
                             Text {
                                 anchors.verticalCenter: parent.verticalCenter
+                                width: Math.max(0, popupEntryRow.width
+                                               - (popupEntryIcon.visible ? 30 : 0))
                                 text: (modelData.prefix || "") + modelData.label
                                 color: themePalette.text
                                 font.pixelSize: 14
+                                elide: Text.ElideRight
                             }
                         }
 

@@ -147,6 +147,9 @@ Item {
                                 Text {
                                     id: buttonText
                                     anchors.centerIn: parent
+                                    width: Math.max(0, parent.width - 16)
+                                    horizontalAlignment: Text.AlignHCenter
+                                    elide: Text.ElideRight
                                     text: modelData
                                     color: themePalette.text
                                     font.pixelSize: 12

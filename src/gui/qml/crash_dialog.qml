@@ -185,6 +185,9 @@ Rectangle {
                     Text {
                         id: label
                         anchors.centerIn: parent
+                        width: Math.max(0, parent.width - 16)
+                        horizontalAlignment: Text.AlignHCenter
+                        elide: Text.ElideRight
                         text: button.modelData.label
                         color: button.modelData.primary
                                ? themePalette.onAccent : themePalette.text

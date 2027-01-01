@@ -209,6 +209,9 @@ Rectangle {
 
             Text {
                 anchors.centerIn: parent
+                width: Math.max(0, parent.width - 16)
+                horizontalAlignment: Text.AlignHCenter
+                elide: Text.ElideRight
                 text: applyPreviewController.backText
                 color: themePalette.text
                 font.pixelSize: 15

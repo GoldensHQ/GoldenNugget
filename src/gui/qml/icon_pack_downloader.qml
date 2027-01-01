@@ -84,6 +84,9 @@ Rectangle {
 
                         Text {
                             anchors.centerIn: parent
+                            width: Math.max(0, parent.width - 16)
+                            horizontalAlignment: Text.AlignHCenter
+                            elide: Text.ElideRight
                             visible: card.modelData.previewSource.length === 0
                             text: card.modelData.loadingText
                             color: themePalette.muted
@@ -142,6 +145,9 @@ Rectangle {
 
             Text {
                 anchors.centerIn: parent
+                width: Math.max(0, parent.width - 16)
+                horizontalAlignment: Text.AlignHCenter
+                elide: Text.ElideRight
                 text: packController.closeText
                 color: themePalette.onAccent
                 font.pixelSize: 15

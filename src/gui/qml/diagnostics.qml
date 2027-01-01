@@ -100,6 +100,9 @@ Rectangle {
                 Text {
                     id: saveLabel
                     anchors.centerIn: parent
+                    width: Math.max(0, parent.width - 16)
+                    horizontalAlignment: Text.AlignHCenter
+                    elide: Text.ElideRight
                     text: diagnosticsController.saveText
                     color: themePalette.text
                     font.pixelSize: 13
@@ -128,6 +131,9 @@ Rectangle {
                 Text {
                     id: closeLabel
                     anchors.centerIn: parent
+                    width: Math.max(0, parent.width - 16)
+                    horizontalAlignment: Text.AlignHCenter
+                    elide: Text.ElideRight
                     text: diagnosticsController.closeText
                     color: themePalette.text
                     font.pixelSize: 13

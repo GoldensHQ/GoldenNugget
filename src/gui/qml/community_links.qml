@@ -30,20 +30,24 @@ Item {
 
                     ColumnLayout {
                         anchors.centerIn: parent
+                        width: countCard.width - 20
                         spacing: 4
 
                         Text {
-                            Layout.alignment: Qt.AlignHCenter
+                            Layout.fillWidth: true
+                            horizontalAlignment: Text.AlignHCenter
                             text: countCard.modelData.value
                             color: themePalette.accent
                             font.pixelSize: 26
                             font.weight: Font.Bold
                         }
                         Text {
-                            Layout.alignment: Qt.AlignHCenter
+                            Layout.fillWidth: true
+                            horizontalAlignment: Text.AlignHCenter
                             text: countCard.modelData.caption
                             color: themePalette.muted
                             font.pixelSize: 12
+                            elide: Text.ElideRight
                         }
                     }
 

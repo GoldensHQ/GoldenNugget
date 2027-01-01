@@ -33,6 +33,9 @@ Item {
 
             Text {
                 anchors.centerIn: parent
+                width: Math.max(0, parent.width - 16)
+                horizontalAlignment: Text.AlignHCenter
+                elide: Text.ElideRight
                 text: applyController.pauseText
                 color: themePalette.text
                 font.pixelSize: 14

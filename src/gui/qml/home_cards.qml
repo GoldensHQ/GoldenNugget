@@ -149,27 +149,36 @@ Item {
                 }
             }
 
+            // Fixed two-line title and three-line caption slots keep every
+            // tile the same height, so long translated labels never spill
+            // past the card and no card sticks out of its row.
             Text {
                 Layout.fillWidth: true
+                Layout.preferredHeight: 44
                 text: tile.tileData !== undefined ? tile.tileData.title : ""
                 color: tile.tileData !== undefined && tile.tileData.enabled
                        ? themePalette.text : themePalette.disabled
                 font.pixelSize: 16
                 font.weight: Font.DemiBold
                 horizontalAlignment: Text.AlignHCenter
+                verticalAlignment: Text.AlignBottom
                 wrapMode: Text.Wrap
+                maximumLineCount: 2
+                elide: Text.ElideRight
             }
 
             Text {
                 Layout.fillWidth: true
-                Layout.preferredHeight: 34
-                verticalAlignment: Text.AlignTop
+                Layout.preferredHeight: 51
                 text: tile.tileData !== undefined ? tile.tileData.caption : ""
                 color: tile.tileData !== undefined && tile.tileData.enabled
                        ? themePalette.muted : themePalette.disabled
                 font.pixelSize: 12
                 horizontalAlignment: Text.AlignHCenter
+                verticalAlignment: Text.AlignTop
                 wrapMode: Text.Wrap
+                maximumLineCount: 3
+                elide: Text.ElideRight
             }
         }
 

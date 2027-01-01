@@ -146,6 +146,8 @@ Rectangle {
                                     color: root.toneColor
                                     font.pixelSize: 12
                                     font.weight: Font.DemiBold
+                                    width: Math.min(implicitWidth, 280)
+                                    elide: Text.ElideRight
                                 }
                             }
                         }

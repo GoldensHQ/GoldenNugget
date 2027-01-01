@@ -70,6 +70,9 @@ Rectangle {
                 Text {
                     id: okLabel
                     anchors.centerIn: parent
+                    width: Math.max(0, parent.width - 16)
+                    horizontalAlignment: Text.AlignHCenter
+                    elide: Text.ElideRight
                     text: pbHelpController.okText
                     color: themePalette.onAccent
                     font.pixelSize: 13

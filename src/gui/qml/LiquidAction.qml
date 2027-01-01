@@ -170,10 +170,14 @@ Item {
 
         Text {
             anchors.verticalCenter: parent.verticalCenter
+            width: Math.min(implicitWidth,
+                            Math.max(0, root.width
+                                     - (root.iconPath.length > 0 ? 54 : 24)))
             text: root.label
             color: root.textColor
             font.pixelSize: 15
             font.weight: Font.DemiBold
+            elide: Text.ElideRight
         }
     }
 

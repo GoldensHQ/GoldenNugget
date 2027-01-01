@@ -101,6 +101,9 @@ Rectangle {
 
                         Text {
                             anchors.centerIn: parent
+                            width: Math.max(0, parent.width - 16)
+                            horizontalAlignment: Text.AlignHCenter
+                            elide: Text.ElideRight
                             text: dialogController.detailOpen ? "Hide Details"
                                                              : "Show Details"
                             color: themePalette.muted
@@ -239,6 +242,9 @@ Rectangle {
 
                     Text {
                         anchors.centerIn: parent
+                        width: Math.max(0, parent.width - 16)
+                        horizontalAlignment: Text.AlignHCenter
+                        elide: Text.ElideRight
                         text: button.modelData.label
                         color: button.modelData.danger ? themePalette.error
                                                       : themePalette.text

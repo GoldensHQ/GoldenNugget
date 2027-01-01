@@ -28,6 +28,7 @@ Flickable {
         property bool checked
         signal toggled(bool checked)
 
+        Layout.fillWidth: true
         implicitWidth: checkRowRow.implicitWidth
         implicitHeight: checkRowRow.implicitHeight
 
@@ -35,6 +36,7 @@ Flickable {
         // Item instead of a Row child (anchors.fill is illegal inside Row).
         Row {
             id: checkRowRow
+            width: parent.width
             spacing: 10
 
             Rectangle {
@@ -57,9 +59,11 @@ Flickable {
             }
             Text {
                 anchors.verticalCenter: parent.verticalCenter
+                width: Math.max(0, checkRowRow.width - 32)
                 text: checkRow.label
                 color: themePalette.text
                 font.pixelSize: 14
+                elide: Text.ElideRight
             }
         }
         MouseArea {
@@ -84,7 +88,9 @@ Flickable {
                 text: texts.thumbnail
                 color: themePalette.text
                 font.pixelSize: 14
-                Layout.preferredWidth: 90
+                Layout.preferredWidth: 104
+                Layout.maximumWidth: 120
+                elide: Text.ElideRight
             }
             Rectangle {
                 Layout.fillWidth: true
@@ -123,7 +129,9 @@ Flickable {
                 text: texts.videoFile
                 color: themePalette.text
                 font.pixelSize: 14
-                Layout.preferredWidth: 90
+                Layout.preferredWidth: 104
+                Layout.maximumWidth: 120
+                elide: Text.ElideRight
             }
             Rectangle {
                 Layout.fillWidth: true
@@ -190,7 +198,9 @@ Flickable {
                 text: texts.calcMode
                 color: themePalette.text
                 font.pixelSize: 14
-                Layout.preferredWidth: 90
+                Layout.preferredWidth: 104
+                Layout.maximumWidth: 120
+                elide: Text.ElideRight
             }
             SegmentedFilter {
                 model: [texts.linear, texts.discrete]
@@ -212,6 +222,9 @@ Flickable {
 
             Text {
                 anchors.centerIn: parent
+                width: Math.max(0, parent.width - 16)
+                horizontalAlignment: Text.AlignHCenter
+                elide: Text.ElideRight
                 text: texts.exportVideo
                 color: themePalette.onAccent
                 font.pixelSize: 13
@@ -241,6 +254,9 @@ Flickable {
 
                 Text {
                     anchors.centerIn: parent
+                    width: Math.max(0, parent.width - 16)
+                    horizontalAlignment: Text.AlignHCenter
+                    elide: Text.ElideRight
                     text: texts.discover
                     color: themePalette.text
                     font.pixelSize: 12
@@ -265,6 +281,9 @@ Flickable {
 
                 Text {
                     anchors.centerIn: parent
+                    width: Math.max(0, parent.width - 16)
+                    horizontalAlignment: Text.AlignHCenter
+                    elide: Text.ElideRight
                     text: texts.help
                     color: themePalette.text
                     font.pixelSize: 12

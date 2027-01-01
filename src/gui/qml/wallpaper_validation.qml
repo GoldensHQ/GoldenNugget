@@ -79,6 +79,9 @@ Rectangle {
                 Text {
                     id: saveLabel
                     anchors.centerIn: parent
+                    width: Math.max(0, parent.width - 16)
+                    horizontalAlignment: Text.AlignHCenter
+                    elide: Text.ElideRight
                     text: wallpaperValidationController.saveText
                     color: saveButton.enabled ? themePalette.text : themePalette.muted
                     font.pixelSize: 13
@@ -111,6 +114,9 @@ Rectangle {
                 Text {
                     id: closeLabel
                     anchors.centerIn: parent
+                    width: Math.max(0, parent.width - 16)
+                    horizontalAlignment: Text.AlignHCenter
+                    elide: Text.ElideRight
                     text: wallpaperValidationController.closeText
                     color: closeButton.enabled ? themePalette.text : themePalette.muted
                     font.pixelSize: 13

@@ -104,6 +104,9 @@ Item {
                         Text {
                             id: activeLabel
                             anchors.centerIn: parent
+                            width: Math.max(0, parent.width - 16)
+                            horizontalAlignment: Text.AlignHCenter
+                            elide: Text.ElideRight
                             text: qsTr("Active")
                             color: themePalette.accent
                             font.pixelSize: 11
@@ -123,6 +126,9 @@ Item {
                         Text {
                             id: deleteLabel
                             anchors.centerIn: parent
+                            width: Math.max(0, parent.width - 16)
+                            horizontalAlignment: Text.AlignHCenter
+                            elide: Text.ElideRight
                             text: qsTr("Delete")
                             color: themePalette.dangerText
                             font.pixelSize: 12
@@ -160,6 +166,9 @@ Item {
 
             Text {
                 anchors.centerIn: parent
+                width: Math.max(0, parent.width - 16)
+                horizontalAlignment: Text.AlignHCenter
+                elide: Text.ElideRight
                 text: qsTr("Manage all presets")
                 color: themePalette.onAccent
                 font.pixelSize: 14

@@ -105,6 +105,9 @@ Rectangle {
                 Text {
                     id: refreshLabel
                     anchors.centerIn: parent
+                    width: Math.max(0, parent.width - 16)
+                    horizontalAlignment: Text.AlignHCenter
+                    elide: Text.ElideRight
                     text: texts.refresh
                     color: themePalette.text
                     font.pixelSize: 13
@@ -334,6 +337,9 @@ Rectangle {
                         Text {
                             id: importLabel
                             anchors.centerIn: parent
+                            width: Math.max(0, parent.width - 16)
+                            horizontalAlignment: Text.AlignHCenter
+                            elide: Text.ElideRight
                             text: catalogController.importText
                             color: themePalette.onAccent
                             font.pixelSize: 14
@@ -369,6 +375,9 @@ Rectangle {
                 Text {
                     id: repoLabel
                     anchors.centerIn: parent
+                    width: Math.max(0, parent.width - 16)
+                    horizontalAlignment: Text.AlignHCenter
+                    elide: Text.ElideRight
                     text: texts.howToSubmit
                     color: themePalette.text
                     font.pixelSize: 13
@@ -398,6 +407,9 @@ Rectangle {
                 Text {
                     id: closeLabel
                     anchors.centerIn: parent
+                    width: Math.max(0, parent.width - 16)
+                    horizontalAlignment: Text.AlignHCenter
+                    elide: Text.ElideRight
                     text: texts.close
                     color: themePalette.text
                     font.pixelSize: 15

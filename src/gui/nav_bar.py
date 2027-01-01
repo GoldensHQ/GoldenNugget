@@ -7,7 +7,7 @@ method surface the window, the mixins and the chrome call.
 
 import time
 
-from PySide6.QtCore import QObject
+from PySide6.QtCore import QCoreApplication, QObject
 
 from src.gui.qml_support import QmlPage
 from src.gui.theme import ColorThemeManager
@@ -42,6 +42,7 @@ class NavBar(QmlPage):
         item.setProperty("title", self._title)
         item.setProperty("iconPath", self._icon_path)
         item.setProperty("backVisible", self._back_visible)
+        item.setProperty("backText", QCoreApplication.translate("Nugget", "Back"))
         item.setProperty("leadingInset", self._leading)
         item.setProperty("trailingInset", self._trailing)
         item.setProperty("selectedCategory", self._selected)
