@@ -1,19 +1,7 @@
-"""Convert legacy PosterBoard wallpapers to the iOS 27 Clownfish layout.
-
-iOS 27 builds the Depth effect only for the modern Clownfish wallpaper layout.
-Older packages ship their wallpaper folder under an arbitrary name (a
-third-party ``.tendies`` or an older Apple family such as Marble/Lavender),
-which keeps PosterKit from building the floating depth layer.
-
-The conversion renames the wallpaper folder inside every version's
-``contents`` directory to the stock ``<assetId>.Clownfish-<screen>.wallpaper``
-name and updates ``wallpaperRepresentingFileName`` in the matching
-``com.apple.posterkit.provider.contents.userInfo`` plist so the descriptor
-still points at the renamed folder. The package assets are left untouched.
-Mercury posters use a different layout and are never converted.
-
-A package counts as legacy while its wallpaper folder is not already named
-with the Clownfish family. Everything is pure file I/O.
+"""
+Posterbread converter.
+It's there because apple broke depth on all not clownfish CA wallpapers (mercury still fine)
+based on pure IO. do not change it if not needed. 
 """
 import os
 import plistlib
