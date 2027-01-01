@@ -8,7 +8,6 @@ __lazy_modules__ = (
     "src.gui.ios.catalog",
     "src.gui.ios.daemons",
     "src.gui.ios.icon_themes",
-    "src.gui.ios.passcode_theme",
     "src.gui.ios.posterboard",
     "src.gui.ios.presets",
     "src.gui.ios.settings",
@@ -63,7 +62,6 @@ from src.gui.ios.connect_placeholder import ConnectDevicePlaceholder
 from src.gui.ios.daemons import IOSDaemonsPage
 from src.gui.ios.home import IOSHomePage
 from src.gui.ios.icon_themes import IOSIconThemesPage
-from src.gui.ios.passcode_theme import IOSPasscodeThemePage
 from src.gui.ios.posterboard import IOSPosterboardPage
 from src.gui.ios.presets import IOSPresetsPage
 from src.gui.ios.settings import IOSSettingsPage
@@ -204,7 +202,7 @@ class MainWindow(QtWidgets.QMainWindow, DeviceBarMixin, SettingsMixin,
         # build the iOS-style pages stack
         # 0 = home, 1 = tweaks, 2 = posterboard, 3 = daemons, 4 = settings,
         # 5 = statusbar, 6 = apply, 7 = springboard, 8 = internal, 9 = liquidglass,
-        # 10 = icon themes, 11 = passcode themes, 12 = presets, 13 = community catalog,
+        # 10 = icon themes, 11 = reserved, 12 = presets, 13 = community catalog,
         # 14 = tweak templates, 15 = supervision
         self.ios_pages = PageStack(self)
         self.ios_pages.setStyleSheet(t("page_bg"))
@@ -243,7 +241,7 @@ class MainWindow(QtWidgets.QMainWindow, DeviceBarMixin, SettingsMixin,
         self._reserve_page("ios_internal", lambda: IOSSectionPage(self, Section.INTERNAL))
         self._reserve_page("ios_liquidglass", lambda: IOSSectionPage(self, Section.LIQUID_GLASS))
         self._reserve_page("ios_iconthemes", lambda: IOSIconThemesPage(self))
-        self._reserve_page("ios_passthemes", lambda: IOSPasscodeThemePage(self))
+        self.ios_pages.reserve_slot()
         self._reserve_page("ios_presets", lambda: IOSPresetsPage(self))
         self._reserve_page("ios_catalog", lambda: IOSCatalogPage(self))
         self._reserve_page("ios_templates", lambda: IOSTemplatesPage(self))
@@ -353,7 +351,6 @@ class MainWindow(QtWidgets.QMainWindow, DeviceBarMixin, SettingsMixin,
             8: QtCore.QCoreApplication.translate("Nugget", "Internal"),
             9: QtCore.QCoreApplication.translate("Nugget", "Liquid Glass"),
             10: QtCore.QCoreApplication.translate("Nugget", "Icon Themes"),
-            11: QCoreApplication.translate("Nugget", "Passcode Theme"),
             12: QCoreApplication.translate("Nugget", "Presets"),
             13: QCoreApplication.translate("Nugget", "Community Catalog"),
             14: QCoreApplication.translate("Nugget", "Templates"),
@@ -608,7 +605,6 @@ class MainWindow(QtWidgets.QMainWindow, DeviceBarMixin, SettingsMixin,
         """
         terminating = []
         running_workers = []
-        pt_worker = getattr(self.built_page("ios_passthemes"), "_worker", None)
         pairing_worker = getattr(
             self.built_page("ios_settings"), "_reset_pairing_thread", None)
         candidates = (
@@ -618,8 +614,6 @@ class MainWindow(QtWidgets.QMainWindow, DeviceBarMixin, SettingsMixin,
             (QCoreApplication.translate("Nugget", "data restore"),
              getattr(self, "_cache_restore_in_progress", False),
              getattr(self, "_cache_restore_thread", None)),
-            (QCoreApplication.translate("Nugget", "passcode theme write"),
-             _still_running(pt_worker), pt_worker),
             (QCoreApplication.translate("Nugget", "pairing reset"),
              _still_running(pairing_worker), pairing_worker),
         )

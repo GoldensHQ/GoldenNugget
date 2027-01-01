@@ -6,9 +6,7 @@ a raw base URL, or a direct URL to the manifest). Layout::
     gnwallpaperrepo.yaml                 repository metadata
     content/wp/<name>.tendies            wallpapers
     content/wp/<name>.gnuggetmetadata    author / wallpaper name (sidecar)
-    content/passcode/<name>.passthm      passcode keypad themes
     contents/preview/wp/<name>.<img>     wallpaper previews
-    contents/preview/passcode/<name>.<img>  passcode theme previews
 
 ``gnwallpaperrepo.yaml``::
 
@@ -19,11 +17,6 @@ a raw base URL, or a direct URL to the manifest). Layout::
     wallpapers:
       - file: content/wp/my_wallpaper.tendies
         preview: contents/preview/wp/my_wallpaper.gif
-    passcode:
-      - file: content/passcode/my_theme.passthm
-        preview: contents/preview/passcode/my_theme.png
-        name: My Theme
-        author: Someone
 
 Each wallpaper may also carry its metadata in a companion
 ``.gnuggetmetadata`` file (YAML or JSON) with ``name`` and ``author``::
@@ -34,7 +27,7 @@ Each wallpaper may also carry its metadata in a companion
 The sidecar may be ``<file>.gnuggetmetadata``, ``<stem>.gnuggetmetadata``, a
 single ``.gnuggetmetadata`` mapping file names to metadata in the same folder,
 or embedded inside the ``.tendies`` zip. For local folders the item lists may
-be omitted: ``content/wp``, ``content/passcode`` and the preview folders are
+be omitted: ``content/wp`` and the preview folders are
 scanned directly.
 
 This module is Qt-free; the GUI downloaders do the network I/O.
@@ -57,18 +50,14 @@ from src.utils.paths import app_data_dir
 MANIFEST_NAME = "gnwallpaperrepo.yaml"
 METADATA_NAME = ".gnuggetmetadata"
 WALLPAPER_EXTS = (".tendies",)
-PASSCODE_EXTS = (".passthm",)
 PREVIEW_EXTS = (".gif", ".png", ".jpg", ".jpeg", ".webp")
 
 WALLPAPER_DIR = "content/wp"
-PASSCODE_DIR = "content/passcode"
 PREVIEW_DIRS = {
     "wp": ("contents/preview/wp", "content/preview/wp"),
-    "passcode": ("contents/preview/passcode", "content/preview/passcode"),
 }
 SCAN_DIRS = {
     "wp": ("content/wp", "contents/wp"),
-    "passcode": ("content/passcode", "contents/passcode"),
 }
 
 _SOURCES_FILE = "wallpaper_sources.json"
@@ -89,7 +78,7 @@ class RepoError(ValueError):
 
 @dataclass
 class RepoEntry:
-    """One wallpaper or passcode theme declared by a repository."""
+    """One wallpaper declared by a repository."""
 
     file: str
     preview: str = ""
@@ -105,7 +94,6 @@ class RepoManifest:
     description: str = ""
     version: str = ""
     wallpapers: list[RepoEntry] = field(default_factory=list)
-    passcodes: list[RepoEntry] = field(default_factory=list)
 
 
 @dataclass
@@ -262,20 +250,12 @@ def parse_manifest(text: str) -> RepoManifest:
     if isinstance(author, list):
         author = ", ".join(str(item) for item in author)
     wallpapers = _parse_entries(data.get("wallpapers") or data.get("wp") or [])
-    passcodes = _parse_entries(
-        data.get("passcode")
-        or data.get("passcodes")
-        or data.get("passcode_themes")
-        or data.get("passthemes")
-        or []
-    )
     return RepoManifest(
         name=str(data.get("name") or data.get("title") or "").strip(),
         author=str(author).strip(),
         description=str(data.get("description") or "").strip(),
         version=str(data.get("version") or "").strip(),
         wallpapers=wallpapers,
-        passcodes=passcodes,
     )
 
 
@@ -450,14 +430,9 @@ def complete_local_manifest(manifest: RepoManifest, ref: RepoRef) -> RepoManifes
     """Fill missing entries/previews from a local folder layout."""
     if not manifest.wallpapers:
         manifest.wallpapers = _scan_local_entries(ref, "wp", WALLPAPER_EXTS)
-    if not manifest.passcodes:
-        manifest.passcodes = _scan_local_entries(ref, "passcode", PASSCODE_EXTS)
     for entry in manifest.wallpapers:
         if not entry.preview:
             entry.preview = _find_local_preview(ref, "wp", _stem(entry.file))
-    for entry in manifest.passcodes:
-        if not entry.preview:
-            entry.preview = _find_local_preview(ref, "passcode", _stem(entry.file))
     if not manifest.name:
         manifest.name = os.path.basename(ref.base.rstrip("\\/")) or "Local source"
     return manifest
@@ -485,9 +460,6 @@ def parse_remote_manifest(data: bytes, ref: RepoRef) -> RepoManifest:
     for entry in manifest.wallpapers:
         if not entry.preview:
             entry.preview = default_preview_rel("wp", entry.file)
-    for entry in manifest.passcodes:
-        if not entry.preview:
-            entry.preview = default_preview_rel("passcode", entry.file)
     if not manifest.name:
         manifest.name = urllib.parse.urlsplit(ref.base).netloc or "Remote source"
     return manifest

@@ -355,7 +355,7 @@ used to cost 0.3-0.5 s on its own:
     may not exist yet (it is replayed when the page is built) —
     `LiquidExperience._clean_home` uses it for `ios_apply.set_status_only`.
   - `_nav_right_actions` stores **callables**, never bound methods, or
-    registering the action would build PosterBoard/Templates/Passcode Theme.
+    registering the action would build PosterBoard/Templates.
     The callable must **invoke** the page method
     (`lambda: self.ios_posterboard._reset_posterboard()`): the header connects
     it straight to `LiquidButton.clicked`, so a lambda that merely *returns*
@@ -520,7 +520,7 @@ used to cost 0.3-0.5 s on its own:
 - **Classic UI is fully removed (was TEMP)** — `src/qt/mainwindow.ui` AND its
   generated `mainwindow_ui.py` are deleted; `self.ui` is
   `src/gui/app_shell.py::ShellUI`, the classic home/daemons pages are gone
-  (only `available_languages` survives under `src/gui/pages/`), and the
+  (`available_languages` lives in `src/gui/languages.py`), and the
   Settings "iOS-style Interface" switch is hidden with
   `ThemeManager.load_theme` always returning `IOS`. There is **no sidebar
   mode**: the optional `ui/show_sidebar` navigation panel, the Settings

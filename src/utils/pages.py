@@ -1,8 +1,7 @@
 """Shared page-identifier enum used by both the GUI and the backend reset flow.
 
-Historically defined in ``src/gui/pages/pages_list.py``; it moved here so the
-backend (``device_manager`` reset pass) no longer imports the GUI package.
-``src/gui/pages/pages_list.py`` re-exports both symbols for the GUI side.
+Lives here so the backend (``device_manager`` reset pass) never imports the
+GUI package.
 """
 
 from enum import Enum
@@ -19,11 +18,10 @@ class Page(Enum):
     Daemons = 7
     Posterboard = 8
     Templates = 9
-    Passcode = 10
-    RiskyTweaks = 11
-    Tweaks = 12
-    Apply = 13
-    Settings = 14
+    RiskyTweaks = 10
+    Tweaks = 11
+    Apply = 12
+    Settings = 13
 
     def getPageName(self) -> str:
         name_map = [
@@ -37,7 +35,6 @@ class Page(Enum):
             "Daemons",
             "PosterBoard",
             "Templates",
-            "Passcode",
             "Resolution Modifications",
             "Tweaks",
             "Apply",

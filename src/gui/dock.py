@@ -28,7 +28,6 @@ ENTRIES = {
     'status': ('Status Bar', 'app-indicator', 5),
     'posterboard': ('PosterBoard', 'wallpaper', 2),
     'icons': ('Icon Themes', 'brush', 10),
-    'passcode': ('Passcode Theme', 'lock', 11),
     'catalog': ('Community Catalog', 'globe', 13),
     'presets': ('Presets', 'folder', None),
     'templates': ('Templates', 'file-earmark-text', 14),

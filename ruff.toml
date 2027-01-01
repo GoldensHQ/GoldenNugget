@@ -21,7 +21,6 @@ ignore = ["E402", "E711", "E731", "E701", "E702", "E741", "F401", "F811"]
 # Hand-written re-export hubs: imported solely for their names elsewhere.
 "src/controllers/settings.py" = ["F401"]
 "src/restore/afc_media.py" = ["F401"]
-"src/gui/pages/pages_list.py" = ["F401"]
 "src/gui/widgets.py" = ["F401", "F811"]
 # Generated Qt resource module (pyside6-rcc output).
 "src/qt/resources_rc.py" = ["ALL"]

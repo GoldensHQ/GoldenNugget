@@ -26,7 +26,6 @@ from PySide6.QtWidgets import QApplication
 
 from src.devicemanagement.constants import normalize_udid
 from src.devicemanagement.device_capabilities import device_os_name
-from src.devicemanagement.passcode_support import current_passcode_theme_reason
 from src.devicemanagement.storage_info import format_device_capacity
 from src.gui.ios.feature_icons import FEATURE_ICONS
 from src.gui.liquid.controls import PAGE_BOTTOM_INSET
@@ -119,7 +118,7 @@ class HomeCardsController(QObject):
 
     The home page used to build every tile as a widget; the QML view now draws
     them and this controller owns what used to be widget state (visibility
-    from HotLoad / passcode support / status-bar toggles, the catalog badge
+    from HotLoad / status-bar toggles, the catalog badge
     caption) plus the tap actions.
     """
 
@@ -133,7 +132,6 @@ class HomeCardsController(QObject):
         ("daemons", "Daemons", "Disable system daemons", 3, 126, 0),
         ("statusbar", "Status Bar", "Customize the status bar", 5, 138, 0),
         ("icon_themes", "Icon Themes", "Themed app icons & labels", 10, 120, 9),
-        ("passcode", "Passcode Theme", "Custom keypad theme (.passthm)", 11, 126, 0),
         ("supervision", "Supervision", "MDM Tweaks for personal device", 15, 104, 0),
     )
 
@@ -156,7 +154,7 @@ class HomeCardsController(QObject):
                 "iconSize": size,
                 "offset": offset,
                 "page": index,
-                "visible": key != "supervision",
+                "visible": True,
                 "enabled": True,
                 "description": "",
             }
@@ -168,7 +166,7 @@ class HomeCardsController(QObject):
                 "caption": _tr(caption),
                 "icon": FEATURE_ICONS[title],
                 "chevronLeft": key == "mobile",
-                "visible": True,
+                "visible": key != "supervision",
                 "enabled": True,
                 "minHeight": 0,
             }
@@ -518,8 +516,6 @@ class IOSHomePage(QmlPage):
             self._cards_controller, "daemons", "tile")
         self.statusbar_card = _HomeCardHandle(
             self._cards_controller, "statusbar", "tile")
-        self.passcode_theme_card = _HomeCardHandle(
-            self._cards_controller, "passcode", "tile")
         self.supervision_card = _HomeCardHandle(
             self._cards_controller, "supervision", "tile")
         self.catalog_card = _HomeCardHandle(
@@ -657,7 +653,6 @@ class IOSHomePage(QmlPage):
         self.support_panel.title.setText(QCoreApplication.translate("SupportPanel", "Developers"))
         self._cards_controller.retranslate()
         self._apply_catalog_badge(self._catalog_updates)
-        self.update_passcode_support()
         self.refresh_preset_widget()
         if self._update_available is not None:
             self.set_update_available(self._update_available)
@@ -667,7 +662,6 @@ class IOSHomePage(QmlPage):
         self.item.setProperty("restoreVisible", True)
         self.catalog_card.setMinimumHeight(58)
         self.mobile_row.show()
-        self.update_passcode_support()
 
     def set_top_inset(self, px: int) -> None:
         self.item.setProperty("topInset", self.CONTENT_TOP_MARGIN + max(0, int(px)) - 6)
@@ -676,7 +670,6 @@ class IOSHomePage(QmlPage):
         self._c = ColorThemeManager.instance().colors
         self.apply_theme()
         self.cards_grid._retheme()
-        self.update_passcode_support()
 
     def _show_update_info(self):
         from src.gui.dialogs.update_dialog import UpdateDialog
@@ -690,27 +683,6 @@ class IOSHomePage(QmlPage):
         self.item.setProperty(
             "updateText",
             _tr("Outdated version") if available else _tr("Up to date!"))
-
-    def update_passcode_support(self):
-        reason = current_passcode_theme_reason(self.window.device_manager)
-        supported = not reason
-        controller = self._cards_controller
-        controller.set_tile_enabled("passcode", supported)
-        controller.set_tile_visible("passcode", supported)
-        controller.set_tile_visible("supervision", not supported)
-        controller.set_row_visible("supervision", supported)
-        controller.set_tile_description("passcode", reason or "")
-        if reason:
-            message = ("Your version is not supported"
-                       if self.window.device_manager.get_current_device_udid()
-                       else "Connect an iPhone")
-            controller.set_tile_caption(
-                "passcode", QCoreApplication.translate("Nugget", message))
-        else:
-            controller.set_tile_caption(
-                "passcode",
-                QCoreApplication.translate("Nugget", "Custom keypad theme (.passthm)"))
-        self.cards_grid.reflow()
 
     def set_statusbar_visible(self, visible: bool):
         self.statusbar_card.setVisible(visible)
@@ -883,7 +855,6 @@ class IOSHomePage(QmlPage):
             pass
         self._device_name_text = manager.get_current_device_name() if connected else ""
         self._device_software_text = software_text if connected else ""
-        self.update_passcode_support()
         self.device_details.setVisible(bool(udid))
         self.device_details.update_info()
         self.device_details._update_selection_counts()

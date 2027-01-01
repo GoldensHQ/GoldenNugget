@@ -429,11 +429,6 @@ class DeviceBarMixin(_WindowBase):
         if dock is not None and hasattr(dock,'set_hidden_features'):
             dock.set_hidden_features(hidden)
         self.ios_home.set_statusbar_visible(not statusbar_hidden)
-        self.ios_home.update_passcode_support()
-        from src.devicemanagement.passcode_support import current_passcode_theme_reason
-        reason = current_passcode_theme_reason(self.device_manager)
-        if reason and self.ios_pages.currentIndex() == 11:
-            self.show_ios_page(0)
 
 
     def _maybe_show_mobile_promo(self):
@@ -1003,13 +998,6 @@ class NavigationMixin(_WindowBase):
             # Index 6 is the former Apply page; its UI lives in the bottom card.
             self.open_apply_card()
             return
-        if index == 11:
-            from src.devicemanagement.passcode_support import (
-                current_passcode_theme_reason,
-            )
-            if current_passcode_theme_reason(self.device_manager):
-                self.ios_home.update_passcode_support()
-                return
         self.content_stack.setCurrentIndex(0)
         self.set_ios_page(index)
 

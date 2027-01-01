@@ -285,8 +285,7 @@ module-level callback that drives the autosave) with concrete generators:
 - `NullifyFileTweak` — writes a zero-byte file (plist nuking).
 - Special generators live outside `tweak_classes.py`: `StatusBarTweak`
   (`status_bar/`), `PosterboardTweak` + `TemplatesTweak`
-  (`posterboard/`). (There is **no** `PasscodeThemeTweak` — that class does
-  not exist; only parked Qt-Designer chrome remains.)
+  (`posterboard/`).
 
 `Daemons` is an `AdvancedPlistTweak` over the `Daemon` enum's bundle IDs
 (`src/tweaks/daemons_tweak.py`); the class itself is enum-agnostic — the UI

@@ -8,7 +8,6 @@ FEATURE_ICONS = {
     "Mobile": ":/icon/features/goldennugget-mobile.png",
     "Status Bar": ":/icon/features/status-bar.png",
     "Icon Themes": ":/icon/features/icon-themes.png",
-    "Passcode Theme": ":/icon/features/passcode-theme.png",
     "Community Catalog": ":/icon/features/community-catalog.png",
     "Supervision": ":/icon/lock.svg",
 }
@@ -20,7 +19,6 @@ FEATURE_PAGE_ICONS = {
     3: FEATURE_ICONS["Daemons"],
     5: FEATURE_ICONS["Status Bar"],
     10: FEATURE_ICONS["Icon Themes"],
-    11: FEATURE_ICONS["Passcode Theme"],
     13: FEATURE_ICONS["Community Catalog"],
     15: FEATURE_ICONS["Supervision"],
     16: FEATURE_ICONS["Mobile"],

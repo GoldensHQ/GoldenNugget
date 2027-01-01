@@ -3,7 +3,7 @@
 from PySide6.QtCore import Property, QCoreApplication, QObject, Signal, Slot
 
 from src.gui.ios.feature_icons import FEATURE_ICONS
-from src.gui.pages.pages_list import Page, get_resettable_pages
+from src.utils.pages import Page, get_resettable_pages
 from src.gui.qml_support import QmlPage
 from src.gui.theme.theme_manager import connect_visible_theme
 

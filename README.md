@@ -121,7 +121,6 @@ with GoldenNugget's rules, previews it on a virtual iPhone and submits it to the
 - Liquid Glass 
 - Disable Daemons
 - Icon Themes: custom Home Screen icons and labels as WebClips, plus downloadable icon packs
-- Passcode Themes: custom passcode keypads from `.passthm` packages, written over USB/Wi-Fi with [AirLift] (no reboot) 
 </details>
 
 ## Screenshots
@@ -148,7 +147,6 @@ with GoldenNugget's rules, previews it on a virtual iPhone and submits it to the
 <tr>
 <td><img src="docs/screenshots/liquidglass.png" alt="Liquid Glass" width="320"></td>
 <td><img src="docs/screenshots/icon-themes.png" alt="Icon Themes" width="320"></td>
-<td><img src="docs/screenshots/passcode-themes.png" alt="Passcode Themes" width="320"></td>
 </tr>
 </table>
 
@@ -227,7 +225,6 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for contributions and [FORKING.md](FORKIN
 - Translations crowdsourced using [gNugget-i18n repository][i18n]
 - [Prognosticate-X] for [Status Bar research][sbr] on iOS 27
 - [LeminLimez] for creating Nugget.
-- [0xjonhnnydev] for [AirLift]
 - [LEGACY] Old translations were crowdsourced using [Nugget POEditor][POEditorJoin]. Thank you everyone who assisted in the translation effort!
 - [PosterRestore][PosterRestoreDiscord] for their help with PosterBoard
   - Special thanks to [dootskyre][dootskyreX], [Middo][MiddoX], [dulark][dularkGitHub], forcequitOS, and pingubow for their work on nugget. It would not have been possible without them!
@@ -296,5 +293,4 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for contributions and [FORKING.md](FORKIN
 [0xjonhnnydev]: https://github.com/0xjohnnydev
 [awesomenull]: https://github.com/awesomenull-dev
 [kik4311]: https://github.com/kik4311
-[AirLift]: https://github.com/0xjohnnydev/airlift
 [mobile]: https://github.com/GoldensHQ/GoldenNugget-mobile

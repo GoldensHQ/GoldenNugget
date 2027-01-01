@@ -23,7 +23,7 @@ class Translator:
     def system_locale_code(self) -> str:
         """Best matching app-locale code for the OS language (e.g. 'ru',
         'es_MX', 'zh_CN'); falls back to 'en'."""
-        from src.gui.pages.main.settings import available_languages
+        from src.gui.languages import available_languages
         codes = set(available_languages.values())
         sys_locale = QLocale.system()
         name = sys_locale.name()  # e.g. "ru_RU", "es_MX", "zh_CN"

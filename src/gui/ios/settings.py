@@ -37,7 +37,7 @@ from src.gui.ios.settings_model import (
     SettingsRow,
 )
 from src.gui.ios.settings_qml import SettingsController, SettingsListView
-from src.gui.pages.main.settings import available_languages
+from src.gui.languages import available_languages
 from src.gui.thread_workers.apply_worker import ResetPairingThread
 from src.tweaks.tweaks import TweakID, tweaks
 
@@ -570,7 +570,7 @@ class IOSSettingsPage(SettingsListView):
             return
         thread = ResetPairingThread(self.window.device_manager)
         # Hold the thread on this page like the other workers (ApplyThread,
-        # RefreshDevicesThread, RestoreCacheThread, PasscodeThemeWriteThread):
+        # RefreshDevicesThread, RestoreCacheThread):
         # a bare local reference lets the Python wrapper be garbage-collected
         # while the native thread is still running, which Qt reports as
         # "QThread: Destroyed while thread '' is still running" and aborts.
