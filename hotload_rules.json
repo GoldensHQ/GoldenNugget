@@ -55,8 +55,8 @@
     {
       "action": "badNews",
       "reason": "Example rule (inert): update GoldenNugget before continuing.",
-      "max_app_version": "9.7.1",
-      "disabled": false
+      "app_versions": ["10.2"],
+      "disabled": true
     }
   ]
 }
