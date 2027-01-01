@@ -1588,6 +1588,8 @@ class ApplyMixin(_WindowBase):
             self.worker_thread.progress.connect(self.update_label)
             self.worker_thread.operation_stage.connect(self.ios_apply.set_stage)
             self.worker_thread.operation_stage.connect(self.ios_home.progress_card.set_stage)
+            self.worker_thread.afc_progress.connect(self.ios_apply.progress_card.set_afc_progress)
+            self.worker_thread.afc_progress.connect(self.ios_home.progress_card.set_afc_progress)
             self.worker_thread.alert.connect(self.alert_message)
             self.worker_thread.request_text.connect(self.on_password_request)
             self.worker_thread.choice_prompt.connect(self.on_choice_prompt)

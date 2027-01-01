@@ -71,6 +71,46 @@ Rectangle {
         RowLayout {
             Layout.fillWidth: true
             spacing: 8
+            visible: restoreController.state.afcVisible
+
+            Rectangle {
+                Layout.fillWidth: true
+                Layout.preferredHeight: 8
+                radius: 4
+                color: themePalette.border
+                clip: true
+
+                Rectangle {
+                    id: afcPill
+                    anchors.top: parent.top
+                    anchors.bottom: parent.bottom
+                    width: restoreController.state.afcProgress < 0
+                           ? parent.width * 0.34 : parent.width * restoreController.state.afcProgress / 100
+                    x: {
+                        if (restoreController.state.afcProgress >= 0)
+                            return 0
+                        const p = 1.0 - Math.abs(2.0 * restoreController.state.afcPulseValue - 1.0)
+                        const eased = p * p * (3.0 - 2.0 * p)
+                        return (parent.width - width) * eased
+                    }
+                    radius: 4
+                    color: themePalette.error
+                }
+            }
+
+            Text {
+                Layout.preferredWidth: 64
+                horizontalAlignment: Text.AlignRight
+                text: restoreController.state.afcPercentText
+                color: themePalette.text
+                font.pixelSize: restoreController.state.compact ? 17 : 15
+                font.weight: Font.DemiBold
+            }
+        }
+
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 8
             visible: !restoreController.state.compact
 
             Repeater {

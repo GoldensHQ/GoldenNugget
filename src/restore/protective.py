@@ -50,7 +50,7 @@ from simpleidevice.backup2 import BackupEvent, Command
 from simpleidevice.exceptions import NotEnoughDiskSpaceError
 from simpleidevice.lockdown import LockdownClient
 
-from src.devicemanagement.progress_status import BackupStatus
+from src.devicemanagement.progress_status import AfcProgress, BackupStatus
 from src.exceptions.device_errors import is_backup_not_ready_error, is_connection_error
 from src.exceptions.nugget_exception import (
     BackupDiskSpaceError,
@@ -1108,7 +1108,7 @@ async def perform_protective_backup(
             pct = (100.0 * done_files / total_files) if total_files > 0 else 100.0
         pct = max(0.0, min(100.0, pct))
         progress_callback(BackupStatus(label, "photos"))
-        progress_callback(pct)
+        progress_callback(AfcProgress(pct))
 
     def _on_afc_progress(done_files: int, total_files: int,
                          done_bytes: int, total_bytes: int) -> None:

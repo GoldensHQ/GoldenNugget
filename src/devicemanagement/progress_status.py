@@ -21,3 +21,12 @@ class OperationStatus(str):
 
 class BackupStatus(OperationStatus):
     pass
+
+
+class AfcProgress(float):
+    """Numeric progress from the AFC photo/video channel (0..100)."""
+
+    def __new__(cls, value):
+        instance = super().__new__(cls, value)
+        instance.percent = float(value)
+        return instance

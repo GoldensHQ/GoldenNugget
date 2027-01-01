@@ -631,6 +631,12 @@ class DeviceManager:
             callback(stage, category)
 
     def progress_callback(self, progress):
+        from src.devicemanagement.progress_status import AfcProgress
+        if isinstance(progress, AfcProgress):
+            callback = getattr(self, "afc_progress_callback", None)
+            if callback is not None:
+                callback(progress.percent)
+            return
         if self.update_label == None:
             return
         if isinstance(progress, str):

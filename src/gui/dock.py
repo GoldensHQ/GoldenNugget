@@ -5,7 +5,6 @@ object owns the fixed entry order, hidden-feature gating, popups and navigation,
 and keeps the small method surface the window and experience call.
 """
 
-import json
 import sys
 from pathlib import Path
 
@@ -272,34 +271,17 @@ class DockController(QmlPage):
         self._show_popup(_tr("More"), items)
 
     def open_presets(self) -> None:
-        if self._popup_visible and self._panel == 'presets':
-            self.hide_popup()
-            return
-        self._panel = 'presets'
-        try:
-            icons = json.loads(
-                self.window.settings.value('liquid/preset_icons', '{}'))
-        except (ValueError, TypeError):
-            icons = {}
-        names = self.window.preset_manager.list_presets()
-        items = []
-        if not names:
-            items.append({
-                "label": _tr("Save a preset to keep a configuration here."),
-                "icon": "", "prefix": "", "action": None,
-            })
-        for name in names:
-            items.append({
-                "label": name,
-                "icon": "",
-                "prefix": icons.get(name, '📁') + '  ',
-                "action": ("preset", name),
-            })
-        items.append({
-            "label": _tr("Manage all presets →"),
-            "icon": "", "prefix": "", "action": ("manage", None),
-        })
-        self._show_popup(_tr("Your presets"), items)
+        self.hide_popup()
+        menu = getattr(self, "_presets_menu", None)
+        if menu is None:
+            from src.gui.ios.presets_menu import PresetsMenuCard
+            menu = PresetsMenuCard(
+                self.window, self,
+                engine=self.window.ios_pages.qml_engine())
+            self._presets_menu = menu
+        menu.refresh()
+        self.bottom_card.show_content(
+            _tr("Presets"), menu.item, destroy_on_close=False)
 
     @Slot(int)
     def _activate_popup_entry(self, index: int) -> None:

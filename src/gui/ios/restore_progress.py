@@ -59,6 +59,10 @@ class _RestoreController(QObject):
             "status": "",
             "percentText": _tr("Waiting…"),
             "progress": -1,
+            "afcProgress": -1,
+            "afcVisible": False,
+            "afcPercentText": "",
+            "afcPulseValue": 0.0,
             "phaseValue": 0.0,
             "eta": "",
             "timeVisible": False,
@@ -162,15 +166,41 @@ class RestoreProgressCard(QmlPage):
 
     def _animate_pulse(self):
         self._phase_value = (self._phase_value + 0.025) % 1.0
-        self._controller.update(phaseValue=self._phase_value)
+        self._controller.update(
+            phaseValue=self._phase_value,
+            afcPulseValue=self._phase_value,
+        )
 
     def _set_progress(self, value, text):
         self._controller.update(progress=int(value), percentText=text)
-        if value < 0:
+        self._update_pulse()
+
+    def _update_pulse(self):
+        state = self._controller.state
+        pulsing = (state["progress"] < 0
+                   or (state["afcVisible"] and state["afcProgress"] < 0))
+        if pulsing:
             if not self._pulse.isActive():
                 self._pulse.start()
         else:
             self._pulse.stop()
+
+    def _set_afc_progress(self, value, text=None):
+        if value is None or value < 0:
+            percent = -1
+            label = text if text is not None else self._tr("Waiting…")
+        else:
+            percent = max(0, min(100, int(round(value))))
+            label = text if text is not None else f"{percent}%"
+        self._controller.update(
+            afcProgress=percent,
+            afcVisible=True,
+            afcPercentText=label,
+        )
+        self._update_pulse()
+
+    def set_afc_progress(self, value):
+        return self._set_afc_progress(value)
 
     def start(self, protective, finalization=True, device_model=""):
         self._device_model = device_model
@@ -193,6 +223,9 @@ class RestoreProgressCard(QmlPage):
             status=self._tr("Waiting for the operation to start."),
             eta="",
             timeVisible=False,
+            afcProgress=-1,
+            afcVisible=False,
+            afcPercentText="",
         )
         self._eta_text = ""
         self._retheme()
@@ -232,7 +265,16 @@ class RestoreProgressCard(QmlPage):
             self._flush_status()
             self._status_timer.stop()
             self._pending_status = ""
-            self._set_progress(-1, self._tr("Waiting…"))
+            if stage not in {"backup", "media"}:
+                self._controller.update(
+                    afcProgress=-1,
+                    afcVisible=False,
+                    afcPercentText="",
+                )
+            # The media stage is the AFC push: keep the protective bar at its
+            # completed value instead of pulsing it as a new active progress.
+            if stage != "media":
+                self._set_progress(-1, self._tr("Waiting…"))
         self._stage, self._category = stage, category
         self._seen.add(stage)
         if category in {"restart", "waiting", "authentication"}:
@@ -251,7 +293,11 @@ class RestoreProgressCard(QmlPage):
                 self._category = ""
                 self._refresh_stage()
             percent = max(0, min(100, round(float(match.group(1)))))
-            self._set_progress(percent, f"{percent}%")
+            if (self._stage == "media" or self._category == "afc"
+                    or "over AFC" in text):
+                self._set_afc_progress(percent)
+            else:
+                self._set_progress(percent, f"{percent}%")
         lines = text.splitlines()
         eta = next((line for line in lines if "Time Left:" in line), "")
         if eta or match or not self._eta_text:

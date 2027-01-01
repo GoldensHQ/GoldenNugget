@@ -49,7 +49,10 @@ Item {
     ShaderEffectSource {
         id: backdrop
         anchors.fill: parent
-        visible: provider.active
+        // Hidden: the MultiEffect draws this texture through the rounded
+        // mask. Showing it too painted a square blurred rectangle under the
+        // rounded corners of every glass panel (the dock).
+        visible: false
         live: true
         recursive: true
         sourceItem: provider.source

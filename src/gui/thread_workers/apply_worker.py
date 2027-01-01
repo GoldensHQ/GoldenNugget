@@ -56,6 +56,7 @@ def set_sudo_pwd(pwd: Optional[str]):
 
 class ApplyThread(PromptRelayMixin, QThread):
     progress = Signal(str)
+    afc_progress = Signal(float)
     operation_stage = Signal(str, str)
     alert = Signal(object)  # ApplyAlertMessage or None for sudo prompt
     finished_with_result = Signal(bool, str)  # success, error_message
@@ -172,6 +173,7 @@ class ApplyThread(PromptRelayMixin, QThread):
         pause_token = current_pause_control.set(self.pause_control)
         find_my_token = current_find_my_wait.set(self.find_my_wait)
         self.manager.operation_stage_callback = self.operation_stage.emit
+        self.manager.afc_progress_callback = self.afc_progress.emit
         try:
             if self.reset_pages is None:
                 return self.manager.apply_changes(self.update_label, self.alert_window,
@@ -181,6 +183,7 @@ class ApplyThread(PromptRelayMixin, QThread):
                                              self.prompt_password)
         finally:
             self.manager.operation_stage_callback = None
+            self.manager.afc_progress_callback = None
             self.pause_control.finish()
             current_pause_control.reset(pause_token)
             self.find_my_wait.finish()
