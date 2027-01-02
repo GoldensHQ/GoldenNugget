@@ -1,4 +1,4 @@
-"""``Nugget preset`` — create, load and manage tweak presets."""
+"""six seven"""
 
 import argparse
 import sys
@@ -48,7 +48,8 @@ def add_parser(subp):
     p.set_defaults(func=_run_list)
 
     p = sub.add_parser("show", help="Show a preset's metadata")
-    p.add_argument("name")
+    p.add_argument("name", nargs="?", default=None,
+                   help="preset name (default: choose interactively)")
     p.set_defaults(func=_run_show)
 
     p = sub.add_parser("save", help="Save the current tweak state as a preset")
@@ -59,13 +60,15 @@ def add_parser(subp):
     p.set_defaults(func=_run_save)
 
     p = sub.add_parser("load", help="Load a preset into the tweak state")
-    p.add_argument("name")
+    p.add_argument("name", nargs="?", default=None,
+                   help="preset name (default: choose interactively)")
     p.add_argument("--no-save", action="store_true",
                    help="don't persist the loaded state to AutoSave")
     p.set_defaults(func=_run_load)
 
     p = sub.add_parser("delete", help="Delete a preset")
-    p.add_argument("name")
+    p.add_argument("name", nargs="?", default=None,
+                   help="preset name (default: choose interactively)")
     p.set_defaults(func=_run_delete)
 
     p = sub.add_parser("export", help="Export a preset in YAML or merged form")
@@ -85,6 +88,19 @@ def add_parser(subp):
     return parser
 
 
+def _pick_name(pm, name):
+    """Use ``name`` or ask the user to pick one of the saved presets."""
+    if name:
+        return name
+    from src.cli.prompt import choose
+    names = [meta.get("name") for meta in pm.list_presets_with_metadata()
+             if meta.get("name")]
+    if not names:
+        print("No presets saved.", file=sys.stderr)
+        return None
+    return choose("Pick a preset:", names)
+
+
 def _run_list(args):
     pm = _pm()
     presets = pm.list_presets_with_metadata()
@@ -102,12 +118,15 @@ def _run_list(args):
 
 def _run_show(args):
     pm = _pm()
-    meta = pm.get_preset_metadata(args.name)
-    if meta is None:
-        print(f"ERROR: preset '{args.name}' not found.", file=sys.stderr)
+    name = _pick_name(pm, args.name)
+    if not name:
         return 1
-    set_result(dict(name=args.name, metadata=meta))
-    print(f"name:        {args.name}")
+    meta = pm.get_preset_metadata(name)
+    if meta is None:
+        print(f"ERROR: preset '{name}' not found.", file=sys.stderr)
+        return 1
+    set_result(dict(name=name, metadata=meta))
+    print(f"name:        {name}")
     print(f"description: {meta.get('description', '')}")
     print(f"device:      {meta.get('device_model', 'Unknown')} "
           f"iOS {meta.get('ios_version', 'Unknown')}")
@@ -143,6 +162,10 @@ def _run_load(args):
     settings = bootstrap()
     load_core_tweaks()
     pm = _pm()
+    name = _pick_name(pm, args.name)
+    if not name:
+        return 1
+    args.name = name
 
     hidden = pm.preset_hidden_feature_names(args.name, HotLoad(settings))
     if hidden:
@@ -161,12 +184,20 @@ def _run_load(args):
 
 
 def _run_delete(args):
+    from src.cli import prompt as cli_prompt
     pm = _pm()
-    if not pm.delete_preset(args.name):
-        print(f"ERROR: preset '{args.name}' not found.", file=sys.stderr)
+    name = _pick_name(pm, args.name)
+    if not name:
         return 1
-    print(f"Deleted preset '{args.name}'.")
-    set_result(dict(name=args.name, deleted=True))
+    if not cli_prompt.confirm(f"Delete preset '{name}'?", default=False):
+        print("Cancelled.", file=sys.stderr)
+        set_result(dict(name=name, deleted=False, cancelled=True))
+        return 1
+    if not pm.delete_preset(name):
+        print(f"ERROR: preset '{name}' not found.", file=sys.stderr)
+        return 1
+    print(f"Deleted preset '{name}'.")
+    set_result(dict(name=name, deleted=True))
     return 0
 
 

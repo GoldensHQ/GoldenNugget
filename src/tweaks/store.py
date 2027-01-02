@@ -1,4 +1,7 @@
-"""Tweak state ownership and subscriptions, independent of Qt."""
+"""
+tweak store.
+It's there because tweak state and change notifications must work with or without Qt.
+"""
 import logging
 import weakref
 from collections.abc import Mapping
@@ -8,7 +11,6 @@ log = logging.getLogger("GoldenNugget.tweaks")
 
 
 def selection_store(owner, default):
-    """Resolve explicit headless/service state, retaining the legacy GUI default."""
     selected = getattr(owner, "tweak_store", None)
     return selected if isinstance(selected, Mapping) else default
 
@@ -22,8 +24,9 @@ class ChangeBus:
 
     def subscribe(self, callback):
         token = object()
-        reference = weakref.WeakMethod(callback) if getattr(callback, "__func__", None) is not None and getattr(callback, "__self__", None) is not None else lambda: callback
-        self._listeners[token] = reference
+        # weak refs for methods; plain callables stay alive through the closure
+        bound = getattr(callback, "__func__", None) is not None and getattr(callback, "__self__", None) is not None
+        self._listeners[token] = weakref.WeakMethod(callback) if bound else lambda: callback
         return lambda: self._listeners.pop(token, None)
 
     def notify(self):
@@ -63,7 +66,6 @@ class ChangeBus:
 
 
 class TweakStore(dict):
-    """Dict-compatible migration boundary; instances own independent observers."""
     def __init__(self, *args, changes=None, **kwargs):
         super().__init__()
         self.changes = changes if changes is not None else ChangeBus()
@@ -78,7 +80,7 @@ class TweakStore(dict):
             self[key] = value
 
     def commit(self, candidates):
-        """Publish prepared states without replacing identities held by widgets."""
+        # publish states without replacing widget-held identities
         prepared = [(self[key], dict(candidate.__dict__)) for key, candidate in candidates.items()]
         for target, values in prepared:
             target.__dict__.update(values)

@@ -32,10 +32,6 @@ def run(args) -> int:
     devices = [device for device in dm.devices if not args.udid or device.udid == args.udid]
     set_result({'devices': [{key: getattr(device, key, None) for key in fields} for device in devices]})
 
-    if not getattr(dm, "devices", None):
-        print("No devices connected.")
-        return 1
-
     if args.udid:
         for i, device in enumerate(dm.devices):
             if getattr(device, "udid", None) == args.udid:
@@ -51,6 +47,9 @@ def run(args) -> int:
                 return 0
         print(f"ERROR: device {args.udid} not found.", file=sys.stderr)
         return 1
+    if not getattr(dm, "devices", None):
+        print("No devices connected.")
+        return 0
 
     print(f"Connected devices ({len(dm.devices)}):")
     for i, device in enumerate(dm.devices):

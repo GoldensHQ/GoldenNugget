@@ -1,6 +1,9 @@
-import os
-import uuid
-import zipfile
+"""
+tendie file.
+It's there because a .tendies archive is a zip with descriptors/containers inside and the rest
+of the code only needs its counts and extracted files. 
+"""
+import os, uuid, zipfile
 
 
 class TendieFile:
@@ -10,8 +13,8 @@ class TendieFile:
     is_container: bool
     unsafe_container: bool
     loaded: bool
-    auto_convert: bool  # pyright: ignore[reportRedeclaration] (re-annotated in __init__: bool | None)
-    legacy_families: list  # pyright: ignore[reportRedeclaration] (list[str | ...], filled in __init__)
+    auto_convert: bool  # pyright: ignore[reportRedeclaration]
+    legacy_families: list  # pyright: ignore[reportRedeclaration]
 
     def __init__(self, path: str):
         self.path = path
@@ -20,16 +23,11 @@ class TendieFile:
         self.is_container = False
         self.unsafe_container = False
         self.loaded = False
-        # Set on import: the user answered the "convert or install as is" prompt
-        # for a legacy (pre-iOS 27) package. None means the prompt never ran
-        # (iOS 26, or nothing legacy inside) and the apply path decides.
+        # user's answer to "convert or install as is"; None means the prompt never ran
         self.auto_convert: "bool | None" = None
-        # Legacy (pre-iOS 27) wallpaper families found in the archive, detected
-        # once on import so the tendies card can show the Convert switch without
-        # re-reading the zip. Empty means the package needs no conversion.
+        # legacy families found on import so the card can show the Convert switch
         self.legacy_families: "list[str]" = []
 
-        # read the contents
         with zipfile.ZipFile(path, mode="r") as archive:
             from src.controllers.archive_safety import checked_members
             checked_members(archive)
@@ -38,7 +36,6 @@ class TendieFile:
                     continue
                 if "container" in option.lower():
                     self.is_container = True
-                    # check for the unsafe file that requires prb reset
                     if "PBFPosterExtensionDataStoreSQLiteDatabase.sqlite3" in option:
                         self.unsafe_container = True
                 if "descriptor/" in option.lower():
@@ -54,8 +51,7 @@ class TendieFile:
         zip_output = os.path.join(output_dir, str(uuid.uuid4()))
         os.makedirs(zip_output)
         with zipfile.ZipFile(self.path, 'r') as zip_ref:
-            # Re-check at extract time: the archive could have been swapped on
-            # disk between the import check and this call.
+            # re-check at extract time, the archive could be swapped on disk
             from src.controllers.archive_safety import checked_members
             checked_members(zip_ref)
             zip_ref.extractall(zip_output)

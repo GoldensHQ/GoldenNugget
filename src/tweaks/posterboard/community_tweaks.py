@@ -1,50 +1,17 @@
-"""Community tweaks: switchable tweaks declared in a .batter template.
-
-A template with ``"format_version": "3"`` may carry a ``tweaks`` list in its
-config.json. Each entry shows up as a switch (optionally with a slider, text
-box or choice) and, when on, writes plist keys or whole files to absolute
-device paths, the same places GoldenNugget's own tweaks write to:
-
-    {
-      "id": "hide-dock",
-      "label": "Hide Dock",
-      "description": "Removes the Dock background.",
-      "default": false,
-      "min_version": "26.0",
-      "control": {"type": "slider", "min": 0, "max": 1, "step": 0.1, "default": 0.5},
-      "writes": [
-        {"type": "plist", "path": "/var/Managed Preferences/mobile/com.apple.springboard.plist",
-         "values": {"SBDockAlpha": "$value"}}
-      ],
-      "writes_off": []
-    }
-
-Write types: ``plist`` merges ``values`` into the plist at ``path`` together
-with GoldenNugget's own keys for that file (built-in tweaks win a clash),
-``file`` writes ``source`` (a file in the archive, relative to config.json)
-and ``empty`` writes an empty file (an empty plist for ``.plist`` paths: a
-zero-byte plist can send iOS 26.2+ into a boot loop). A string value of exactly ``"$value"`` is
-replaced with the control's value. ``writes_off`` is applied while the switch
-is off, so a tweak can put a key back.
-
-Paths must map to a backup domain the restore pipeline knows
-(src/restore/path_mapping.py); nothing else can be written.
 """
-import json
-import os
-import plistlib
-import posixpath
-import re
+community tweaks.
+It's there because format 3 templates can carry a `tweaks` list that writes plist keys or whole
+files to the device. paths must map to a known backup domain.
+"""
+import json, os, plistlib, posixpath, re
 from dataclasses import dataclass, field
 from typing import Any, Optional
 
 from src.restore.path_mapping import split_path_into_domain
 from src.utils.i18n import QT_TRANSLATE_NOOP, QCoreApplication
 
-MAX_TWEAKS = 64
-MAX_WRITES = 32
-MAX_SOURCE_BYTES = 4 * 1024 * 1024
-MAX_TOTAL_SOURCE_BYTES = 16 * 1024 * 1024
+MAX_TWEAKS, MAX_WRITES = 64, 32
+MAX_SOURCE_BYTES, MAX_TOTAL_SOURCE_BYTES = 4 * 1024 * 1024, 16 * 1024 * 1024
 ID_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
 VALUE_TOKEN = "$value"
 WRITE_TYPES = ("plist", "file", "empty")
@@ -54,7 +21,7 @@ MANAGED_PREFIX = "/var/Managed Preferences/"
 SYSTEM_PREFIXES = ("/var/db/", "/var/root/", "/var/preferences/", "/var/MobileDevice/", "/var/containers/")
 RISK_LOW, RISK_MEDIUM, RISK_HIGH = 1, 2, 3
 
-# Files GoldenNugget itself must own, or that would break pairing or setup.
+# files GoldenNugget itself must own, or that would break pairing or setup
 BLOCKED_PREFIXES = (
     "/var/root/Library/Lockdown/",
     "/var/mobile/Library/Preferences/com.apple.purplebuddy.plist",
@@ -72,7 +39,6 @@ def _fail(text: str):
 
 
 def check_path(path) -> str:
-    """Return ``path`` if a community tweak may write it."""
     if not isinstance(path, str) or not path.startswith("/var/"):
         _fail(QT_TRANSLATE_NOOP("CommunityTweaks", "Paths must be absolute and start with /var/."))
     if posixpath.normpath(path) != path or "\0" in path or path.endswith("/"):
@@ -105,9 +71,7 @@ def _substitute(value, replacement):
         return {key: _substitute(item, replacement) for key, item in value.items()}
     if isinstance(value, list):
         return [_substitute(item, replacement) for item in value]
-    if value == VALUE_TOKEN:
-        return replacement
-    return value
+    return replacement if value == VALUE_TOKEN else value
 
 
 @dataclass
@@ -131,18 +95,18 @@ class Control:
     choices: list = field(default_factory=list)   # (label, value)
 
     def clamp(self, value):
-        """A stored or typed value made safe for this control."""
         if self.type == "slider":
             if isinstance(value, bool) or not isinstance(value, (int, float)):
                 return self.default
             value = min(max(value, self.min), self.max)
-            return int(value) if all(isinstance(item, int) and not isinstance(item, bool)
-                                     for item in (self.min, self.max, self.step)) else float(value)
+            if all(isinstance(item, int) and not isinstance(item, bool)
+                   for item in (self.min, self.max, self.step)):
+                return int(value)
+            return float(value)
         if self.type == "text":
             return value[:self.max_length] if isinstance(value, str) else self.default
         if self.type == "choice":
-            values = [choice[1] for choice in self.choices]
-            return value if value in values else self.default
+            return value if value in [choice[1] for choice in self.choices] else self.default
         return value
 
 
@@ -171,13 +135,12 @@ class CommunityTweak:
         return True
 
     def active_writes(self) -> list:
-        """Writes for the current switch state, with ``$value`` filled in."""
         writes = self.writes if self.enabled else self.writes_off
         if self.control is None:
             return writes
         value = self.control.clamp(self.value)
-        return [Write(write.type, write.path, _substitute(write.values, value), write.source,
-                      write.data, write.owner) for write in writes]
+        return [Write(w.type, w.path, _substitute(w.values, value), w.source, w.data, w.owner)
+                for w in writes]
 
     def paths(self) -> list:
         return sorted({write.path for write in self.writes + self.writes_off})
@@ -229,7 +192,6 @@ def parse_control(raw) -> Optional[Control]:
                           step=_number(raw, "step", 1))
         if control.min >= control.max or control.step <= 0:
             _fail(QT_TRANSLATE_NOOP("CommunityTweaks", "A slider needs min below max and a positive step."))
-        control.default = control.min
         control.default = control.clamp(_number(raw, "default", control.min))
         return control
     if kind == "text":
@@ -269,11 +231,12 @@ def parse_write(raw, read_source) -> Write:
         _check_plist_value(values)
         write.values = values
     elif write.type == "empty" and write.path.endswith(".plist"):
+        # a zero-byte plist can send iOS 26.2+ into a boot loop
         write.data = plistlib.dumps({})
     elif write.type == "file":
         source = raw.get("source")
-        if not isinstance(source, str) or not source or posixpath.normpath(source) != source \
-                or source.startswith(("/", "../")) or source == "..":
+        if (not isinstance(source, str) or not source or posixpath.normpath(source) != source
+                or source.startswith(("/", "../")) or source == ".."):
             _fail(QT_TRANSLATE_NOOP("CommunityTweaks", "A file write needs a source inside the template."))
         write.source = source
         write.data = read_source(source)
@@ -281,9 +244,6 @@ def parse_write(raw, read_source) -> Write:
 
 
 def parse_tweaks(raw_list, read_source) -> list:
-    """Validate a config.json ``tweaks`` list.
-
-    ``read_source(relative_path) -> bytes`` reads a file from the template."""
     if not isinstance(raw_list, list) or len(raw_list) > MAX_TWEAKS:
         _fail(QT_TRANSLATE_NOOP("CommunityTweaks", "tweaks must be a list of at most 64 tweaks."))
     result, seen = [], set()
@@ -298,8 +258,8 @@ def parse_tweaks(raw_list, read_source) -> list:
         if not isinstance(default, bool):
             _fail(QT_TRANSLATE_NOOP("CommunityTweaks", "default must be true or false."))
         writes, writes_off = raw.get("writes"), raw.get("writes_off", [])
-        if not isinstance(writes, list) or not writes or not isinstance(writes_off, list) \
-                or len(writes) + len(writes_off) > MAX_WRITES:
+        if (not isinstance(writes, list) or not writes or not isinstance(writes_off, list)
+                or len(writes) + len(writes_off) > MAX_WRITES):
             _fail(QT_TRANSLATE_NOOP("CommunityTweaks", "A tweak needs between 1 and 32 writes."))
         tweak = CommunityTweak(
             id=tweak_id, label=_text(raw, "label", 80, True),
@@ -314,12 +274,12 @@ def parse_tweaks(raw_list, read_source) -> list:
     return result
 
 
-def collect(tweak_lists, version=None) -> tuple:
-    """Merge every active write into (plists, files).
+def _conflict(path, first, second):
+    raise CommunityTweakError(QCoreApplication.translate(
+        "CommunityTweaks", "{0} and {1} both replace {2}.").format(first, second, path))
 
-    ``plists`` maps a path to the merged keys; ``files`` maps a path to
-    (bytes, owner). Two templates writing different whole contents to one
-    file, or a plist and a whole file on one path, is an error."""
+
+def collect(tweak_lists, version=None) -> tuple:
     plists, files, owners, origins = {}, {}, {}, {}
     for name, tweak_list in tweak_lists:
         for tweak in tweak_list:
@@ -340,32 +300,15 @@ def collect(tweak_lists, version=None) -> tuple:
     return {path: (values, owners[path]) for path, values in plists.items()}, files
 
 
-def _conflict(path, first, second):
-    raise CommunityTweakError(QCoreApplication.translate(
-        "CommunityTweaks", "{0} and {1} both replace {2}.").format(first, second, path))
-
-
-
 def active(tweak_lists, version=None) -> list:
-    """[(template name, tweak, writes)] for every tweak that writes something
-    on this apply: switched on, or switched off with ``writes_off``."""
-    result = []
-    for name, tweak_list in tweak_lists:
-        for tweak in tweak_list:
-            if tweak.supports(version):
-                writes = tweak.active_writes()
-                if writes:
-                    result.append((name, tweak, writes))
-    return result
+    return [(name, tweak, writes)
+            for name, tweak_list in tweak_lists
+            for tweak in tweak_list if tweak.supports(version)
+            for writes in [tweak.active_writes()] if writes]
 
 
 def write_risk(write) -> int:
-    """How much a single write can hurt.
-
-    Managed Preferences are an overlay GoldenNugget rewrites on every apply,
-    so keys there are the same kind of change as a built-in tweak. Anywhere
-    else the whole file is replaced, losing whatever the iPhone kept in it,
-    and the system folders hold files iOS needs to boot and pair."""
+    # managed preferences are an overlay we rewrite anyway; other whole files lose what was there
     if write.path.startswith(SYSTEM_PREFIXES):
         return RISK_HIGH
     if write.type != "plist" or not write.path.startswith(MANAGED_PREFIX):
@@ -373,15 +316,12 @@ def write_risk(write) -> int:
     return RISK_LOW
 
 
-# --- what the last apply wrote, for reset --------------------------------
-
 def _record_path(udid) -> str:
     from src.restore.lastapply import lastapply_path
     return lastapply_path(udid) + ".community"
 
 
 def write_record(udid, plists: dict, files: dict):
-    """Remember the paths (and plist keys) community tweaks just wrote."""
     if not udid:
         return
     record = {"schema": 1, "plists": {path: sorted(values) for path, (values, _owner) in plists.items()},
@@ -409,13 +349,14 @@ def load_record(udid) -> dict:
             record = json.load(stream)
     except (OSError, ValueError):
         return {}
-    if not isinstance(record, dict) or record.get("schema") != 1 \
-            or not isinstance(record.get("plists"), dict) or not isinstance(record.get("files"), list):
+    if (not isinstance(record, dict) or record.get("schema") != 1
+            or not isinstance(record.get("plists"), dict) or not isinstance(record.get("files"), list)):
         return {}
-    plists = {path: keys for path, keys in record["plists"].items()
-              if isinstance(path, str) and isinstance(keys, list)}
-    files = [path for path in record["files"] if isinstance(path, str)]
-    return {"plists": plists, "files": files}
+    return {
+        "plists": {path: keys for path, keys in record["plists"].items()
+                   if isinstance(path, str) and isinstance(keys, list)},
+        "files": [path for path in record["files"] if isinstance(path, str)],
+    }
 
 
 def clear_record(udid):
@@ -426,11 +367,7 @@ def clear_record(udid):
 
 
 def reset_plan(record: dict) -> tuple:
-    """(paths to empty, paths that cannot be reset) for a stored record.
-
-    Managed Preferences files are emptied, as the built-in resets do. Any
-    other file was replaced whole, and GoldenNugget kept no copy of what was
-    there before, so it is only reported."""
+    # managed preferences can be emptied; whole files have no copy to restore
     to_empty, leftover = [], []
     for path in sorted(record.get("plists", {})):
         (to_empty if path.startswith(MANAGED_PREFIX) else leftover).append(path)

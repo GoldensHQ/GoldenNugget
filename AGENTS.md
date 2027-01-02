@@ -131,7 +131,7 @@ Replacements (all under `src/utils/`, all Qt-free):
   chosen before the rename keeps its existing tree.
   GUI code must not use Qt `QStandardPaths` for app paths — route caches
   through `cache_dir()`, user data through `app_data_dir()`. Every Qt bootstrap
-  (`main_app.py`, `apply_wallpaper.py`, `restore_cache.py`) instead pins
+  (`main_app.py`, `src/cli/apply_wallpaper.py`, `src/cli/restore_cache.py`) instead pins
   `QCoreApplication.setApplicationName(APP_NAME)` with an empty
   `organizationName()`, so Qt's own `QStandardPaths::CacheLocation` /
   `AppDataLocation` (and the `qmlcache` + `qtpipelinecache-*` Qt writes there)
@@ -760,7 +760,7 @@ from `src.utils.paths`):
 - **Storage location is configurable** — Settings → Backup →
   "Backup/Cache Location" (`backup_storage_dir` in the `Settings("settings")`
   QSettings store; env override `GOLDENNUGGET_BACKUP_DIR` for headless tools
-  like `restore_cache.py`). `src/restore/storage.py` is the single source of
+  like `src/cli/restore_cache.py`). `src/restore/storage.py` is the single source of
   truth: `cache_base()` (backup_cache), `protective_base()` (live backup
   runs), `posterboard_dir()` and `legacy_backups_dir()` all derive from the
   same root so a small system drive (e.g. a 28 GB `C:`) can be relieved by
@@ -768,7 +768,7 @@ from `src.utils.paths`):
   only if the root does not already end in a brand name, see
   `src.utils.paths.brand_dir`). Unset → `<app data>/{backup_cache,protective,
 PosterBoard,Backups}`. The recovery tools (`apply_worker.py`,
-  `restore_cache.py`) also search the pre-rename `GoldenNugget` trees as a
+  `src/cli/restore_cache.py`) also search the pre-rename `GoldenNugget` trees as a
   read-only fallback (recovery of caches that were never migrated).
 - **EXPERIMENTAL, ON BY DEFAULT** — the cache engages unless the user turns
   off "Use Fast Backup Cache (Experimental)" in Settings
@@ -811,7 +811,7 @@ PosterBoard,Backups}`. The recovery tools (`apply_worker.py`,
     keeps the media rows in the manifest when the store is unverified, so the
     restore fails loudly on a missing payload instead of losing the library.
   - Phase 5 and `apply_worker` push whatever store exists (that is the rescue
-    path and `restore_cache.py` relies on it), but raise instead of reporting
+    path and `src/cli/restore_cache.py` relies on it), but raise instead of reporting
     success when the store is missing/empty or any file failed to land.
   - `_pull_one` writes through `<file>.part` + `os.replace()` and validates the
     result against `st_size`: a premature EOF used to leave a truncated file
@@ -857,7 +857,7 @@ PosterBoard,Backups}`. The recovery tools (`apply_worker.py`,
   all — it is disposable, and a copy could spill onto another volume and
   OSError with ENOSPC); the retained run IS that pruned backup.
   (`make_protective_working_copy` still exists for the manual restore tools
-  `restore_cache.py` / `apply_worker.py`, which never touch the master.)
+  `src/cli/restore_cache.py` / `apply_worker.py`, which never touch the master.)
 - Freshness is tracked **per part**, not per cache:
   - `CACHE_REFRESH_SECS` (default 1800s) — how long the master stays
     usable without a device session.
@@ -884,7 +884,7 @@ PosterBoard,Backups}`. The recovery tools (`apply_worker.py`,
   pull side uses) and transfers only missing or size-mismatched files. A
   device that cannot list its media tree falls back to pushing everything —
   never to skipping. The explicit recovery restores ("Restore Data From
-  Backup" / `restore_cache.py`) pass `diff=False`: there the store's copy
+  Backup" / `src/cli/restore_cache.py`) pass `diff=False`: there the store's copy
   must win over whatever the device holds, even at the same size.
 - Per-phase timings are logged by `_restore_ios27` ("Phase timing — …"),
   because without them the dominant cost of an apply was invisible — which is

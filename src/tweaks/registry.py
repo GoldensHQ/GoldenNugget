@@ -1,9 +1,7 @@
-"""Single source of truth for the plist-based tweaks.
-
-Every tweak's definition (id, section, title, plist location, key, default
-value, UI kind) lives here exactly once. ``tweak_loader`` builds the runtime
-instances from these specs and the iOS tweaks page renders its rows from
-them — adding a tweak means adding one entry here.
+"""
+tweak registry.
+It's there because every plist tweak is defined once here and the loader, pages and presets
+all build from these specs.
 """
 import asyncio
 from dataclasses import dataclass
@@ -16,10 +14,7 @@ from src.utils.i18n import QT_TRANSLATE_NOOP
 from .basic_plist_locations import FileLocation
 from .preference_validation import valid_bundle_identifier
 from .tweak_classes import (
-    BasicPlistTweak,
-    HandoffPreferenceTweak,
-    SettingsBooleanTweak,
-    SettingsTextTweak,
+    BasicPlistTweak, HandoffPreferenceTweak, SettingsBooleanTweak, SettingsTextTweak,
     TriStateBooleanPlistTweak,
 )
 from .tweak_classes import experimental_domain_boolean as _experimental_domain_boolean
@@ -38,19 +33,15 @@ class Kind(Enum):
     POSTER_ARCHIVE = "poster_archive"
     WALLPAPER = "wallpaper"
     POSTER_FLAG = "poster_flag"
-    SWITCH = "switch"   # boolean toggle
-    TEXT = "text"       # free-form text value
-    NUMBER = "number"   # numeric value
+    SWITCH = "switch"
+    TEXT = "text"
+    NUMBER = "number"
 
 
-# Feature (page) key each registry Section belongs to. Feeds HotLoad's
-# FEATURE_TWEAKS so every registry tweak automatically joins its feature;
-# the Sidebar uses the same keys to know which page owns a section.
+# page key each section belongs to; feeds hotload FEATURE_TWEAKS and the sidebar
 SECTION_FEATURES: dict[Section, str] = {
-    Section.POSTERBOARD: "PosterBoard",
-    Section.LIQUID_GLASS: "Liquid Glass",
-    Section.SPRINGBOARD: "Springboard",
-    Section.INTERNAL: "Internal",
+    Section.POSTERBOARD: "PosterBoard", Section.LIQUID_GLASS: "Liquid Glass",
+    Section.SPRINGBOARD: "Springboard", Section.INTERNAL: "Internal",
     Section.SUPERVISION: "Supervision",
 }
 
@@ -62,12 +53,12 @@ class TweakSpec:
     title: str
     location: FileLocation
     key: str
-    value: any = True          # value written when the tweak is enabled
+    value: any = True
     kind: Kind = Kind.SWITCH
-    min_value: float = 0       # NUMBER kind only
-    max_value: float = 999     # NUMBER kind only
+    min_value: float = 0
+    max_value: float = 999
     reset_value: Optional[float] = None
-    step: float = 1.0          # NUMBER kind only; not integral = decimal input
+    step: float = 1.0
     min_version: Optional[str] = None
     max_version: Optional[str] = None
     iphone_only: bool = False
@@ -79,22 +70,20 @@ class TweakSpec:
     requires_always_on: bool = False
     bundle_identifier: bool = False
     unavailable_reason: Optional[str] = None
-    factory: Optional[Callable[[], object]] = None  # overrides BasicPlistTweak
-    description: Optional[str] = None  # detailed "what it does" tooltip
+    factory: Optional[Callable[[], object]] = None
+    description: Optional[str] = None
     experimental: bool = False
     warning: Optional[str] = None
     requires: tuple[TweakID, ...] = ()
     exclusive_with: Optional[TweakID] = None
-    disabled: bool = False  # True = tweak is cut off: never loaded, never applied, never rendered
+    disabled: bool = False
     supported_models: tuple[str, ...] = ()
     requires_apple_intelligence: bool = False
 
 
 def _t(id_: TweakID, section: Section, title: str, location: FileLocation,
        key: str, description: str = "", **kwargs) -> TweakSpec:
-    # QT_TRANSLATE_NOOP marks the title for pyside6-lupdate; the actual
-    # translation happens at render time (translators are not installed yet
-    # when this module is imported).
+    # QT_TRANSLATE_NOOP marks strings for pyside6-lupdate; translation runs at render time
     return TweakSpec(id=id_, section=section,
                      title=QT_TRANSLATE_NOOP("Nugget", title),
                      description=QT_TRANSLATE_NOOP("Nugget", description) if description else None,
@@ -103,27 +92,24 @@ def _t(id_: TweakID, section: Section, title: str, location: FileLocation,
 
 def _watchos_compatibility():
     from .tweak_classes import AdvancedPlistTweak
-    return AdvancedPlistTweak(
-        FileLocation.nanoregistry,
-        keyValues={
-            "IOS_PAIRING_EOL_MIN_PAIRING_COMPATIBILITY_VERSION_CHIPIDS": "",
-            "maxPairingCompatibilityVersion": 37,
-            "lastRestoreIdentifier": "CD97EEB8-BCD2-486B-BC13-C384E6B916C4",  # not sure if this is needed
-            "minPairingCompatibilityVersionWithChipID": 1,
-            "lastRestoreIdentifier_state": 0,
-            "AdvertisingIdentifierSeed": "85E70251-1960-4DA0-A321-B68AC118FAB5",  # this prolly isn't needed either
-            "minPairingCompatibilityVersion": 1
-        })
+    return AdvancedPlistTweak(FileLocation.nanoregistry, keyValues={
+        "IOS_PAIRING_EOL_MIN_PAIRING_COMPATIBILITY_VERSION_CHIPIDS": "",
+        "maxPairingCompatibilityVersion": 37,
+        "lastRestoreIdentifier": "CD97EEB8-BCD2-486B-BC13-C384E6B916C4",
+        "minPairingCompatibilityVersionWithChipID": 1,
+        "lastRestoreIdentifier_state": 0,
+        "AdvertisingIdentifierSeed": "85E70251-1960-4DA0-A321-B68AC118FAB5",
+        "minPairingCompatibilityVersion": 1,
+    })
 
 
 def _sb_experiment(member, title, on_value, off_value, description, **kwargs):
     from .tweak_classes import ExperimentalBooleanPlistTweak
-    return _t(member, Section.SPRINGBOARD, title,
-              FileLocation.springboard, member.name, value=on_value,
+    return _t(member, Section.SPRINGBOARD, title, FileLocation.springboard, member.name,
+              value=on_value,
               factory=lambda: ExperimentalBooleanPlistTweak(
                   FileLocation.springboard, member.name, on_value, off_value),
-              description=description,
-              min_version="26.1", experimental=True, **kwargs)
+              description=description, min_version="26.1", experimental=True, **kwargs)
 
 
 def _resettable_number(member, value):
@@ -139,16 +125,10 @@ def _bundle_preference(member):
 def _usol(member: TweakID, title: str, kind: Kind = Kind.SWITCH, value=True, *,
           min_value: float = 0, max_value: float = 999, step: float = 1.0,
           description: str = "") -> TweakSpec:
-    """UISolarium* debug / stacked-icon-motion tweak (.GlobalPreferences, iOS 27).
-
-    The plist key is derived from the TweakID name (``UISolarium`` + name), so
-    the enum member and the written key can never drift apart.
-    """
-    return _t(member, Section.LIQUID_GLASS, title, GP,
-              "UISolarium" + member.name,
+    # the plist key is derived from the enum name so they can never drift apart
+    return _t(member, Section.LIQUID_GLASS, title, GP, "UISolarium" + member.name,
               description=description, kind=kind, value=value,
-              min_value=min_value, max_value=max_value, step=step,
-              min_version="27.0")
+              min_value=min_value, max_value=max_value, step=step, min_version="27.0")
 
 
 def _reversible_bool(location, key, *, integer_value=False):
@@ -163,8 +143,6 @@ def _siri_ai(action):
     from .siri_ai import SiriAITweak
     return SiriAITweak(action)
 
-
-# --- Candidate preference tweaks used by opt-in catalog entries ---
 
 class DuoLimitedResizingApp(BasicPlistTweak):
     def __init__(self):
@@ -190,28 +168,24 @@ class DuoLimitedResizingApp(BasicPlistTweak):
 class NestedNumericPreference(BasicPlistTweak):
     def __init__(self, location, key, child, value, minimum, maximum, *, integral=False):
         super().__init__(location, key, value=value)
-        self.child = child
-        self.minimum = minimum
-        self.maximum = maximum
-        self.integral = integral
+        self.child, self.minimum, self.maximum, self.integral = child, minimum, maximum, integral
 
-    def set_value(self, value, toggle_enabled=True):
+    def _check(self, value):
         if isinstance(value, bool) or not isinstance(value, (int, float)):
             raise ValueError('This preference requires a number.')
         if not self.minimum <= value <= self.maximum or self.integral and int(value) != value:
             raise ValueError('The preference value is outside its allowed range.')
-        super().set_value(int(value) if self.integral else float(value), toggle_enabled)
+        return int(value) if self.integral else float(value)
+
+    def set_value(self, value, toggle_enabled=True):
+        super().set_value(self._check(value), toggle_enabled)
 
     def apply_tweak(self, other_tweaks):
         if self.enabled:
-            if isinstance(self.value, bool) or not isinstance(self.value, (int, float)):
-                raise ValueError('This preference requires a number.')
-            if not self.minimum <= self.value <= self.maximum or self.integral and int(self.value) != self.value:
-                raise ValueError('The preference value is outside its allowed range.')
             target = other_tweaks.setdefault(self.file_location, {}).setdefault(self.key, {})
             if not isinstance(target, dict):
                 raise ValueError('The destination preference must be a dictionary.')
-            target[self.child] = int(self.value) if self.integral else float(self.value)
+            target[self.child] = self._check(self.value)
         return other_tweaks
 
 
@@ -222,9 +196,9 @@ class DiagnosticTrackerDates(BasicPlistTweak):
     def apply_tweak(self, other_tweaks):
         if self.enabled:
             tracker = other_tweaks.setdefault(self.file_location, {}).setdefault(self.key, {})
-            activity = tracker.setdefault('XPCActivity', {})
-            activity.update(EarliestExpirationDate=datetime(4001, 1, 1),
-                            XPCActivityScheduledDate=datetime(4001, 1, 1, 2))
+            tracker.setdefault('XPCActivity', {}).update(
+                EarliestExpirationDate=datetime(4001, 1, 1),
+                XPCActivityScheduledDate=datetime(4001, 1, 1, 2))
         return other_tweaks
 
 
@@ -243,8 +217,8 @@ class InstalledAppSuggestionsBlacklist(BasicPlistTweak):
         if not udid:
             raise ValueError('Select a connected device before collecting its apps.')
         from simpleidevice.services.installation_proxy import InstallationProxyService
-
         from src.devicemanagement.session import lockdown_session
+
         async def fetch():
             async with lockdown_session(udid) as lockdown:
                 async with InstallationProxyService(lockdown=lockdown) as service:
@@ -252,7 +226,8 @@ class InstalledAppSuggestionsBlacklist(BasicPlistTweak):
         apps = await asyncio.wait_for(fetch(), timeout=30)
         if not isinstance(apps, dict):
             raise ValueError('Could not read the selected device’s installed apps.')
-        bundle_ids = sorted({key for key in apps if isinstance(key, str) and key and not any(char.isspace() for char in key)})
+        bundle_ids = sorted({key for key in apps if isinstance(key, str) and key
+                             and not any(char.isspace() for char in key)})
         if not bundle_ids:
             raise ValueError('No app bundle IDs were returned; the suggestions list was not written.')
         self._bundle_ids = bundle_ids
@@ -289,67 +264,42 @@ class MailSearchTaskBaseDate(BasicPlistTweak):
         return other_tweaks
 
 
-# --- Catalog factory helpers ---
-
 def _duo_limited_resizing():
     return DuoLimitedResizingApp()
 
 
 def _keyboard_image_caching():
-    from .tweak_classes import TriStateBooleanPlistTweak
-
     return TriStateBooleanPlistTweak(
-        FileLocation.keyboardSettingsHomeDomain,
-        "KeyboardCachingDisabled",
-        on_value=False,
-    )
+        FileLocation.keyboardSettingsHomeDomain, "KeyboardCachingDisabled", on_value=False)
 
 
 def _system_setting(location, key, requested):
-    from .tweak_classes import TriStateBooleanPlistTweak
-
     return TriStateBooleanPlistTweak(location, key, on_value=requested)
 
 
 def _glass_legibility():
     from .tweak_classes import GlassLegibilityTweak
-
     return GlassLegibilityTweak()
 
 
 def _uikit_animation_scale():
     from .tweak_classes import UIKitAnimationScaleTweak
-
     return UIKitAnimationScaleTweak()
 
 
 def _tri_state_boolean(location, key):
-    from .tweak_classes import TriStateBooleanPlistTweak
-
     return TriStateBooleanPlistTweak(location, key)
 
 
 def _candidate_headphone_limit():
     return NestedNumericPreference(
-        FileLocation.celestialPreferencesHomeDomain,
-        "volumeLimits",
-        "Headphone",
-        1.0,
-        0.0,
-        1.0,
-    )
+        FileLocation.celestialPreferencesHomeDomain, "volumeLimits", "Headphone", 1.0, 0.0, 1.0)
 
 
 def _candidate_watchdog_timeout():
     return NestedNumericPreference(
-        FileLocation.springboardPreferencesHomeDomain,
-        "FBLaunchWatchdogExceptions",
-        "com.apple.Spotlight",
-        60,
-        1,
-        600,
-        integral=True,
-    )
+        FileLocation.springboardPreferencesHomeDomain, "FBLaunchWatchdogExceptions",
+        "com.apple.Spotlight", 60, 1, 600, integral=True)
 
 
 def _candidate_tracker_dates():
@@ -383,33 +333,14 @@ def _research_swiftui_global_default(member, key, title, description):
         member, key, title, description, _UNVERIFIED_GLOBAL_WARNING)
 
 
-def _research_swiftui_unverified_global_default(
-    member, key, title, description, warning
-):
-    # Same spec as _research_swiftui_global_default, but the caller supplies
-    # the warning text (an unverified reader claim instead of the fixed one).
-    from .tweak_classes import TriStateBooleanPlistTweak
-
-    return _t(
-        member,
-        Section.INTERNAL,
-        title,
-        FileLocation.globalPreferencesHomeDomain,
-        key,
-        value=None,
-        min_version="27.2",
-        experimental=True,
-        description=description,
-        warning=warning,
-        factory=lambda: TriStateBooleanPlistTweak(
-            FileLocation.globalPreferencesHomeDomain, key
-        ),
-    )
+def _research_swiftui_unverified_global_default(member, key, title, description, warning):
+    return _t(member, Section.INTERNAL, title, FileLocation.globalPreferencesHomeDomain, key,
+              value=None, min_version="27.2", experimental=True,
+              description=description, warning=warning,
+              factory=lambda: TriStateBooleanPlistTweak(FileLocation.globalPreferencesHomeDomain, key))
 
 
 def _research_swiftui_suite_default(member, key, title, description):
-    from .tweak_classes import TriStateBooleanPlistTweak
-
     warning = (
         "The reader uses the com.apple.SwiftUI defaults suite. GoldenNugget "
         "stages this key in the matching HomeDomain preference file; actual "
@@ -418,21 +349,11 @@ def _research_swiftui_suite_default(member, key, title, description):
         "may alter visual behavior. Not Used omits a future write but does not "
         "remove a prior override."
     )
-    return _t(
-        member,
-        Section.INTERNAL,
-        title,
-        FileLocation.swiftuiPreferencesHomeDomain,
-        key,
-        value=None,
-        min_version="27.2",
-        experimental=True,
-        description=description,
-        warning=warning,
-        factory=lambda: TriStateBooleanPlistTweak(
-            FileLocation.swiftuiPreferencesHomeDomain, key
-        ),
-    )
+    return _t(member, Section.INTERNAL, title, FileLocation.swiftuiPreferencesHomeDomain, key,
+              value=None, min_version="27.2", experimental=True,
+              description=description, warning=warning,
+              factory=lambda: TriStateBooleanPlistTweak(FileLocation.swiftuiPreferencesHomeDomain, key))
+
 
 SPECS: tuple[TweakSpec, ...] = (
     _t(TweakID.PosterKitOverrides, Section.POSTERBOARD, 'PosterKit Wallpaper Settings',

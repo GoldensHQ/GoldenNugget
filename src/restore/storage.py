@@ -43,6 +43,17 @@ def _configured_root() -> Path:
         str(app_data_dir()))
 
 
+def is_custom_backup_dir() -> bool:
+    """True when a non-default backup location is configured."""
+    if os.environ.get(_ENV_OVERRIDE, "").strip():
+        return True
+    try:
+        from src.controllers.settings import Settings
+        return bool(str(Settings("settings").value(_SETTING_KEY, "", type=str)).strip())
+    except Exception:
+        return False
+
+
 def cache_base() -> Path:
     """Root of the protective backup cache (master, media store, restore views)."""
     return _configured_root() / "backup_cache"

@@ -1,6 +1,9 @@
-import logging
-import math
-import re
+"""
+posterboard device overrides.
+It's there because some posterKit plist fields can be changed on an existing wallpaper archive;
+the values are written only on the staged copy, never on the device archive directly.
+"""
+import logging, math, re
 from pathlib import Path
 
 from src.tweaks.tweak_classes import Tweak
@@ -10,7 +13,7 @@ from .clock_material import set_clock_material
 from .clock_opacity import set_clock_opacity
 from .preference_controls import CLOCK_FONT_IDENTIFIERS, number_limits
 
-# Defaults only seed the controls; a field is written only when selected.
+# defaults only seed the controls; a field is written only when selected
 OPTIONS = (
     ("Clock", "clockOpacity", "Clock Opacity (Experimental)", 1.0),
     ("Clock", "titleContentStyle.frostLevel", "Clock Frost Level (Experimental)", 0.75),
@@ -48,12 +51,9 @@ OPTIONS = (
     ("Home Screen", "customizationConfiguration._iconUserInterfaceStyleVariant", "Icon Style Variant", "light"),
     *(("Home Screen", "customizationConfiguration._tintColorStyle." + key, title, value)
       for key, title, value in (
-          ("_alpha", "Icon Tint Alpha", 1.0),
-          ("_hue", "Icon Tint Hue", 0.5063131313131314),
-          ("_luminance", "Icon Tint Luminance", 0.5),
-          ("_luminanceValue", "Icon Tint Luminance Value", 0.375),
-          ("_saturation", "Icon Tint Saturation", 1.0),
-      )),
+          ("_alpha", "Icon Tint Alpha", 1.0), ("_hue", "Icon Tint Hue", 0.5063131313131314),
+          ("_luminance", "Icon Tint Luminance", 0.5), ("_luminanceValue", "Icon Tint Luminance Value", 0.375),
+          ("_saturation", "Icon Tint Saturation", 1.0))),
 )
 
 
@@ -72,22 +72,22 @@ class PosterKitOverrides(Tweak):
             if key not in allowed or (type(value) is not type(allowed[key])
                     and not (type(allowed[key]) is float and type(value) is int)):
                 raise ValueError(f"Invalid PosterKit setting: {key}")
-            if key=='Clock:timeFontConfiguration.timeFontIdentifier' and value not in CLOCK_FONT_IDENTIFIERS:
+            if key == 'Clock:timeFontConfiguration.timeFontIdentifier' and value not in CLOCK_FONT_IDENTIFIERS:
                 raise ValueError('Choose a clock font identifier from the available candidates, not a runtime symbol.')
-            if type(value) in (int,float):
-                lower,upper,_=number_limits(key.split(':',1)[1],allowed[key])
-                if not math.isfinite(value) or not lower<=value<=upper:
+            if type(value) in (int, float):
+                lower, upper, _ = number_limits(key.split(':', 1)[1], allowed[key])
+                if not math.isfinite(value) or not lower <= value <= upper:
                     raise ValueError(f'PosterKit value outside allowed editor range: {key}')
             if key == "Clock:timeNumberingSystem" and (not value.strip() or value == "$null"):
                 raise ValueError("Enter a numbering-system identifier, or uncheck Use for Clock Numbering System.")
         records, matched = [], set()
+        marker = "Library/Application Support/PRBPosterExtensionDataStore/"
         for group, suffix in FILES.items():
             requested = {tuple(key.split(":", 1)[1].split(".")): (key, value)
                          for key, value in self.value.items() if key.startswith(group + ":")}
             if not requested:
                 continue
             for file in Path(root).rglob("*.plist"):
-                marker = "Library/Application Support/PRBPosterExtensionDataStore/"
                 relative = file.relative_to(root).as_posix()
                 filename = suffix.rsplit("/", 1)[-1]
                 archive_path = (r"/configurations/[^/]+/versions/[^/]+/"
@@ -102,9 +102,7 @@ class PosterKitOverrides(Tweak):
                 material = {path[1]: (key, value) for path, (key, value) in requested.items()
                             if path[0] == "titleContentStyle"}
                 for path, (key, value) in requested.items():
-                    if path == ("clockOpacity",):
-                        continue
-                    if path not in available:
+                    if path == ("clockOpacity",) or path not in available:
                         continue
                     old = available[path]
                     if type(old) in (int, float) and type(value) in (int, float):

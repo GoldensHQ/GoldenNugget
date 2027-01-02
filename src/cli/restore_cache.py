@@ -24,13 +24,14 @@ It does the same thing GoldenNugget does internally for a restore:
      back over AFC, then skip-setup + reboot like Phase 5.
 
 Usage:
-    python3 restore_cache.py                 # restore for the first connected device
-    python3 restore_cache.py --udid UDID     # restore for a specific device
-    python3 restore_cache.py --source live   # use the newest live backup run
-    python3 restore_cache.py --source cache  # use only the cache master
-    python3 restore_cache.py --password XXXX # backup password (encrypted caches)
-    python3 restore_cache.py --cache-root /path  # override cache base (debug)
-    python3 restore_cache.py --timeout 20    # minutes to wait for unlock
+    python3 -m src.cli.restore_cache                 # restore for the first connected device
+    python3 -m src.cli.restore_cache --udid UDID     # restore for a specific device
+    python3 -m src.cli.restore_cache --source live   # use the newest live backup run
+    python3 -m src.cli.restore_cache --source cache  # use only the cache master
+    python3 -m src.cli.restore_cache --password XXXX # backup password (encrypted caches)
+    python3 -m src.cli.restore_cache --cache-root /path  # override cache base (debug)
+    python3 -m src.cli.restore_cache --timeout 20    # minutes to wait for unlock
+blah blah blah who tf needs long ahh desc
 """
 
 import argparse
@@ -39,7 +40,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-PROJECT_ROOT = Path(__file__).resolve().parent
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
@@ -421,8 +422,7 @@ async def run(args) -> int:
                 pass  # A reboot can terminate the connection before close.
 
 
-def main(argv: list = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
+def _add_arguments(parser):
     parser.add_argument("--udid", help="device UDID (default: auto-detect)")
     parser.add_argument("--source", choices=("auto", "cache", "live"),
                         default="auto",
@@ -436,8 +436,22 @@ def main(argv: list = None) -> int:
                         help="do not apply skip-setup panes after restoring (Phase 5)")
     parser.add_argument("--no-reboot", action="store_true",
                         help="do not reboot the device after restoring (Phase 5)")
-    argv = list(sys.argv[1:] if argv is None else argv)
-    args = parser.parse_args(argv)
+    return parser
+
+
+def add_parser(subp, name="restore-cache", help=None):
+    parser = subp.add_parser(
+        name,
+        help=help or "Restore a protective backup to the device",
+        description="Restore a protective backup (cache master or live run) "
+                    "to the device.",
+    )
+    _add_arguments(parser)
+    parser.set_defaults(func=_run)
+    return parser
+
+
+def _run(args) -> int:
     # Bootstraps Qt the same way the GUI does so QStandardPaths resolves
     # AppDataLocation/CacheLocation to the gnugget folder (and Qt's own caches
     # never recreate the legacy GoldenNugget tree).
@@ -456,6 +470,13 @@ def main(argv: list = None) -> int:
     except KeyboardInterrupt:
         print("\nInterrupted.")
         return 130
+
+
+def main(argv: list = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    _add_arguments(parser)
+    args = parser.parse_args(list(sys.argv[1:] if argv is None else argv))
+    return _run(args)
 
 
 if __name__ == "__main__":

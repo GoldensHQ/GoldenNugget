@@ -1,3 +1,5 @@
+# im gonna to separate this file into modules soon (holly spaghetti)
+# probably gonna happen in one of next commits
 # PEP 810: defer operation-only dependencies (Python 3.15+).
 __lazy_modules__ = (
     "multiprocessing",
@@ -48,6 +50,7 @@ if _register_user_signal is not None:
 # and the app looks empty. Force the Schannel TLS backend before any Qt
 # import so the OpenSSL backend is never loaded; also silence loader hard
 # errors as a belt-and-suspenders for dev machines.
+# not sure this is useful because of simpleidevice changes
 if sys.platform == 'win32':
     os.environ['QT_TLS_BACKEND'] = 'schannel'
     import ctypes

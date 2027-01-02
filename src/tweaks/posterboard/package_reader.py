@@ -1,7 +1,9 @@
-"""Indexed archive resources with bounded extraction and validated destinations."""
-import fnmatch
-import os
-import re
+"""
+package reader.
+It's there because template resources are indexed in the zip and must be extracted with
+bounded checks and safe destinations.
+"""
+import fnmatch, os, re
 from bisect import bisect_left
 from pathlib import Path
 from shutil import copyfileobj

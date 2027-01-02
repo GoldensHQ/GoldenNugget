@@ -23,7 +23,7 @@ from src.exceptions.nugget_exception import NuggetException
 
 # Canonical list of setup panes to mark as skipped. This is the single source of
 # truth for every skip-setup path:
-#   - the standalone CLI (skip_setup.py)
+#   - the standalone CLI (src/cli/skip_setup.py)
 #   - the iOS 27 Phase-4 sweep (skip_all_setup27 below)
 #   - the iOS 26 cloud-config path (device_manager.add_skip_setup)
 # It is the union of the curated iOS 27 list and the older iOS 26 list so no pane

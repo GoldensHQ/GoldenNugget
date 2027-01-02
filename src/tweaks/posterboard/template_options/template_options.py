@@ -1,11 +1,8 @@
-"""Template option model (Qt-free).
-
-The option classes hold *data* and know how to apply it to a template
-container. Everything that renders them (QML rows, file pickers, colour
-dialogs) lives in ``src.gui.ios.templates`` so presets, the CLI and the apply
-path never need a GUI toolkit.
 """
-
+template option model (Qt-free).
+It's there because the option classes hold data and know how to apply it to a template container;
+rendering lives in src.gui.ios.templates.
+"""
 from enum import Enum
 from typing import Optional
 
@@ -30,17 +27,13 @@ class TemplateOption:
         self.type = OptionType[data['type']]
         self.label = data['label']
         if self.type == OptionType.picker:
-            # picker should not have files
             self.files = []
         else:
             self.files = data['files']
             if not isinstance(self.files, list) or any(
                     not isinstance(name, str) or not safe_member(name) for name in self.files):
                 raise ValueError('Unsafe template file paths')
-        if 'associated_preview' in data:
-            self.associated_preview = data['associated_preview']
-        else:
-            self.associated_preview = None
+        self.associated_preview = data.get('associated_preview')
 
     def apply(self, container_path: str):
         raise NotImplementedError

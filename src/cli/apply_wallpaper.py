@@ -1,12 +1,5 @@
-"""Apply a single .tendies wallpaper to a connected device (CLI).
-
-Packs the exact device tweak flow GoldenNugget uses into a non-interactive
-command you can run from a build or terminal. The tendie path, device UDID and
-options can be given as arguments; anything omitted is auto-detected.
-
-    python3 apply_wallpaper.py path/to/wallpaper.tendies
-    python3 apply_wallpaper.py path/to/wallpaper.tendies --udid UDID
-    python3 apply_wallpaper.py --tendie path/to/wallpaper.tendies --list
+"""
+apply wallpaper but from cli
 """
 
 import argparse
@@ -28,24 +21,27 @@ def _qapp():
 
 
 def _pick_udid(dm, manager_settings, update_label, show_alert) -> str:
+    from src.cli.prompt import choose
+
     udid = dm.get_current_device_udid()
     if udid:
         return udid
-    # Refresh the device list; if exactly one device answers, use it.
     dm.get_devices(manager_settings, show_alert=show_alert)
     udid = dm.get_current_device_udid()
     if udid:
         return udid
-    from restore_cache import _list_connected_devices
+    from src.cli.restore_cache import _list_connected_devices
     devs = _list_connected_devices()
     if len(devs) == 1:
         return devs[0]
     if len(devs) > 1:
-        raise RuntimeError("Multiple devices connected. Pass --udid to choose one.")
+        return choose("Multiple devices connected. Pick one:", devs)
     raise RuntimeError("No device connected.")
 
 
 def apply_one_tendie(tendie: str, udid: str = None, list_devices: bool = False) -> int:
+    from src.cli.output import set_result
+    from src.cli.progress import ProgressBar
     from src.controllers.settings import Settings
     from src.devicemanagement.device_manager import DeviceManager
     from src.tweaks.tweaks import TweakID, tweaks
@@ -54,31 +50,25 @@ def apply_one_tendie(tendie: str, udid: str = None, list_devices: bool = False) 
     settings = Settings("settings")
     dm = DeviceManager()
 
-    def update_label(text):
-        print("[STATUS]", text)
-
     def show_alert(msg):
         if msg is None:
-            print("[DONE] No alert")
             return
-        print("[ALERT]", getattr(msg, "title", "") or "Message")
-        print("[ALERT] ", getattr(msg, "txt", msg))
-        if getattr(msg, "detailed_txt", None):
-            print("[ALERT DETAIL]\n", msg.detailed_txt)
+        print(f"[{getattr(msg, 'title', '') or 'Alert'}] "
+              f"{getattr(msg, 'txt', msg)}", file=sys.stderr)
 
     if list_devices:
         return _list_devices(dm, settings, show_alert)
 
-    resolved = udid or _pick_udid(dm, settings, update_label, show_alert)
+    resolved = udid or _pick_udid(dm, settings, lambda _text: None, show_alert)
     if not resolved:
-        print("ERROR: No device connected!")
+        print("ERROR: No device connected!", file=sys.stderr)
         return 1
 
     print("Device:", dm.get_current_device_name(), dm.get_current_device_version(),
-          dm.get_current_device_build())
+          dm.get_current_device_build(), file=sys.stderr)
 
     if not os.path.exists(tendie):
-        print("ERROR: tendie not found:", tendie)
+        print("ERROR: tendie not found:", tendie, file=sys.stderr)
         return 1
 
     pb = tweaks[TweakID.PosterBoard]
@@ -88,15 +78,22 @@ def apply_one_tendie(tendie: str, udid: str = None, list_devices: bool = False) 
     pb.config_manager.update_for_saved_database(resolved)
 
     added = pb.add_tendie(tendie)
-    print("Tendie added:", added, "| descriptors:", pb.get_descriptor_count())
+    print("Tendie added:", added, "| descriptors:", pb.get_descriptor_count(),
+          file=sys.stderr)
     if not added:
-        print("ERROR: failed to add tendie")
+        print("ERROR: failed to add tendie", file=sys.stderr)
         return 1
 
-    print("Starting apply...")
-    dm.apply_changes(update_label=update_label, show_alert=show_alert)
-    print("Apply finished.")
-    return 0
+    bar = ProgressBar()
+    dm.operation_stage_callback = bar.set_stage
+    dm.afc_progress_callback = bar.set_afc
+    try:
+        success = dm.apply_changes(update_label=bar.update, show_alert=show_alert)
+    finally:
+        bar.finish()
+    set_result(dict(applied=success is True, udid=resolved, tendie=tendie))
+    print("Apply finished." if success is True else "Apply failed or stopped.")
+    return 0 if success is True else 1
 
 
 def _list_devices(dm, settings, show_alert) -> int:
@@ -111,38 +108,43 @@ def _list_devices(dm, settings, show_alert) -> int:
     return 0
 
 
-def main(argv: list = None) -> int:
-    argv = list(sys.argv[1:] if argv is None else argv)
-    parser = argparse.ArgumentParser(
-        description="Apply a .tendies wallpaper to a connected iOS device.",
-        add_help=False,
-    )
+def _add_arguments(parser):
     parser.add_argument("tendie", nargs="?", default=None,
                         help="path to the .tendies wallpaper (default: prompt)")
     parser.add_argument("--udid", default=None, help="target device UDID")
     parser.add_argument("--list", action="store_true",
                         help="list connected devices and exit")
-    parser.add_argument("-h", "--help", action="help")
-    args, _ = parser.parse_known_args(argv)
+    return parser
 
+
+def add_parser(subp):
+    parser = subp.add_parser(
+        "apply-wallpaper",
+        help="Apply a .tendies wallpaper to the device",
+        description="Apply a single .tendies wallpaper to a connected iOS device.",
+    )
+    _add_arguments(parser)
+    parser.set_defaults(func=run)
+    return parser
+
+
+def run(args) -> int:
     tendie = args.tendie
     if not tendie and not args.list:
-        tendie = _prompt_path("Path to .tendies wallpaper: ")
+        from src.cli.prompt import ask
+        tendie = ask("Path to .tendies wallpaper: ")
         if not tendie:
-            print("No tendie selected.")
+            print("No tendie selected.", file=sys.stderr)
             return 1
     return apply_one_tendie(tendie, udid=args.udid, list_devices=args.list)
 
 
-def _prompt_path(label: str) -> str:
-    try:
-        if sys.stdin is not None and sys.stdin.isatty():
-            return input(label).strip().strip('"').strip("'")
-        from PySide6.QtWidgets import QFileDialog
-        return QFileDialog.getOpenFileName(
-            None, "Select .tendies wallpaper", "", "Tendies (*.tendies)")[0]
-    except Exception:
-        return ""
+def main(argv: list = None) -> int:
+    parser = argparse.ArgumentParser(
+        description="Apply a .tendies wallpaper to a connected iOS device.")
+    _add_arguments(parser)
+    args = parser.parse_args(sys.argv[1:] if argv is None else argv)
+    return run(args)
 
 
 if __name__ == "__main__":

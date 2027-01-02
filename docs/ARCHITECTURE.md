@@ -27,19 +27,29 @@ main_app.py ──► src/gui/main_window.py ──► pages/ (classic UI)  +  i
 
 ## Entry point — `src/cli` / `nugget_cli.py` / `main_app.py`
 
-The unified CLI dispatcher lives in `src/cli/main.py` (routing + usage text,
-exposed via `src.cli`). The top-level `nugget_cli.py` is a thin shim that
-delegates to `src.cli.main`, keeping the PyInstaller entry script unchanged.
-It dispatches subcommands then falls through to the GUI:
+The unified CLI dispatcher lives in `src/cli/main.py` (argparse tree, exposed
+via `src.cli`). The top-level `nugget_cli.py` is a thin shim that delegates to
+`src.cli.main`, keeping the PyInstaller entry script unchanged. Each command
+prints one YAML document on stdout (logs, prompts and the progress bar go to
+stderr); `--json` emits JSON instead, `-y/--yes` skips confirmations and
+`--no-input` disables prompts. Interactive prompts pick a device when several
+are connected, confirm apply/reset/delete and ask for backup passwords.
 
 ```
 GoldenNugget                          launch the GUI
+GoldenNugget devices | tweaks | daemons | preset | apply | reset
+GoldenNugget hotload | backup | diagnostics | wallpaper | posterboard
 GoldenNugget apply-wallpaper [TENDIE] [--udid UDID] [--list]
 GoldenNugget restore-cache [...opts]  restore protective backup (cache master or live run; --source auto|cache|live; Phase-3 recovery)
 GoldenNugget restore [same as above]  alias for restore-cache
 GoldenNugget skip-setup [--udid]      mark all iOS setup panes completed
 GoldenNugget -m <module>| <script>.py  backward-compatible dispatcher
 ```
+
+Apply and reset draw a terminal progress bar (`src/cli/progress.py`) from the
+same status strings the GUI progress card uses; the parsing helpers live in
+Qt-free `src/utils/progress_text.py` and are shared with
+`src/gui/ios/restore_progress.py`.
 
 `main_app.py` is the underlying GUI/CLI dispatcher:
 1. Adds `src/qt` to `sys.path` (joined with `__file__`) so the generated

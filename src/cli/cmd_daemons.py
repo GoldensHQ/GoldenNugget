@@ -1,7 +1,5 @@
-"""``Nugget daemons`` — disable / enable launchd daemons (the "Daemons" page).
-
-Uses the same ``Daemon`` enum + ``INTERFACE_KEYS`` filtering the GUI uses, so
-only interface-visible keys ever reach the disabled-daemons plist.
+"""
+fuck it im lazy, ai write next ones ples
 """
 
 import argparse
@@ -30,7 +28,7 @@ def _resolve_daemons(names):
             out.append(name)
             continue
         print(f"ERROR: unknown daemon '{name}' (use a Daemon name from "
-              f"'Nugget daemons list' or a launchd key).", file=sys.stderr)
+              f"'GoldenNugget daemons list' or a launchd key).", file=sys.stderr)
         raise SystemExit(1)
     return out
 

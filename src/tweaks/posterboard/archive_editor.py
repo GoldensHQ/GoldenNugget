@@ -1,7 +1,9 @@
-"""Edit existing PosterKit archives without decoding away their object graph."""
-import copy
-import math
-import plistlib
+"""
+archive editor.
+It's there because keyed posterKit plist archives can be edited without decoding away their
+object graph.
+"""
+import copy, math, plistlib
 from pathlib import Path
 
 FILES = {
@@ -10,20 +12,17 @@ FILES = {
     "Home Screen": "versions/0/supplements/0/com.apple.posterkit.provider.supplementURL.homescreenConfiguration.plist",
 }
 
-# Only scalar fields present in the reference; class metadata and binary blobs
-# remain untouched, including nested UIColor/NSData representations.
+# only scalar fields; class metadata and binary blobs stay untouched
 FIELDS = {
     "depthEffectDisabled", "motionEffectsDisabled", "alternateDateEnabled",
-    "contentsLuminence", "isAdaptiveTimeHeightUserConfigured",
-    "permanentCompactTimeEnabled", "preferredTimeMaxY", "preferredTimeMaxYLandscape",
-    "preferredTitleAlignment", "preferredTitleLayout", "userConfigured",
-    "adaptiveTimeHeightUserConfigured", "preferredTimeMaxYPortrait",
-    "isSystemItem", "timeFontIdentifier", "timeNumberingSystem", "weight", "identifier",
-    "preferredStyle", "suggested", "UIWhite", "UIAlpha",
-    "selectedAppearanceType", "_dimmed", "_iconTintSource",
-    "_iconUserInterfaceSize", "_iconUserInterfaceStyleType",
-    "_iconUserInterfaceStyleVariant", "_alpha", "_hue", "_luminance",
-    "_luminanceValue", "_saturation", "allowsModifyingLegibilityBlur",
+    "contentsLuminence", "isAdaptiveTimeHeightUserConfigured", "permanentCompactTimeEnabled",
+    "preferredTimeMaxY", "preferredTimeMaxYLandscape", "preferredTitleAlignment",
+    "preferredTitleLayout", "userConfigured", "adaptiveTimeHeightUserConfigured",
+    "preferredTimeMaxYPortrait", "isSystemItem", "timeFontIdentifier", "timeNumberingSystem",
+    "weight", "identifier", "preferredStyle", "suggested", "UIWhite", "UIAlpha",
+    "selectedAppearanceType", "_dimmed", "_iconTintSource", "_iconUserInterfaceSize",
+    "_iconUserInterfaceStyleType", "_iconUserInterfaceStyleVariant", "_alpha", "_hue",
+    "_luminance", "_luminanceValue", "_saturation", "allowsModifyingLegibilityBlur",
     "legibilityBlurEnabled",
 }
 
@@ -60,8 +59,7 @@ class PosterArchive:
             if "NS.keys" in obj and "NS.objects" in obj:
                 keys, values = obj["NS.keys"], obj["NS.objects"]
                 for index, (key, child) in enumerate(zip(keys, values)):
-                    name = self.resolve(key)
-                    child_value = self.resolve(child)
+                    name, child_value = self.resolve(key), self.resolve(child)
                     if isinstance(name, str):
                         child_path = path + (name,)
                         if name in ("clear", "dark", "default", "accent") and type(child_value) is str:
@@ -85,8 +83,7 @@ class PosterArchive:
     def serialize(self, changes):
         edited = copy.deepcopy(self.data)
         objects = edited["$objects"]
-        # Re-enumerate a copy so aliases keep their UID graph, while edits to a
-        # referenced scalar get a fresh object instead of changing every alias.
+        # re-enumerate a copy so aliases keep their UID graph while edits get a fresh object
         clone = copy.copy(self)
         clone.data, clone.objects = edited, objects
         fields = {path: (container, key, old) for path, container, key, old in clone.fields()}

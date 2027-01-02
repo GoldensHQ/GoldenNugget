@@ -156,10 +156,9 @@ args = [
     # src/gui/liquid/qml.
     '--add-data=' + os.pathsep.join(('src/gui/liquid/qml', 'src/gui/liquid/qml')),
     # Bundle the helper tool modules (imported lazily by the CLI wrapper).
-    '--hidden-import=apply_wallpaper',
-    '--hidden-import=restore_cache',
-    '--hidden-import=restore',
-    '--hidden-import=skip_setup',
+    '--hidden-import=src.cli.apply_wallpaper',
+    '--hidden-import=src.cli.restore_cache',
+    '--hidden-import=src.cli.skip_setup',
     '--hidden-import=main_app',
 ]
 

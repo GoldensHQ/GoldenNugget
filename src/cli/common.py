@@ -1,9 +1,5 @@
-"""Shared helpers for the GoldenNugget CLI commands.
-
-Everything here mirrors the GUI wiring (``apply_wallpaper.py`` / the ``Settings``
-+ ``PreferencesMixin`` pattern) so a headless command exercises exactly the same
-code paths the GUI does: a ``Settings`` store, one ``DeviceManager``, the
-persisted preferences, and the registry/daemon/preset tweak loaders.
+"""
+helpers for cli. what you excepted here?
 """
 
 import sys
@@ -65,15 +61,28 @@ def print_alert(msg):
 
 def list_devices(dm, settings: Settings):
     """Enumerate devices via the manager's own flow (populates dm.devices)."""
-    dm.get_devices(settings, show_alert=print_alert)
+    dm.get_devices(settings, show_alert=_quiet_alert)
+
+
+def _quiet_alert(msg):
+    """One-line alert for listing: no traceback dump on stderr."""
+    if msg is None:
+        return
+    title = getattr(msg, "title", None) or "Alert"
+    txt = getattr(msg, "txt", None) or str(msg)
+    txt = txt.replace(' Click "Show Details" for the traceback.', "")
+    print(f"[{title}] {txt}", file=sys.stderr, flush=True)
 
 
 def ensure_device(dm, settings: Settings, udid: Optional[str] = None):
     """Make sure a current device is selected; ``udid`` pins the target.
 
-    Returns the selected ``Device`` or raises ``SystemExit`` with an error
-    message when nothing suitable is connected.
+    With several connected devices and no --udid, asks interactively (when
+    stdin is a TTY) which one to use. Raises ``SystemExit`` when nothing is
+    connected or the requested UDID is missing.
     """
+    from src.cli.prompt import choose
+
     list_devices(dm, settings)
     if not getattr(dm, "devices", None):
         print("ERROR: no device connected.", file=sys.stderr)
@@ -85,8 +94,10 @@ def ensure_device(dm, settings: Settings, udid: Optional[str] = None):
                 return device
         print(f"ERROR: device {udid} not found.", file=sys.stderr)
         raise SystemExit(1)
-    if dm.get_current_device_udid() is None:
-        dm.set_current_device(0)
+    if dm.get_current_device_udid() is None or len(dm.devices) > 1:
+        device = choose("Multiple devices connected. Pick one:", dm.devices,
+                        describe_device)
+        dm.set_current_device(dm.devices.index(device))
     return dm.data_singleton.current_device
 
 

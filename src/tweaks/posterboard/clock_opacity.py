@@ -1,6 +1,9 @@
-"""Preserve both keyed color representations while changing clock opacity."""
-import math
-import plistlib
+"""
+clock opacity.
+It's there because the clock color has both an outer and a nested color archive and both
+have to carry the same alpha.
+"""
+import math, plistlib
 
 
 def set_clock_opacity(data, alpha):
@@ -15,9 +18,7 @@ def set_clock_opacity(data, alpha):
         objects = archive["$objects"]
 
         def resolve(value):
-            if isinstance(value, plistlib.UID):
-                return objects[value.data]
-            return value
+            return objects[value.data] if isinstance(value, plistlib.UID) else value
 
         def assign(obj, key, value):
             if isinstance(obj[key], plistlib.UID):
@@ -61,8 +62,7 @@ def set_clock_opacity(data, alpha):
 
     _, verified_root, verified_resolve, _ = open_archive(output)
     verified_title = verified_resolve(verified_root["titleColor"])
-    outer_color = verified_resolve(verified_title["color"])
-    if verified_resolve(outer_color["UIAlpha"]) != alpha:
+    if verified_resolve(verified_resolve(verified_title["color"])["UIAlpha"]) != alpha:
         raise ValueError("Clock opacity archive verification failed")
     if has_color_data:
         _, inner_color, inner_resolve, _ = open_archive(

@@ -1,7 +1,12 @@
+"""
+status bar magic shit
+iOS 27+ reads StatusBarOverrides.archive while iOS 26 reads the classic
+statusBarOverrides struct, so both paths have to exist.
+"""
 from src.utils.file_to_restore import FileToRestore
 
 from ..tweak_classes import Tweak
-from .status_setter import Setter, StatusBarItem, ffi
+from .status_setter import ffi, Setter, StatusBarItem
 from .statusbar_archive import ARCHIVE_DOMAIN, ARCHIVE_PATH, build_archive
 
 
@@ -9,72 +14,37 @@ class StatusBarTweak(Tweak):
     def __init__(self):
         super().__init__(key=None)
         self.setter = Setter()
-        # The classic StatusBarOverrideData struct has no item slot for the
-        # ringer/silent-bell icon, so the iOS 27 archive hide cannot live in
-        # the overrides blob. It is a plain flag instead; presets carry it as
-        # the "ringer_silence_hidden" key (preset_manager._serialize_tweak).
+        # the classic struct has no ringer/silent slot, so it's a plain flag
         self.ringer_silence_hidden = False
+
     def _apply_changes(self, overrides) -> None:
-        setter = self.setter
-        setter.apply_changes(overrides)
+        self.setter.apply_changes(overrides)
         self._change_bus.notify()
         return None
 
-    # iOS 27+: the classic binary statusBarOverrides file is no longer read and
-    # the SpeakeasyNewStatusBar feature flag cannot be written by a restore, so
-    # the carrier overrides are delivered as the StatusBarOverrides.archive
-    # that SpringBoard unarchives itself. It lives in HomeDomain, the same
-    # domain the classic path uses, so this is an ordinary restore file -- no
-    # exploit.
     def apply_ios27_tweak(self, files_to_restore: list) -> None:
-        """Stage StatusBarOverrides.archive (iOS 27+).
-
-        The cellular entry carries the carrier name, its service badge, its
-        signal-bar count and fixed network type. The archive also carries the
-        clock text, battery percentage, Wi-Fi bars and breadcrumb title, and a
-        disabled entry for each icon the archive can hide (Bluetooth, Alarm,
-        Location, Rotation Lock, Focus, VPN, ringer/silent bell). The
-        overrides with no archive
-        counterpart (date, battery detail text, the remaining icons) are
-        dropped, so the page hides those rows (see
-        src/gui/ios/statusbar_qml.py).
-        """
         if not self.enabled:
             return
-        primary = self.get_carrier_override() if self.is_carrier_overridden() else None
-        secondary = self.get_secondary_carrier_override() if self.is_secondary_carrier_overridden() else None
-        badge = self.get_primary_service_badge_override() if self.is_primary_service_badge_overridden() else None
-        secondary_badge = self.get_secondary_service_badge_override() if self.is_secondary_service_badge_overridden() else None
-        bars = self.get_gsm_signal_strength_bars_override() if self.is_gsm_signal_strength_bars_overridden() else None
-        secondary_bars = self.get_secondary_gsm_signal_strength_bars_override() if self.is_secondary_gsm_signal_strength_bars_overridden() else None
+        def get(val, flag):
+            return val() if flag() else None
         files_to_restore.append(FileToRestore(
             contents=build_archive(
-                primary,
-                secondary,
-                badge,
-                secondary_badge,
-                bars,
-                secondary_bars,
-                primary_network_type=(self.get_data_network_type_override()
-                    if self.is_data_network_type_overridden() else None),
-                secondary_network_type=(self.get_secondary_data_network_type_override()
-                    if self.is_secondary_data_network_type_overridden() else None),
-                time_text=(self.get_time_override()
-                    if self.is_time_overridden() else None),
-                battery_capacity=(self.get_battery_capacity_override()
-                    if self.is_battery_capacity_overridden() else None),
-                wifi_bars=(self.get_wifi_signal_strength_bars_override()
-                    if self.is_wifi_signal_strength_bars_overridden() else None),
-                breadcrumb=(self.get_crumb_override()
-                    if self.is_crumb_overridden() else None),
-                **self.ios27_hidden_icons(),
-            ),
-            restore_path=ARCHIVE_PATH,
-            domain=ARCHIVE_DOMAIN
-        ))
+                get(self.get_carrier_override, self.is_carrier_overridden),
+                get(self.get_secondary_carrier_override, self.is_secondary_carrier_overridden),
+                get(self.get_primary_service_badge_override, self.is_primary_service_badge_overridden),
+                get(self.get_secondary_service_badge_override, self.is_secondary_service_badge_overridden),
+                get(self.get_gsm_signal_strength_bars_override, self.is_gsm_signal_strength_bars_overridden),
+                get(self.get_secondary_gsm_signal_strength_bars_override, self.is_secondary_gsm_signal_strength_bars_overridden),
+                primary_network_type=get(self.get_data_network_type_override, self.is_data_network_type_overridden),
+                secondary_network_type=get(self.get_secondary_data_network_type_override, self.is_secondary_data_network_type_overridden),
+                time_text=get(self.get_time_override, self.is_time_overridden),
+                battery_capacity=get(self.get_battery_capacity_override, self.is_battery_capacity_overridden),
+                wifi_bars=get(self.get_wifi_signal_strength_bars_override, self.is_wifi_signal_strength_bars_overridden),
+                breadcrumb=get(self.get_crumb_override, self.is_crumb_overridden),
+                **self.ios27_hidden_icons()),
+            restore_path=ARCHIVE_PATH, domain=ARCHIVE_DOMAIN))
 
     def is_item_hidden(self, item: StatusBarItem) -> bool:
-        """True when the item's show/hide toggle asks for "hidden"."""
         return self.is_item_overridden(item) and not self.get_item_override(item)
 
     def is_ringer_silence_hidden(self) -> bool:
@@ -84,7 +54,6 @@ class StatusBarTweak(Tweak):
         self.ringer_silence_hidden = bool(hidden)
 
     def ios27_hidden_icons(self) -> dict:
-        """``build_archive`` flags for the icons the archive can hide."""
         return {
             "hide_ringer_silence": self.is_ringer_silence_hidden(),
             "hide_bluetooth": self.is_item_hidden(StatusBarItem.BluetoothStatusBarItem),
@@ -95,18 +64,13 @@ class StatusBarTweak(Tweak):
             "hide_vpn": self.is_item_hidden(StatusBarItem.VPNStatusBarItem),
         }
 
-    # iOS 26.x (pre-27): classic binary statusBarOverrides in HomeDomain.
     def apply_classic_tweak(self, files_to_restore: list) -> None:
-        """Stage the classic binary status bar override file (iOS 26.x)."""
         if not self.enabled:
             return
         files_to_restore.append(FileToRestore(
             contents=self.setter.get_data(),
             restore_path="/Library/SpringBoard/statusBarOverrides",
-            domain="HomeDomain"
-        ))
-
-    # --- generic helpers over the StatusBarOverrideData struct ---
+            domain="HomeDomain"))
 
     def _overrides(self):
         return self.setter.get_overrides()
@@ -122,12 +86,7 @@ class StatusBarTweak(Tweak):
 
     @staticmethod
     def _bytes_fit(text: str, max_bytes: int) -> bytes:
-        """UTF-8-encode *text* truncated to *max_bytes* on a whole character.
-
-        The override struct fields are fixed byte arrays; slicing the str by
-        characters can still encode past the field size (CJK ~3 bytes/char)
-        and cffi then raises from inside the setter.
-        """
+        # fixed byte arrays: slicing by chars can still encode past the field size
         encoded = text.encode("utf-8")
         if len(encoded) <= max_bytes:
             return encoded
@@ -148,9 +107,6 @@ class StatusBarTweak(Tweak):
         setattr(overrides, flag, 0)
         self._apply_changes(overrides)
 
-    ### PRIMARY CARRIER
-    # CELLULAR SERVICE
-    # SERVICE STRING
     def is_carrier_overridden(self) -> bool:
         return self._is_flag_overridden("overrideServiceString")
     def get_carrier_override(self) -> str:
@@ -164,7 +120,6 @@ class StatusBarTweak(Tweak):
     def unset_carrier_override(self) -> None:
         self._unset_flag("overrideServiceString")
 
-    # SERVICE BADGE
     def is_primary_service_badge_overridden(self) -> bool:
         return self._is_flag_overridden("overridePrimaryServiceBadgeString")
     def get_primary_service_badge_override(self) -> str:
@@ -174,7 +129,6 @@ class StatusBarTweak(Tweak):
     def unset_primary_service_badge(self) -> None:
         self._unset_flag("overridePrimaryServiceBadgeString")
 
-    # DATA NETWORK TYPE
     def is_data_network_type_overridden(self) -> bool:
         return self._is_flag_overridden("overrideDataNetworkType")
     def get_data_network_type_override(self) -> int:
@@ -184,26 +138,23 @@ class StatusBarTweak(Tweak):
     def unset_data_network_type(self) -> None:
         self._unset_flag("overrideDataNetworkType")
 
-    # GSM SIGNAL BARS
     def is_gsm_signal_strength_bars_overridden(self) -> bool:
         return self._is_flag_overridden("overrideGSMSignalStrengthBars")
     def get_gsm_signal_strength_bars_override(self) -> int:
         return self._get_int("GSMSignalStrengthBars")
-    def set_gsm_signal_strength_bars(self, id: int) -> None:
+    def _set_cellular_bars(self, item, flag, field, value):
         overrides = self._overrides()
-        idx = StatusBarItem.CellularSignalStrengthStatusBarItem.value
-        overrides.overrideItemIsEnabled[idx] = 1
-        overrides.values.itemIsEnabled[idx] = 1
-        self._set_flag("overrideGSMSignalStrengthBars", "GSMSignalStrengthBars", id)
+        overrides.overrideItemIsEnabled[item.value] = 1
+        overrides.values.itemIsEnabled[item.value] = 1
+        self._set_flag(flag, field, value)
+    def set_gsm_signal_strength_bars(self, id: int) -> None:
+        self._set_cellular_bars(StatusBarItem.CellularSignalStrengthStatusBarItem,
+                                "overrideGSMSignalStrengthBars", "GSMSignalStrengthBars", id)
     def unset_gsm_signal_strength_bars(self) -> None:
         overrides = self._overrides()
         overrides.overrideItemIsEnabled[StatusBarItem.CellularSignalStrengthStatusBarItem.value] = 0
         self._unset_flag("overrideGSMSignalStrengthBars")
 
-
-    ### SECONDARY CARRIER
-    # CELLULAR SERVICE
-    # SERVICE STRING
     def is_secondary_carrier_overridden(self) -> bool:
         return self._is_flag_overridden("overrideSecondaryServiceString")
     def get_secondary_carrier_override(self) -> str:
@@ -217,7 +168,6 @@ class StatusBarTweak(Tweak):
     def unset_secondary_carrier_override(self) -> None:
         self._unset_flag("overrideSecondaryServiceString")
 
-    # SERVICE BADGE
     def is_secondary_service_badge_overridden(self) -> bool:
         return self._is_flag_overridden("overrideSecondaryServiceBadgeString")
     def get_secondary_service_badge_override(self) -> str:
@@ -227,7 +177,6 @@ class StatusBarTweak(Tweak):
     def unset_secondary_service_badge(self) -> None:
         self._unset_flag("overrideSecondaryServiceBadgeString")
 
-    # DATA NETWORK TYPE
     def is_secondary_data_network_type_overridden(self) -> bool:
         return self._is_flag_overridden("overrideSecondaryDataNetworkType")
     def get_secondary_data_network_type_override(self) -> int:
@@ -237,25 +186,19 @@ class StatusBarTweak(Tweak):
     def unset_secondary_data_network_type(self) -> None:
         self._unset_flag("overrideSecondaryDataNetworkType")
 
-    # GSM SIGNAL BARS
     def is_secondary_gsm_signal_strength_bars_overridden(self) -> bool:
         return self._is_flag_overridden("overrideSecondaryGSMSignalStrengthBars")
     def get_secondary_gsm_signal_strength_bars_override(self) -> int:
         return self._get_int("secondaryGSMSignalStrengthBars")
     def set_secondary_gsm_signal_strength_bars(self, id: int) -> None:
-        overrides = self._overrides()
-        idx = StatusBarItem.SecondaryCellularSignalStrengthStatusBarItem.value
-        overrides.overrideItemIsEnabled[idx] = 1
-        overrides.values.itemIsEnabled[idx] = 1
-        self._set_flag("overrideSecondaryGSMSignalStrengthBars", "secondaryGSMSignalStrengthBars", id)
+        self._set_cellular_bars(StatusBarItem.SecondaryCellularSignalStrengthStatusBarItem,
+                                "overrideSecondaryGSMSignalStrengthBars",
+                                "secondaryGSMSignalStrengthBars", id)
     def unset_secondary_gsm_signal_strength_bars(self) -> None:
         overrides = self._overrides()
         overrides.overrideItemIsEnabled[StatusBarItem.SecondaryCellularSignalStrengthStatusBarItem.value] = 0
         self._unset_flag("overrideSecondaryGSMSignalStrengthBars")
 
-
-    ### MISC TEXT INPUTS
-    # TIME STRING
     def is_time_overridden(self) -> bool:
         return self._is_flag_overridden("overrideTimeString")
     def get_time_override(self) -> str:
@@ -265,7 +208,6 @@ class StatusBarTweak(Tweak):
     def unset_time(self) -> None:
         self._unset_flag("overrideTimeString")
 
-    # DATE STRING
     def is_date_overridden(self) -> bool:
         return self._is_flag_overridden("overrideDateString")
     def get_date_override(self) -> str:
@@ -275,13 +217,10 @@ class StatusBarTweak(Tweak):
     def unset_date(self) -> None:
         self._unset_flag("overrideDateString")
 
-    # BREADCRUMB STRING
     def is_crumb_overridden(self) -> bool:
         return self._is_flag_overridden("overrideBreadcrumb")
     def get_crumb_override(self) -> str:
-        # set_crumb appends " ▶" (TWO characters, four UTF-8 bytes) as the
-        # displayed chevron; strip exactly that suffix. Slicing by four
-        # characters ate real title characters ("Feed" read back as "Fe").
+        # set_crumb appends " ▶" as the chevron; strip exactly that suffix
         text = self._get_str("breadcrumbTitle")
         suffix = " \u25b6"
         if text.endswith(suffix):
@@ -299,7 +238,6 @@ class StatusBarTweak(Tweak):
         overrides.values.breadcrumbTitle = "".encode()
         self._apply_changes(overrides)
 
-    # BATTERY DETAIL STRING
     def is_battery_detail_overridden(self) -> bool:
         return self._is_flag_overridden("overrideBatteryDetailString")
     def get_battery_detail_override(self) -> str:
@@ -309,9 +247,6 @@ class StatusBarTweak(Tweak):
     def unset_battery_detail(self) -> None:
         self._unset_flag("overrideBatteryDetailString")
 
-
-    ## MISC SLIDER INPUTS
-    # BATTERY CAPACITY
     def is_battery_capacity_overridden(self) -> bool:
         return self._is_flag_overridden("overrideBatteryCapacity")
     def get_battery_capacity_override(self) -> int:
@@ -321,7 +256,6 @@ class StatusBarTweak(Tweak):
     def unset_battery_capacity(self) -> None:
         self._unset_flag("overrideBatteryCapacity")
 
-    # WIFI SIGNAL STRENGTH
     def is_wifi_signal_strength_bars_overridden(self) -> bool:
         return self._is_flag_overridden("overrideWifiSignalStrengthBars")
     def get_wifi_signal_strength_bars_override(self) -> int:
@@ -331,28 +265,21 @@ class StatusBarTweak(Tweak):
     def unset_wifi_signal_strength_bars(self) -> None:
         self._unset_flag("overrideWifiSignalStrengthBars")
 
-
-    ## RAW SIGNAL STRENGTH TOGGLES
-    # WIFI
+    def _show_raw(self, flag, field, shown):
+        overrides = self._overrides()
+        setattr(overrides, flag, 1 if shown else 0)
+        if shown:
+            setattr(overrides.values, field, 1)
+        self._apply_changes(overrides)
     def is_raw_wifi_signal_shown(self) -> bool:
         return self._is_flag_overridden("overrideDisplayRawWifiSignal")
     def show_raw_wifi_signal(self, shown: bool) -> None:
-        overrides = self._overrides()
-        overrides.overrideDisplayRawWifiSignal = 1 if shown else 0
-        if shown:
-            overrides.values.displayRawWifiSignal = 1
-        self._apply_changes(overrides)
-    # GSM
+        self._show_raw("overrideDisplayRawWifiSignal", "displayRawWifiSignal", shown)
     def is_raw_gsm_signal_shown(self) -> bool:
         return self._is_flag_overridden("overrideDisplayRawGSMSignal")
     def show_raw_gsm_signal(self, shown: bool) -> None:
-        overrides = self._overrides()
-        overrides.overrideDisplayRawGSMSignal = 1 if shown else 0
-        if shown:
-            overrides.values.displayRawGSMSignal = 1
-        self._apply_changes(overrides)
+        self._show_raw("overrideDisplayRawGSMSignal", "displayRawGSMSignal", shown)
 
-    ## RADIO BUTTONS
     def is_item_overridden(self, item: StatusBarItem) -> bool:
         return self._overrides().overrideItemIsEnabled[item.value] == 1
     def get_item_override(self, item: StatusBarItem) -> bool:
@@ -367,19 +294,13 @@ class StatusBarTweak(Tweak):
         overrides.overrideItemIsEnabled[item.value] = 0
         self._apply_changes(overrides)
 
-
     def is_silly_mode_enabled(self) -> bool:
         return self.setter.silly_mode
     def toggle_silly_mode(self, value: bool) -> None:
         self.setter.silly_mode = value
 
     def count_overrides(self) -> int:
-        """Number of currently-active overrides (drives the apply summary).
-
-        Counts every ``override*`` flag set to 1 plus every enabled
-        ``overrideItemIsEnabled`` entry. Approximate by design — a single
-        user change can legitimately toggle more than one override field.
-        """
+        # every override* flag set to 1 plus every enabled overrideItemIsEnabled entry
         overrides = self._overrides()
         count = 0
         try:

@@ -1,8 +1,5 @@
-"""``Nugget backup`` — create / inspect the live protective backups.
-
-The protective backup is the selective device backup GoldenNugget keeps so a
-"safe state recovery" wipe (iOS 27 Phase 2) does not destroy the user's photos,
-Apple ID and settings. These commands run it standalone and list the stored runs.
+"""
+backkkkkkkuppp
 """
 
 import argparse
@@ -43,15 +40,12 @@ async def _create(udid, include_photos, include_posterboard) -> dict:
         prune_protective_backups,
     )
 
+    from src.cli.progress import ProgressBar
     backup_root = new_protective_backup_dir(udid)
     print(f"Backup dir: {backup_root}")
 
-    def cb(value):
-        if isinstance(value, str):
-            print(" ", value)
-        elif isinstance(value, (int, float)) and not isinstance(value, bool):
-            print(f"  {value:.1f}%")
-
+    bar = ProgressBar()
+    bar.set_stage("backup")
     lc = None
     try:
         lc = await create_using_usbmux(serial=udid, autopair=False)
@@ -59,13 +53,12 @@ async def _create(udid, include_photos, include_posterboard) -> dict:
         lc = await create_using_usbmux(serial=udid, autopair=True)
     try:
         encrypted = await perform_protective_backup(
-            lc, backup_root, progress_callback=cb,
+            lc, backup_root, progress_callback=bar.update,
             include_photos=include_photos,
             include_posterboard=include_posterboard,
             include_keychain=None)
-        print("Backup complete.",
-              "encrypted: yes (restoring this backup needs its password)"
-              if encrypted else "encrypted: no")
+        bar.finish("Backup complete." +
+                   (" (encrypted)" if encrypted else ""))
     finally:
         try:
             await lc.close()

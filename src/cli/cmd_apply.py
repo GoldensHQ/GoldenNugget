@@ -1,8 +1,5 @@
-"""``Nugget apply`` — run the full tweak apply flow (the GUI's "Apply" page).
-
-Starts from the auto-saved preset (or ``--preset``), lets extra ``--enable`` /
-``--disable`` / ``--set`` / ``--daemon-*`` flags be mixed in on the command
-line, then applies everything to the device over lockdown.
+"""
+apply tweaks but fromdffikdfkdsf;fwekwe;fwe
 """
 
 import argparse
@@ -141,9 +138,20 @@ def run(args) -> int:
         print(plan_text(plan))
         return 0 if plan['ready'] else 1
 
+    from src.cli import prompt as cli_prompt
+    from src.cli.progress import ProgressBar
+    if not cli_prompt.confirm(f"Apply changes to {describe_device(device)}?"):
+        print("Cancelled.", file=sys.stderr)
+        from src.cli.output import set_result
+        set_result(dict(applied=False, cancelled=True, udid=device.udid))
+        return 1
+
     def prompt_password(title, text):
         if args.password:
             return args.password
+        value = cli_prompt.password("Backup password: ")
+        if value:
+            return value
         raise RuntimeError(
             "Backup password required for an encrypted restore. "
             "Re-run with --password <your iCloud backup password>.")
@@ -157,10 +165,16 @@ def run(args) -> int:
         prompt_choice = None
 
     print("Starting apply...")
-    success = dm.apply_changes(update_label=print_status,
-                     show_alert=print_alert,
-                     prompt_password=prompt_password,
-                     prompt_choice=prompt_choice)
+    bar = ProgressBar()
+    dm.operation_stage_callback = bar.set_stage
+    dm.afc_progress_callback = bar.set_afc
+    try:
+        success = dm.apply_changes(update_label=bar.update,
+                         show_alert=print_alert,
+                         prompt_password=prompt_password,
+                         prompt_choice=prompt_choice)
+    finally:
+        bar.finish()
     from src.cli.output import set_result
     set_result(dict(applied=success is True, udid=device.udid))
     print('Apply finished.' if success is True else 'Apply failed or stopped.')

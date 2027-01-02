@@ -304,7 +304,7 @@ class ProtectiveBackupCache:
                 f"Cannot create the backup cache folder at {self.base}: {error}"
             ) from error
 
-        # Two processes refreshing one master (app + restore_cache.py, or two
+        # Two processes refreshing one master (app + src/cli/restore_cache.py, or two
         # app instances) interleave mobilebackup2 uploads into a torn
         # manifest/payload mix. Serialize the refresh itself; a second caller
         # that cannot get the lock fails loudly instead of corrupting.

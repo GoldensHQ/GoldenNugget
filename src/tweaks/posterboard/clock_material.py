@@ -1,6 +1,9 @@
-"""Modify the material archive embedded in a PosterKit title style."""
-import math
-import plistlib
+"""
+clock material.
+It's there because the material archive sits embedded inside a posterKit title style and
+needs its own edit pass.
+"""
+import math, plistlib
 
 
 def set_clock_material(data, changes):
@@ -23,8 +26,7 @@ def set_clock_material(data, changes):
         raise ValueError("Expected a keyed clock material archive")
     nested_objects = nested["$objects"]
     style = nested_objects[nested["$top"]["root"].data]
-    style_class = nested_objects[style["$class"].data]
-    if style_class.get("$classname") != "PRPosterContentVibrantMaterialStyle":
+    if nested_objects[style["$class"].data].get("$classname") != "PRPosterContentVibrantMaterialStyle":
         raise ValueError("This wallpaper does not use PRPosterContentVibrantMaterialStyle")
     for key, value in changes.items():
         if key not in ("frostLevel", "preferredMaterialType") or key not in style:

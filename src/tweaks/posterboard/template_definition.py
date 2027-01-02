@@ -1,4 +1,7 @@
-"""Template metadata parsed independently of Qt controls and mutable selection."""
+"""
+template definition.
+It's there because config.json can carry a template's metadata without touching Qt controls.
+"""
 import json
 from dataclasses import dataclass
 
@@ -28,6 +31,5 @@ class TemplateDefinition:
         domain = data.get("domain", "")
         if domain == "com.apple.PosterBoard":
             domain = "AppDomain-com.apple.PosterBoard"
-        definition = cls(path, data["title"], data["author"], domain,
-                         int(data["format_version"]), data.get("min_version"), data.get("max_version"))
-        return definition, data
+        return cls(path, data["title"], data["author"], domain,
+                   int(data["format_version"]), data.get("min_version"), data.get("max_version")), data

@@ -1,22 +1,20 @@
-"""Device eligibility shared by GUI, preview, CLI plans and compilation."""
+"""
+compatibility.
+It's there because every page, preview and preset asks the same question: can this tweak run on
+this iPhone? one place decides.
+"""
 import re
 from functools import lru_cache
 
 from src.devicemanagement.constants import Version
 from src.devicemanagement.device_capabilities import (
-    device_os_text,
-    has_action_button,
-    has_always_on_display,
-    has_apple_intelligence,
-    has_camera_control,
-    has_dynamic_island,
-    has_home_button,
+    device_os_text, has_action_button, has_always_on_display, has_apple_intelligence,
+    has_camera_control, has_dynamic_island, has_home_button,
 )
 from src.tweaks.registry import SPECS_BY_ID
 
 
 def device_family(model: str) -> str | None:
-    """Return the normalized family for an Apple hardware identifier."""
     value = str(model or "").strip().casefold()
     if value.startswith(("iphone", "ipod")):
         return "iphone"
@@ -27,20 +25,14 @@ def device_family(model: str) -> str | None:
 
 @lru_cache(maxsize=256)
 def _parse_version(value: str) -> Version:
-    """Accept both lockdown versions (``27.0``) and display strings (``iOS 27.0``).
-
-    Cached: the home page alone evaluates compatibility for every tweak spec,
-    which re-parsed the same device version (and every spec's min/max bound)
-    hundreds of times while the UI was being built.
-    """
+    # accepts both "27.0" and "iOS 27.0"; cached because home builds every tweak row
     match = re.search(r"\d+(?:\.\d+){0,3}", str(value or ""))
     if not match:
         raise ValueError(f"Invalid iOS version: {value!r}")
     return Version(match.group(0))
 
 
-_OVERRIDE_MIN = Version("26")
-_OVERRIDE_MAX = Version("27")
+_OVERRIDE_MIN, _OVERRIDE_MAX = Version("26"), Version("27")
 
 
 def version_override_allowed(device_version, opted_in):
@@ -76,12 +68,11 @@ def hardware_reasons(spec, model, is_iphone=None, *, translate=None):
 
 
 def compatibility_reasons(tweak_id, device_version: str, model: str = "",
-                          is_iphone: bool | None = None, *, allow_untested=False, translate=None) -> list[str]:
-    """Return precise reasons a tweak cannot run on the selected device."""
+                          is_iphone: bool | None = None, *, allow_untested=False,
+                          translate=None) -> list[str]:
     spec = SPECS_BY_ID.get(tweak_id)
     if spec is None:
         return []
-
     reasons = []
     tr = translate or (lambda text: text)
     if spec.disabled:
@@ -96,17 +87,11 @@ def compatibility_reasons(tweak_id, device_version: str, model: str = "",
             parsed_device = _parse_version(device_version)
         except ValueError:
             reasons.append(tr("the iOS version could not be verified"))
-
-    ignore_version = allow_untested
-    if parsed_device is not None and spec.min_version and not ignore_version:
-        minimum = _parse_version(spec.min_version)
-        if parsed_device < minimum:
+    if parsed_device is not None and not allow_untested:
+        if spec.min_version and parsed_device < _parse_version(spec.min_version):
             reasons.append(tr("requires iOS {0} or newer").format(spec.min_version))
-    if parsed_device is not None and spec.max_version and not ignore_version:
-        maximum = _parse_version(spec.max_version)
-        if parsed_device > maximum:
+        if spec.max_version and parsed_device > _parse_version(spec.max_version):
             reasons.append(tr("supports iOS {0} or older").format(spec.max_version))
-
     reasons.extend(hardware_reasons(spec, model, is_iphone, translate=tr))
     return reasons
 
@@ -115,7 +100,6 @@ _SETTINGS = None
 
 
 def _settings():
-    """One Settings wrapper per process (compatibility is evaluated per tweak)."""
     global _SETTINGS
     if _SETTINGS is None:
         from src.controllers.settings import Settings
@@ -125,21 +109,12 @@ def _settings():
 
 def untested_tweaks_enabled(device_version: str) -> bool:
     return version_override_allowed(
-        device_version,
-        _settings().value("enable_incompatible_tweaks", False, type=bool))
+        device_version, _settings().value("enable_incompatible_tweaks", False, type=bool))
 
 
 def device_compatibility_reasons(tweak_id, device_version: str, model: str = "",
-                                 is_iphone: bool | None = None, *,
-                                 allow_untested=False) -> list[str]:
-    """Translated reasons a tweak cannot run on the selected device.
-
-    The translation is applied here (through ``src.utils.i18n``) and the
-    resulting text is tailored to the device family, exactly as the tweak
-    pages show it.
-    """
+                                 is_iphone: bool | None = None, *, allow_untested=False) -> list[str]:
     from src.utils.i18n import QCoreApplication
-
     return compatibility_reasons(
         tweak_id, device_version, model, is_iphone,
         allow_untested=allow_untested and untested_tweaks_enabled(device_version),
@@ -147,17 +122,8 @@ def device_compatibility_reasons(tweak_id, device_version: str, model: str = "",
             QCoreApplication.translate("Compatibility", text), model))
 
 
-def is_tweak_compatible(tweak_id, device_version: str, is_iphone: bool,
-                        model: str = "") -> bool:
-    """Return True if the tweak makes sense on the given device.
-
-    Tweak IDs outside the registry (special tweaks like PosterBoard) carry no
-    constraints here and are always compatible.
-    """
-    # No connected device yet: keep all controls visible while the page is
-    # being constructed. Once a device is known, fail closed on bad metadata
-    # so an uncertain tweak is never offered as definitely compatible.
+def is_tweak_compatible(tweak_id, device_version: str, is_iphone: bool, model: str = "") -> bool:
+    # no device yet: keep controls visible; with a device, fail closed on bad metadata
     if not device_version and not model:
         return True
-    return not device_compatibility_reasons(tweak_id, device_version, model, is_iphone,
-                                            allow_untested=True)
+    return not device_compatibility_reasons(tweak_id, device_version, model, is_iphone, allow_untested=True)

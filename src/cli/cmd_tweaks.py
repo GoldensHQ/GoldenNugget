@@ -88,7 +88,7 @@ def _resolve_specs(ids):
         tid = resolve_tweak_id(name)
         spec = SPECS_BY_ID.get(tid)
         if spec is None:
-            print(f"ERROR: unknown tweak '{name}'. Use 'Nugget tweaks list' "
+            print(f"ERROR: unknown tweak '{name}'. Use 'GoldenNugget tweaks list' "
                   f"for valid IDs.", file=sys.stderr)
             raise SystemExit(1)
         resolved.append(spec)

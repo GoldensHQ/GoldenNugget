@@ -1,6 +1,7 @@
-"""Experimental eligibility payloads from MIT-licensed Project Linwood.
-
-These are opaque NSKeyedArchives, never ordinary preference dictionaries.
+"""
+siri ai.
+It's there because the eligibility overrides are opaque keyed archives, not plain preferences;
+the bundled payloads are hash-checked before use.
 """
 import hashlib
 from pathlib import Path
@@ -23,8 +24,7 @@ def payload_file(action):
     data = Path(get_bundle_files(f"files/siri_ai/{action}.data")).read_bytes()
     if hashlib.sha256(data).hexdigest() != HASHES[action]:
         raise NuggetException("The bundled Siri AI archive is damaged. Reinstall GoldenNugget.")
-    return FileToRestore(contents=data, restore_path=RELATIVE_PATH,
-                         domain=DOMAIN, owner=0, group=0)
+    return FileToRestore(contents=data, restore_path=RELATIVE_PATH, domain=DOMAIN, owner=0, group=0)
 
 
 def require_protective_delivery(files, inject_all):

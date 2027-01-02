@@ -1,7 +1,6 @@
 """Persistent restore progress driven by device-operation stage notifications."""
 
 import os
-import re
 
 from PySide6.QtCore import (
     Property,
@@ -14,6 +13,11 @@ from PySide6.QtCore import (
 from src.devicemanagement.device_capabilities import device_text
 from src.gui.ios.feature_icons import FEATURE_ICONS
 from src.gui.qml_support import QmlPage
+from src.utils.progress_text import (
+    find_percent,
+    percent as status_percent,
+    status_body,
+)
 
 _STAGES = {
     "prepare": ("Preparing files", ":/icon/gear.svg"),
@@ -286,30 +290,27 @@ class RestoreProgressCard(QmlPage):
         self.show()
 
     def set_status(self, text):
-        match = (re.search(r"\((\d+(?:\.\d+)?)\s*%\)", text)
-                 or re.search(r"(\d+(?:\.\d+)?)\s*%", text))
-        if match:
+        raw_percent = find_percent(text)
+        percent = status_percent(text)
+        if percent is not None:
             if self._category == "authentication":
                 self._category = ""
                 self._refresh_stage()
-            percent = max(0, min(100, round(float(match.group(1)))))
             if (self._stage == "media" or self._category == "afc"
                     or "over AFC" in text):
                 self._set_afc_progress(percent)
             else:
                 self._set_progress(percent, f"{percent}%")
-        lines = text.splitlines()
-        eta = next((line for line in lines if "Time Left:" in line), "")
-        if eta or match or not self._eta_text:
+        eta = next((line for line in text.splitlines() if "Time Left:" in line), "")
+        if eta or percent is not None or not self._eta_text:
             self._eta_text = eta or self._tr(
                 "Time Left: Finishing this stage…"
-                if match and float(match.group(1)) >= 100
+                if raw_percent is not None and raw_percent >= 100
                 else "Time Left: Calculating…")
         time_visible = (self._stage in {"backup", "restore", "media"}
                         and self._category not in {"restart", "waiting", "authentication"})
         self._controller.update(eta=self._eta_text, timeVisible=time_visible)
-        body = [line for line in lines if line != eta and line.strip() != "DO NOT UNPLUG"]
-        self._pending_status = re.sub(r"\s*\(\d+(?:\.\d+)?%\)", "", "\n".join(body))
+        self._pending_status = status_body(text, eta)
         if self._stage != "backup" or self._category == "authentication" or "Low computer storage:" in text:
             self._status_timer.stop()
             self._flush_status()

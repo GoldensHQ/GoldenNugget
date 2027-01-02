@@ -1,7 +1,5 @@
-"""``Nugget reset`` — reset tweak sections back to defaults (the GUI's
-"Reset Tweaks" flow).
-
-Restores stock values for the selected sections straight to the device.
+"""
+tung tung tung sahur vs golden tung tung tung sahur
 """
 
 import argparse
@@ -77,7 +75,7 @@ def run(args) -> int:
     if args.no_reboot:
         dm.pref_manager.auto_reboot = False
 
-    from src.cli.output import set_result
+    from src.cli.output import set_result  # noqa: F401
     if getattr(args, 'dry_run', False):
         pages = _resolve_pages(args, dm)
         result = dict(dry_run=True, sections=[page.name for page in pages],
@@ -89,10 +87,24 @@ def run(args) -> int:
     print("Device:", describe_device(device))
 
     pages = _resolve_pages(args, dm)
+    from src.cli import prompt as cli_prompt
+    from src.cli.progress import ProgressBar
+    names = ", ".join(page.getPageName() for page in pages)
+    if not cli_prompt.confirm(
+            f"Reset {names} on {describe_device(device)}?"):
+        print("Cancelled.", file=sys.stderr)
+        set_result(dict(reset=False, cancelled=True, udid=device.udid))
+        return 1
     print("Starting reset...")
-    success = dm.reset_tweaks(pages,
-                    update_label=print_status,
-                    show_alert=print_alert)
+    bar = ProgressBar()
+    dm.operation_stage_callback = bar.set_stage
+    dm.afc_progress_callback = bar.set_afc
+    try:
+        success = dm.reset_tweaks(pages,
+                        update_label=bar.update,
+                        show_alert=print_alert)
+    finally:
+        bar.finish()
     set_result(dict(reset=success is True, sections=[page.name for page in pages], udid=device.udid))
     print('Reset finished.' if success is True else 'Reset failed or stopped.')
     return 0 if success is True else 1

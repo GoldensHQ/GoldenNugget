@@ -1,10 +1,6 @@
-"""PosterBoard wallpaper converter.
 
-Exposes :mod:`src.tweaks.posterboard.posterboard_converter` through the unified
-``GoldenNugget`` CLI. The converter's own argument parser is reused verbatim,
-so every option it supports (``--out``, ``--screen``, ``--max-multiplier``,
-``--dry-run``) keeps working.
-"""
+# bread converter for cli
+
 
 
 def add_parser(subp, name="posterboard"):
@@ -12,6 +8,7 @@ def add_parser(subp, name="posterboard"):
 
     parser = subp.add_parser(
         name,
+        aliases=("posterboard-convert", "posterboard-converter", "convert"),
         help="Convert legacy PosterBoard wallpapers (.tendies) to the modern shape",
         description="Convert a legacy .tendies archive or extracted descriptor tree "
                     "to the modern iOS 27 PosterBoard shape (depth-capable Clownfish).",
